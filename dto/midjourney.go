@@ -1,5 +1,7 @@
 package dto
 
+import "github.com/QuantumNous/new-api/relaykit/types"
+
 //type SimpleMjRequest struct {
 //	Prompt   string `json:"prompt"`
 //	CustomId string `json:"customId"`
@@ -27,10 +29,11 @@ type MidjourneyRequest struct {
 }
 
 type MidjourneyResponse struct {
-	Code        int    `json:"code"`
-	Description string `json:"description"`
-	Properties  any    `json:"properties"`
-	Result      string `json:"result"`
+	LocalError  *types.NewAPIError `json:"-"`
+	Code        int                `json:"code"`
+	Description string             `json:"description"`
+	Properties  any                `json:"properties"`
+	Result      string             `json:"result"`
 }
 
 type MidjourneyUploadResponse struct {

@@ -339,6 +339,8 @@ const SENSITIVE_FORM_FIELDS = [
   'thinking_to_content',
   'proxy',
   'http_protocol',
+  'upstream_body_limit_mib',
+  'upstream_body_limit_action',
   'http2_connection_shards',
   'tls_insecure_skip_verify',
   'pass_through_body_enabled',
@@ -2207,6 +2209,88 @@ export function ChannelMutateDrawer({
           )}
         />
       </div>
+    </div>
+  )
+
+  const bodyLimitActions = [
+    { value: 'reject', label: t('Return 413') },
+    { value: 'remind_compact', label: t('Prompt to compact') },
+  ]
+  const bodyLimitFields = (
+    <div className='grid gap-4 sm:grid-cols-2'>
+      <FormField
+        control={form.control}
+        name='upstream_body_limit_mib'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t('Upstream request body limit (MiB)')}</FormLabel>
+            <FormControl>
+              <Input
+                {...field}
+                type='number'
+                min={0}
+                step={1}
+                max={4294967295}
+                placeholder='0'
+                value={field.value ?? ''}
+                onChange={(event) =>
+                  field.onChange(
+                    event.target.value === ''
+                      ? undefined
+                      : event.target.valueAsNumber
+                  )
+                }
+              />
+            </FormControl>
+            <FormDescription>
+              {t(
+                'Measured after request processing. Leave blank or enter 0 to disable.'
+              )}
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name='upstream_body_limit_action'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t('When approaching the limit')}</FormLabel>
+            <Select
+              items={bodyLimitActions}
+              value={field.value ?? 'reject'}
+              onValueChange={field.onChange}
+              disabled={sensitiveLocked || !formValues.upstream_body_limit_mib}
+            >
+              <FormControl>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+              </FormControl>
+              <SelectContent alignItemWithTrigger={false}>
+                <SelectGroup>
+                  {bodyLimitActions.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <FormDescription>
+              {field.value === 'remind_compact'
+                ? t(
+                    'At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.'
+                  )
+                : t(
+                    'Requests above the limit return 413 without being sent upstream.'
+                  )}
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
     </div>
   )
 
@@ -5075,6 +5159,7 @@ export function ChannelMutateDrawer({
                 {passthroughFields}
                 {systemPromptFields}
                 {systemPromptOverrideFields}
+                {bodyLimitFields}
               </fieldset>
             </div>
             {fieldPassthroughFields}

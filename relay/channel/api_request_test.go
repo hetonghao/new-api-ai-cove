@@ -2,15 +2,154 @@ package channel
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
+
+type bodyLimitTestAdaptor struct {
+	Adaptor
+	url string
+}
+
+func (a bodyLimitTestAdaptor) GetRequestURL(*relaycommon.RelayInfo) (string, error) {
+	return a.url, nil
+}
+func (bodyLimitTestAdaptor) SetupRequestHeader(_ *gin.Context, h *http.Header, _ *relaycommon.RelayInfo) error {
+	h.Set("Content-Type", "application/json")
+	return nil
+}
+
+func TestUpstreamBodyLimitRejectsBeforeContact(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	service.InitHttpClient()
+	var calls atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(up.Close)
+	for _, tc := range []struct {
+		name            string
+		size            int
+		setting         string
+		unknown, reject bool
+	}{
+		{"limit disabled", 1048577, "{}", false, false},
+		{"exactly one MiB", 1048576, `{"upstream_body_limit_mib":1}`, false, false},
+		{"one byte over", 1048577, `{"upstream_body_limit_mib":1}`, false, true},
+		{"unknown length over", 1048577, `{"upstream_body_limit_mib":1}`, true, true},
+		{"unknown length fits", 1048576, `{"upstream_body_limit_mib":1}`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls.Store(0)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}, IsStream: true}
+			require.NoError(t, common.UnmarshalJsonStr(tc.setting, &info.ChannelSetting))
+			var body io.Reader = strings.NewReader(strings.Repeat("x", tc.size))
+			if tc.unknown {
+				body = io.NopCloser(body)
+			}
+			resp, err := DoApiRequest(bodyLimitTestAdaptor{url: up.URL + "/v1/chat/completions"}, c, info, body)
+			if tc.reject {
+				var apiErr *types.NewAPIError
+				require.ErrorAs(t, err, &apiErr)
+				assert.Equal(t, 413, apiErr.StatusCode)
+				assert.Equal(t, "local", service.RelayErrorSource(apiErr))
+				assert.Equal(t, "request_too_large", apiErr.ToClaudeError().Type)
+				assert.True(t, types.IsSkipRetryError(apiErr))
+				assert.Zero(t, calls.Load())
+				assert.False(t, c.Writer.Written())
+				return
+			}
+			require.NoError(t, err)
+			resp.Body.Close()
+			assert.EqualValues(t, 1, calls.Load())
+		})
+	}
+}
+
+func TestUpstreamBodyLimitCompressionReminder(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	service.InitHttpClient()
+	const chat = `{"messages":[{"role":"user","content":"hi"}]}`
+	const responses = `{"input":[{"role":"user","content":"hi"}]}`
+	for _, tc := range []struct {
+		name, path, input, turnKind string
+		size                        int
+		remind, reject              bool
+	}{
+		{"just below 95 percent", "/v1/responses", responses, "", 996147, false, false},
+		{"first byte at 95 percent", "/v1/responses", responses, "", 996148, true, false},
+		{"chat near cap", "/v1/chat/completions", chat, "", 1048000, true, false},
+		{"string input", "/v1/responses", `{"input":"hi"}`, "", 996148, true, false},
+		{"compact uses the reserve", "/v1/responses", responses, "compaction", 1048576, false, false},
+		{"remote compact endpoint", "/v1/responses/compact", responses, "", 1048576, false, false},
+		{"remote compact trigger", "/v1/responses", `{"input":[{"type":"compaction_trigger"}]}`, "", 1048576, false, false},
+		{"previous compact in history", "/v1/responses", `{"input":[{"type":"compaction","encrypted_content":"opaque"},{"role":"user","content":"hi"}]}`, "", 996148, true, false},
+		{"no room for appended instruction", "/v1/chat/completions", chat, "", 1048575, false, true},
+		{"compact cannot bypass cap", "/v1/responses", responses, "compaction", 1048577, false, true},
+		{"embedding is unchanged", "/v1/embeddings", `{"input":"hi"}`, "", 1048576, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Pad a JSON string (not whitespace), so reserialization cannot shrink the fixture.
+			base := strings.TrimSuffix(tc.input, "}") + `,"padding":"`
+			body := base + strings.Repeat("x", tc.size-len(base)-2) + `"}`
+			var calls atomic.Int32
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				wire, err := io.ReadAll(r.Body)
+				if !assert.NoError(t, err) {
+					return
+				}
+				assert.EqualValues(t, len(wire), r.ContentLength)
+				assert.LessOrEqual(t, len(wire), 1048576)
+				if tc.remind {
+					assert.True(t, gjson.ValidBytes(wire))
+					assert.Contains(t, gjson.GetBytes(wire, "messages").Raw+gjson.GetBytes(wire, "input").String(), "/compact")
+					assert.Contains(t, string(wire[:min(160, len(wire))]), "hi")
+				} else {
+					assert.True(t, body == string(wire), "payload must be preserved byte for byte")
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(up.Close)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", tc.path, nil)
+			if tc.turnKind != "" {
+				c.Request.Header.Set("X-Codex-Turn-Metadata", `{"request_kind":"compaction"}`)
+			}
+			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}}
+			require.NoError(t, common.UnmarshalJsonStr(`{"upstream_body_limit_mib":1,"upstream_body_limit_action":"remind_compact"}`, &info.ChannelSetting))
+			resp, err := DoApiRequest(bodyLimitTestAdaptor{url: up.URL + tc.path}, c, info, strings.NewReader(body))
+			if tc.reject {
+				var apiErr *types.NewAPIError
+				require.ErrorAs(t, err, &apiErr)
+				assert.Equal(t, 413, apiErr.StatusCode)
+				assert.Zero(t, calls.Load())
+				return
+			}
+			require.NoError(t, err)
+			resp.Body.Close()
+			assert.EqualValues(t, 1, calls.Load())
+		})
+	}
+}
 
 func TestToWebSocketURL_converts_supported_schemes(t *testing.T) {
 	t.Parallel()

@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Upstream request body limit (MiB)": "Taille maximale du corps envoyé en amont (Mio)",
+    "When approaching the limit": "À l’approche de la limite",
+    "Return 413": "Renvoyer une erreur 413",
+    "Prompt to compact": "Suggérer de condenser la conversation",
+    "Measured after request processing. Leave blank or enter 0 to disable.": "Taille mesurée après traitement. Laisser vide ou saisir 0 pour désactiver.",
+    "At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.": "À 95 %, demander au modèle de suggérer de condenser la conversation si elle le permet. Si la requête ou le rappel dépasse la limite, renvoyer 413.",
+    "Requests above the limit return 413 without being sent upstream.": "Les requêtes dépassant la limite renvoient une erreur 413 sans être envoyées en amont.",
+    "Enter a valid size in whole MiB.": "Saisissez un nombre entier positif ou nul en Mio.",
     "imageCompressionCache.statistics": "Statistiques",
     "Cache capacity (MiB)": "Capacité du cache (Mio)",
     "Cache configuration": "Configuration du cache",

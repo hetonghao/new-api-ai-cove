@@ -108,3 +108,4 @@ risk_provider.connection_timeout: "云审核连接超时（{{.TimeoutMs}}毫秒�
 token.disabled: "该令牌已被禁用"
 
 channel.notify_scheduled_subject: "渠道“{{.Name}}” (#{{.Id}}) 插件通知"
+relay.upstream_body_too_large: "请求无法在此渠道的 {{.Limit}} MiB 上限内发送。请缩短对话、移除附件或新开对话。"

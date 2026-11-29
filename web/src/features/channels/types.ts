@@ -123,6 +123,8 @@ export interface ChannelSettings {
   system_prompt?: string
   system_prompt_override?: boolean
   http_protocol?: 'auto' | 'http1' | string
+  upstream_body_limit_mib?: number
+  upstream_body_limit_action?: 'reject' | 'remind_compact'
   http2_connection_shards?: number
   tls_insecure_skip_verify?: boolean
 }

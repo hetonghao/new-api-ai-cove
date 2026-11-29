@@ -39,6 +39,7 @@ type ErrorCode string
 
 const (
 	ErrorCodeInvalidRequest         ErrorCode = "invalid_request"
+	ErrorCodeUpstreamBodyTooLarge   ErrorCode = "upstream_request_body_too_large"
 	ErrorCodeSensitiveWordsDetected ErrorCode = "sensitive_words_detected"
 	ErrorCodeContentPolicyViolation ErrorCode = "content_policy_violation"
 	ErrorCodeRequestRejected        ErrorCode = "request_rejected"
@@ -256,6 +257,9 @@ func (e *NewAPIError) ToClaudeError(upstreamURLs ...string) ClaudeError {
 		result = ClaudeError{
 			Message: e.Error(),
 			Type:    string(e.errorType),
+		}
+		if e.errorCode == ErrorCodeUpstreamBodyTooLarge {
+			result.Type = "request_too_large"
 		}
 	}
 	if e.errorCode != ErrorCodeCountTokenFailed {

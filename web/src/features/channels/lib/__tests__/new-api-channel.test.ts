@@ -53,6 +53,45 @@ function newAPIForm(baseUrl: string) {
 }
 
 describe('New API channel', () => {
+  test('saves, reopens and disables the upstream request body limit', () => {
+    const form = {
+      ...newAPIForm('https://upstream.example'),
+      upstream_body_limit_mib: 16,
+      upstream_body_limit_action: 'remind_compact' as const,
+    }
+    const channel = transformFormDataToCreatePayload(form).channel
+    const saved = JSON.parse(String(channel.setting))
+    expect(saved.upstream_body_limit_mib).toBe(16)
+    expect(saved.upstream_body_limit_action).toBe('remind_compact')
+    const reopened = transformChannelToFormDefaults(
+      channelSchema.parse({
+        setting: channel.setting,
+        type: form.type,
+        name: form.name,
+        key: '',
+        id: 1,
+        status: 1,
+        created_time: 0,
+        test_time: 0,
+        response_time: 0,
+        balance_updated_time: 0,
+      })
+    )
+    expect(reopened.upstream_body_limit_mib).toBe(16)
+    expect(reopened.upstream_body_limit_action).toBe('remind_compact')
+    const disabled = transformFormDataToCreatePayload({
+      ...form,
+      upstream_body_limit_mib: 0,
+    }).channel
+    expect(JSON.parse(String(disabled.setting))).not.toHaveProperty(
+      'upstream_body_limit_mib'
+    )
+    expect(
+      channelFormSchema.safeParse({ ...form, upstream_body_limit_mib: -1 })
+        .success
+    ).toBe(false)
+  })
+
   test('registers selection, ordering, model discovery, and icon metadata', () => {
     const option = CHANNEL_TYPE_OPTIONS.find(
       (item) => item.value === CHANNEL_TYPE_NEW_API

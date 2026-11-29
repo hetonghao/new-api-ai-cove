@@ -41,6 +41,8 @@ const ADVANCED_SETTINGS_FIELDS = new Set<FieldPath<ChannelFormValues>>([
   'responses_websocket_enabled',
   'proxy',
   'http_protocol',
+  'upstream_body_limit_mib',
+  'upstream_body_limit_action',
   'http2_connection_shards',
   'tls_insecure_skip_verify',
   'system_prompt',

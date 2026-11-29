@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Upstream request body limit (MiB)": "Максимальный размер тела запроса к провайдеру (МиБ)",
+    "When approaching the limit": "При приближении к пределу",
+    "Return 413": "Вернуть ошибку 413",
+    "Prompt to compact": "Предложить сжатие контекста",
+    "Measured after request processing. Leave blank or enter 0 to disable.": "Размер измеряется после обработки. Пустое поле или 0 отключает ограничение.",
+    "At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.": "При достижении 95% модель предложит сжать контекст в поддерживаемых чатах. Если запрос или напоминание не помещается, возвращается ошибка 413.",
+    "Requests above the limit return 413 without being sent upstream.": "Если запрос превышает предел, он не отправляется провайдеру и возвращается ошибка 413.",
+    "Enter a valid size in whole MiB.": "Введите неотрицательное целое число в МиБ.",
     "imageCompressionCache.statistics": "Статистика",
     "Cache capacity (MiB)": "Ёмкость кэша (МиБ)",
     "Cache configuration": "Настройки кэша",

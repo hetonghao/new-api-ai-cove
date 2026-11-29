@@ -3,6 +3,7 @@ package controller
 import (
 	"github.com/QuantumNous/new-api/pkg/wsmanager"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,41 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestResponsesWebSocketChannelBodyLimit(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	for _, tc := range []struct {
+		action string
+		size   int
+	}{{"reject", 1048577}, {"remind_compact", 996148}} {
+		t.Run(tc.action, func(t *testing.T) {
+			db := setupResponsesWebSocketHandlerTest(t)
+			up := newResponsesWebSocketTestUpstream(t, func(conn *websocket.Conn) {
+				_, data, err := conn.ReadMessage()
+				if !assert.NoError(t, err) {
+					return
+				}
+				assert.Contains(t, gjson.GetBytes(data, "input.1.content.0.text").Str, "/compact")
+				assert.LessOrEqual(t, len(data), 1048576)
+				assert.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`)))
+			})
+			insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 101, baseURL: up.server.URL})
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 101).Update("setting", `{"responses_websocket_enabled":true,"upstream_body_limit_mib":1,"upstream_body_limit_action":"`+tc.action+`"}`).Error)
+			client := dialResponsesWebSocketTestClient(t)
+			defer closeResponsesWebSocketTestClient(client)
+			const prefix = `{"type":"response.create","model":"gpt-4o-mini","input":[{"role":"user","content":"hi"}],"padding":"`
+			require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(prefix+strings.Repeat("x", tc.size-len(prefix)-2)+`"}`)))
+			event := readResponsesWebSocketTestEvent(t, client)
+			if tc.action == "reject" {
+				assert.EqualValues(t, 413, gjson.GetBytes(event, "status").Int())
+				assert.Equal(t, "upstream_request_body_too_large", gjson.GetBytes(event, "error.code").Str)
+				assert.Zero(t, up.connections.Load())
+				return
+			}
+			assert.Equal(t, "response.completed", gjson.GetBytes(event, "type").Str)
+		})
+	}
+}
 
 func TestResponsesWebSocket_drains_idle_and_new_sessions_with_service_restart(t *testing.T) {
 	db := setupResponsesWebSocketHandlerTest(t)

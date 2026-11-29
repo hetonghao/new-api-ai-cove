@@ -708,6 +708,46 @@ export function egress(ctx, req) {
   return {action: "continue"};
 }`
 
+func TestEgressCanRejectCompressionReminderBeforeSending(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	service.InitHttpClient()
+	const pluginSource = `export const meta = {apiVersion:1,key:"rp-reminder",name:"Reminder",version:"1.0.0",author:{name:"Test"}};
+export function egress(ctx,req) { return req.body.input.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "input_text" && p.text.includes("/compact"))) ? {action:"reject",code:"compact.seen",message:"reminder seen"} : {action:"continue"}; }`
+	p, err := jsplugin.DefaultRegistry.Register(pluginSource, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = jsplugin.DefaultRegistry.Unregister(p.Meta.Key) })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{request_plugin_setting.InstancesOption: `[{"id":"rem","name":"Reminder","plugin":"rp-reminder","enabled":true,"global":true}]`}))
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{request_plugin_setting.InstancesOption: "[]"}))
+	})
+	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("rejected request reached upstream") }))
+	t.Cleanup(up.Close)
+	for _, passthrough := range []bool{false, true} {
+		raw := `{"model":"gpt-4o","input":[{"role":"user","content":"` + strings.Repeat("x", 1000000) + `"}]}`
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(raw))
+		c.Request.Header.Set("Content-Type", "application/json")
+		t.Cleanup(func() { common.CleanupBodyStorage(c) })
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "gpt-4o")
+		common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, up.URL)
+		common.SetContextKey(c, constant.ContextKeyChannelSetting, dto.ChannelSettings{UpstreamBodyLimitMiB: 1, UpstreamBodyLimitAction: dto.UpstreamBodyRemind, PassThroughBodyEnabled: passthrough})
+		_, _, apiErr := requestplugin.Ingress(c, types.RelayFormatOpenAIResponses)
+		require.Nil(t, apiErr)
+		var req dto.OpenAIResponsesRequest
+		require.NoError(t, common.UnmarshalJsonStr(raw, &req))
+		info := relaycommon.GenRelayInfoResponses(c, &req)
+		adaptor, body, closer, _, apiErr := PrepareResponsesRequest(c, info, &req)
+		require.Nil(t, apiErr)
+		if closer != nil {
+			t.Cleanup(func() { _ = closer.Close() })
+		}
+		_, err := adaptor.DoRequest(c, info, body)
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, types.ErrorCodeRequestRejected, apiErr.GetErrorCode())
+	}
+}
+
 func TestPrepareResponsesRequestEgressReadsTheFinalizedBody(t *testing.T) {
 	settings := model_setting.GetGlobalSettings()
 	previous := settings.PassThroughRequestEnabled

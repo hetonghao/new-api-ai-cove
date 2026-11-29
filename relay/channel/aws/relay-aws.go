@@ -139,7 +139,11 @@ func doAwsClientRequest(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor,
 		if err != nil {
 			return nil, types.NewError(errors.Wrap(err, "marshal nova request"), types.ErrorCodeBadResponseBody)
 		}
-		awsReq.Body = reqBody
+		// Nova content uses a different schema from Anthropic Messages.
+		awsReq.Body, err = channel.ApplyUpstreamBodyLimit(c, info, reqBody, "")
+		if err != nil {
+			return nil, err
+		}
 		a.AwsReq = awsReq
 		return nil, nil
 	} else {
@@ -198,9 +202,13 @@ func buildAwsRequestBody(c *gin.Context, info *relaycommon.RelayInfo, awsClaudeR
 				return nil, errors.Wrap(err, "pass-through unmarshal request body fail")
 			}
 		}
-		return data.Bytes(), nil
+		return channel.ApplyUpstreamBodyLimit(c, info, data.Bytes(), "messages")
 	}
-	return common.Marshal(awsClaudeReq)
+	body, err := common.Marshal(awsClaudeReq)
+	if err != nil {
+		return nil, err
+	}
+	return channel.ApplyUpstreamBodyLimit(c, info, body, "messages")
 }
 
 func getAwsRegionPrefix(awsRegionId string) string {

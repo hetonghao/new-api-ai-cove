@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Upstream request body limit (MiB)": "上流リクエスト本文の上限（MiB）",
+    "When approaching the limit": "上限に近づいた場合",
+    "Return 413": "413 エラーを返す",
+    "Prompt to compact": "コンテキストの圧縮を促す",
+    "Measured after request processing. Leave blank or enter 0 to disable.": "処理後の本文サイズで判定します。空欄または 0 で無効になります。",
+    "At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.": "対応する会話で上限の 95% に達したら、モデルに圧縮を促すよう指示します。本文または追加の指示が収まらない場合は 413 を返します。",
+    "Requests above the limit return 413 without being sent upstream.": "上限を超えたリクエストは上流に送信せず、413 を返します。",
+    "Enter a valid size in whole MiB.": "MiB 単位で 0 以上の整数を入力してください。",
     "imageCompressionCache.statistics": "統計",
     "Cache capacity (MiB)": "キャッシュ容量（MiB）",
     "Cache configuration": "キャッシュ設定",

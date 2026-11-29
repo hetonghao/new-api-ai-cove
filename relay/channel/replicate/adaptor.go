@@ -476,6 +476,9 @@ func uploadFileFromForm(c *gin.Context, info *relaycommon.RelayInfo, fieldCandid
 	}
 	formContentType := writer.FormDataContentType()
 	writer.Close()
+	if _, err := channel.ApplyUpstreamBodyLimit(c, info, body.Bytes(), ""); err != nil {
+		return "", err
+	}
 
 	baseURL := info.ChannelBaseUrl
 	if baseURL == "" {

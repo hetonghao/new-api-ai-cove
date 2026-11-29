@@ -13,10 +13,17 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	taskdto "github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/gin-gonic/gin"
 )
+
+func UpstreamBodyLimitError(c *gin.Context, limitMiB uint32) *types.NewAPIError {
+	msg := i18n.T(c, i18n.MsgRelayUpstreamBodyTooLarge, map[string]any{"Limit": limitMiB})
+	return types.NewErrorWithStatusCode(errors.New(msg), types.ErrorCodeUpstreamBodyTooLarge, http.StatusRequestEntityTooLarge, types.ErrOptionWithSkipRetry())
+}
 
 func MidjourneyErrorWrapper(code int, desc string) *taskdto.MidjourneyResponse {
 	return &taskdto.MidjourneyResponse{
@@ -237,6 +244,10 @@ func TaskErrorWrapperLocal(err error, code string, statusCode int) *taskdto.Task
 // TaskErrorWrapper masks the upstream addresses of the task channel in network
 // errors; see common.MaskSensitiveInfo.
 func TaskErrorWrapper(err error, code string, statusCode int, upstreamURLs ...string) *taskdto.TaskError {
+	var local *types.NewAPIError
+	if errors.As(err, &local) && local.GetErrorType() == types.ErrorTypeNewAPIError && local.GetErrorCode() == types.ErrorCodeUpstreamBodyTooLarge {
+		return &taskdto.TaskError{Code: string(local.GetErrorCode()), Message: local.Error(), StatusCode: local.StatusCode, Error: local, LocalError: true, NoRetry: true}
+	}
 	text := err.Error()
 	lowerText := strings.ToLower(text)
 	if strings.Contains(lowerText, "post") || strings.Contains(lowerText, "dial") || strings.Contains(lowerText, "http") {

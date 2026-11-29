@@ -64,6 +64,8 @@ const CONFIGURATION_BLOCKS = {
   requestProcessing: {
     section: 'request',
     fields: [
+      'upstream_body_limit_mib',
+      'upstream_body_limit_action',
       'force_format',
       'thinking_to_content',
       'pass_through_body_enabled',
@@ -171,6 +173,7 @@ export function getChannelConfigurationState(
       Boolean(values.request_plugins?.length) ||
       hasConfiguredJson(values.header_override),
     requestProcessing: Boolean(
+      values.upstream_body_limit_mib ||
       (values.type === 1 && values.force_format) ||
       values.thinking_to_content ||
       (values.type !== CHANNEL_TYPE_ADVANCED_CUSTOM &&

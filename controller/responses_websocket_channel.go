@@ -225,6 +225,10 @@ func prepareResponsesWebSocketPayload(c *gin.Context, info *relaycommon.RelayInf
 		if err != nil {
 			return nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 		}
+		payload, err = channel.ApplyUpstreamBodyLimit(c, info, payload, "input")
+		if err != nil {
+			return nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+		}
 		return payload, adaptor, nil
 	}
 	// WS 这条路只用 sjson 打补丁、其余字段照抄客户端 payload，因此 adaptor 里那层
@@ -281,6 +285,10 @@ func prepareResponsesWebSocketPayload(c *gin.Context, info *relaycommon.RelayInf
 	}
 	if apiErr := requestplugin.Egress(c, info, outgoing); apiErr != nil {
 		return nil, nil, apiErr
+	}
+	outgoing, err = channel.ApplyUpstreamBodyLimit(c, info, outgoing, "input")
+	if err != nil {
+		return nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 	}
 	return outgoing, adaptor, nil
 }

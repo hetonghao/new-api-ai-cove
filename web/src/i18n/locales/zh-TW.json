@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Upstream request body limit (MiB)": "上游請求本文大小上限（MiB）",
+    "When approaching the limit": "接近上限時",
+    "Return 413": "回傳 413 錯誤",
+    "Prompt to compact": "主動提醒壓縮",
+    "Measured after request processing. Leave blank or enter 0 to disable.": "以處理後的請求本文計算。留空或填 0 表示不限。",
+    "At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.": "支援的對話請求達到 95% 時，讓模型提醒使用者壓縮上下文。請求已超限或放不下提醒時，回傳 413。",
+    "Requests above the limit return 413 without being sent upstream.": "超過上限直接回傳 413，不向上游發送請求。",
+    "Enter a valid size in whole MiB.": "請輸入有效的非負整數，單位為 MiB。",
     "imageCompressionCache.statistics": "統計",
     "Cache capacity (MiB)": "快取容量（MiB）",
     "Cache configuration": "快取設定",

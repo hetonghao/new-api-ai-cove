@@ -96,6 +96,10 @@ func (a *Adaptor) newMantleRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 		return nil, fmt.Errorf("marshal AWS Mantle request: %w", err)
 	}
 	body := doc.Bytes()
+	body, err = channel.ApplyUpstreamBodyLimit(c, info, body, "messages")
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("create AWS Mantle request: %w", err)

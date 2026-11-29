@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Upstream request body limit (MiB)": "Giới hạn kích thước nội dung yêu cầu gửi lên (MiB)",
+    "When approaching the limit": "Khi gần chạm giới hạn",
+    "Return 413": "Trả về lỗi 413",
+    "Prompt to compact": "Nhắc nén ngữ cảnh",
+    "Measured after request processing. Leave blank or enter 0 to disable.": "Tính theo kích thước sau xử lý. Để trống hoặc nhập 0 để tắt.",
+    "At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.": "Khi đạt 95%, yêu cầu mô hình nhắc người dùng nén ngữ cảnh trong các cuộc trò chuyện được hỗ trợ. Trả về 413 nếu yêu cầu hoặc lời nhắc không còn vừa.",
+    "Requests above the limit return 413 without being sent upstream.": "Yêu cầu vượt giới hạn sẽ nhận lỗi 413 và không được gửi đến dịch vụ thượng nguồn.",
+    "Enter a valid size in whole MiB.": "Nhập số nguyên không âm theo MiB.",
     "imageCompressionCache.statistics": "Thống kê",
     "Cache capacity (MiB)": "Dung lượng bộ nhớ đệm (MiB)",
     "Cache configuration": "Cấu hình bộ nhớ đệm",

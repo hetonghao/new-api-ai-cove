@@ -278,6 +278,13 @@ export const channelFormSchema = z
       .optional()
       .refine(isOptionalProxyURL, ERROR_MESSAGES.INVALID_PROXY),
     http_protocol: z.enum(['auto', 'http1']).optional(),
+    upstream_body_limit_mib: z
+      .number()
+      .int('Enter a valid size in whole MiB.')
+      .min(0, 'Enter a valid size in whole MiB.')
+      .max(4294967295, 'Enter a valid size in whole MiB.')
+      .optional(),
+    upstream_body_limit_action: z.enum(['reject', 'remind_compact']).optional(),
     http2_connection_shards: z.number().int().optional(),
     tls_insecure_skip_verify: z.boolean().optional(),
     pass_through_body_enabled: z.boolean().optional(),
@@ -487,6 +494,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   thinking_to_content: false,
   proxy: '',
   http_protocol: HTTP_PROTOCOL_AUTO,
+  upstream_body_limit_mib: 0,
+  upstream_body_limit_action: 'reject',
   http2_connection_shards: 1,
   tls_insecure_skip_verify: false,
   pass_through_body_enabled: false,
@@ -541,6 +550,9 @@ export function transformChannelToFormDefaults(
     thinking_to_content: false,
     proxy: '',
     http_protocol: HTTP_PROTOCOL_AUTO as 'auto' | 'http1',
+    upstream_body_limit_mib: 0,
+    upstream_body_limit_action:
+      'reject' as ChannelFormValues['upstream_body_limit_action'],
     http2_connection_shards: 1,
     tls_insecure_skip_verify: false,
     pass_through_body_enabled: false,
@@ -569,6 +581,11 @@ export function transformChannelToFormDefaults(
         thinking_to_content: parsed.thinking_to_content || false,
         proxy: parsed.proxy || '',
         http_protocol: protocol,
+        upstream_body_limit_mib: parsed.upstream_body_limit_mib ?? 0,
+        upstream_body_limit_action:
+          parsed.upstream_body_limit_action === 'remind_compact'
+            ? 'remind_compact'
+            : 'reject',
         http2_connection_shards: protocol === HTTP_PROTOCOL_HTTP1 ? 1 : shards,
         tls_insecure_skip_verify: parsed.tls_insecure_skip_verify === true,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
@@ -758,6 +775,11 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
   }
 
   // Omit defaults so unchanged channels keep equivalent JSON.
+  if (formData.upstream_body_limit_mib) {
+    settingObj.upstream_body_limit_mib = formData.upstream_body_limit_mib
+    settingObj.upstream_body_limit_action =
+      formData.upstream_body_limit_action || 'reject'
+  }
   if (protocol === HTTP_PROTOCOL_HTTP1) {
     settingObj.http_protocol = HTTP_PROTOCOL_HTTP1
   } else if (shards > 1) {

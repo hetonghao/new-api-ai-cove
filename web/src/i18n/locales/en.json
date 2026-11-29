@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Upstream request body limit (MiB)": "Upstream request body limit (MiB)",
+    "When approaching the limit": "When approaching the limit",
+    "Return 413": "Return 413",
+    "Prompt to compact": "Prompt to compact",
+    "Measured after request processing. Leave blank or enter 0 to disable.": "Measured after request processing. Leave blank or enter 0 to disable.",
+    "At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.": "At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.",
+    "Requests above the limit return 413 without being sent upstream.": "Requests above the limit return 413 without being sent upstream.",
+    "Enter a valid size in whole MiB.": "Enter a valid size in whole MiB.",
     "imageCompressionCache.statistics": "Statistics",
     "Cache capacity (MiB)": "Cache capacity (MiB)",
     "Cache configuration": "Cache configuration",

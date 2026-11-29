@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/pkg/requestpatch"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
@@ -386,10 +387,44 @@ func Egress(c *gin.Context, info *relaycommon.RelayInfo, body []byte) *types.New
 	}
 	call := attemptCall(c, info)
 	call.Stage, call.Body, call.Headers = StageEgress, body, info.RequestPluginHeaders
+	if plan.deferBodyLimitEgress(c, info, call) {
+		return nil
+	}
 	outcome := plan.Run(c.Request.Context(), call)
 	info.RequestPluginSteps = append(info.RequestPluginSteps, auditSteps(outcome)...)
 	info.RequestPluginRecord = append(info.RequestPluginRecord, outcome.Record...)
 	return settle(c, outcome)
+}
+
+// A size reminder is the last host change to a conversation. If an egress
+// hook is in scope, run it once on the actual payload, before it leaves.
+func (p *Plan) deferBodyLimitEgress(c *gin.Context, info *relaycommon.RelayInfo, call Call) bool {
+	if info.ChannelMeta == nil || info.ChannelSetting.UpstreamBodyLimitMiB == 0 || info.ChannelSetting.UpstreamBodyLimitAction != relaydto.UpstreamBodyRemind {
+		return false
+	}
+	switch info.RelayFormat {
+	case types.RelayFormatOpenAI, types.RelayFormatOpenAIResponses, types.RelayFormatClaude, types.RelayFormatGemini:
+	default:
+		return false
+	}
+	// Native Xunfei and plugin-defined transports need not send an HTTP body.
+	if !info.IsResponsesWebSocket && (info.ChannelType == constant.ChannelTypeXunfei || info.ChannelType == constant.ChannelTypeTaskPlugin) {
+		return false
+	}
+	if len(p.scope(StageEgress, call.Group, call.Model, call.channelType(), call.Bound)) == 0 {
+		return false
+	}
+	call.Body = nil
+	info.BodyLimitEgress = func(wire []byte) *types.NewAPIError {
+		if gjson.ValidBytes(wire) {
+			call.Body = wire
+		}
+		outcome := p.Run(c.Request.Context(), call)
+		info.RequestPluginSteps = append(info.RequestPluginSteps, auditSteps(outcome)...)
+		info.RequestPluginRecord = append(info.RequestPluginRecord, outcome.Record...)
+		return settle(c, outcome)
+	}
+	return true
 }
 
 // PassThrough runs the attempt stages of a channel attempt whose upstream
@@ -406,6 +441,9 @@ func PassThrough(c *gin.Context, info *relaycommon.RelayInfo, storage common.Bod
 	for _, attempt := range attemptStages {
 		call.Stage, call.Late = attempt.stage, attempt.late
 		if attempt.stage == StageEgress && storage != nil && jsonRequest(c) && len(plan.scope(StageEgress, call.Group, call.Model, call.channelType(), call.Bound)) > 0 {
+			if plan.deferBodyLimitEgress(c, info, call) {
+				continue
+			}
 			if body, err := storage.Bytes(); err == nil && gjson.ValidBytes(body) {
 				call.Body = body
 			}

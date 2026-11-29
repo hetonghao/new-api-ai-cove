@@ -107,3 +107,4 @@ risk_provider.connection_timeout: "Risk provider connection timed out (current t
 token.disabled: "This token is disabled"
 
 channel.notify_scheduled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) plugin notification"
+relay.upstream_body_too_large: "The request cannot fit within this channel’s {{.Limit}} MiB limit. Shorten the conversation, remove attachments, or start a new chat."

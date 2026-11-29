@@ -290,7 +290,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	}()
 
 	generalSettings := operation_setting.GetGeneralSetting()
-	if relayFormat == types.RelayFormatClaude && relayInfo.IsStream && generalSettings.PingIntervalEnabled {
+	selectedSettings, _ := common.GetContextKeyType[dto.ChannelSettings](c, constant.ContextKeyChannelSetting)
+	// On capped channels the transport starts the pinger after size preflight.
+	// A ping during preparation would commit HTTP 200 before a local 413.
+	if relayFormat == types.RelayFormatClaude && relayInfo.IsStream && generalSettings.PingIntervalEnabled && selectedSettings.UpstreamBodyLimitMiB == 0 {
 		stopKeepAlive := helper.StartStreamKeepAlive(c, time.Duration(generalSettings.PingIntervalSeconds)*time.Second)
 		defer stopKeepAlive()
 	}
@@ -574,6 +577,11 @@ func RelayMidjourney(c *gin.Context) {
 	log.Println(mjErr)
 	if mjErr != nil {
 		policy.Successful = false
+		if mjErr.LocalError != nil {
+			reportErr = mjErr.LocalError
+			c.JSON(reportErr.StatusCode, gin.H{"description": common.MessageWithRequestId(reportErr.Error(), c.GetString(common.RequestIdKey)), "type": reportErr.GetErrorCode(), "code": mjErr.Code})
+			return
+		}
 		statusCode := http.StatusBadRequest
 		if mjErr.Code == 30 {
 			mjErr.Result = i18n.T(c, i18n.MsgRelayGroupSaturated)
@@ -1143,6 +1151,8 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 	switch {
 	case taskErr == nil:
 		stop.Reason = "request_completed"
+	case taskErr.Code == string(types.ErrorCodeUpstreamBodyTooLarge):
+		stop.Reason = "non_retryable_error"
 	case taskErr.NoRetry:
 		stop.Reason = "task_accepted"
 	case requestplugin.Stopped(taskErr):

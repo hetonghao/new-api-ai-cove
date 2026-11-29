@@ -108,3 +108,4 @@ risk_provider.connection_timeout: "雲端審核連線逾時（{{.TimeoutMs}}毫�
 token.disabled: "該令牌已被禁用"
 
 channel.notify_scheduled_subject: "渠道「{{.Name}}」(#{{.Id}}) 外掛通知"
+relay.upstream_body_too_large: "請求無法在此管道的 {{.Limit}} MiB 上限內傳送。請縮短對話、移除附件或開啟新對話。"

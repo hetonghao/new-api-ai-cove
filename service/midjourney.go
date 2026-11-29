@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/gin-gonic/gin"
@@ -278,6 +279,10 @@ func RecordMidjourneyPolicyResponse(c *gin.Context, response *dto.MidjourneyResp
 	if response == nil {
 		response = MidjourneyErrorWithStatusCodeWrapper(constant.MjErrorUnknown, "empty_response", http.StatusBadGateway)
 	}
+	if err := response.Response.LocalError; err != nil {
+		RecordPolicyFailure(c, c.GetInt("channel_id"), err, PolicyDecision{Action: "stop", Reason: "non_retryable_error", Source: "system"})
+		return false
+	}
 	accepted := requestErr == nil && response.StatusCode == http.StatusOK && (response.Response.Code == 1 || response.Response.Code == 21 || response.Response.Code == 22)
 	if accepted {
 		properties, _ := response.Response.Properties.(map[string]any)
@@ -329,6 +334,13 @@ func DoMidjourneyHttpRequest(c *gin.Context, timeout time.Duration, fullRequestU
 	reqBody, err := common.Marshal(mapResult)
 	if err != nil {
 		return MidjourneyErrorWithStatusCodeWrapper(constant.MjErrorUnknown, "marshal_request_body_failed", http.StatusInternalServerError), nullBytes, err
+	}
+	settings, _ := common.GetContextKeyType[relaydto.ChannelSettings](c, constant.ContextKeyChannelSetting)
+	if limit := settings.UpstreamBodyLimitBytes(); limit != 0 && int64(len(reqBody)) > limit {
+		apiErr := UpstreamBodyLimitError(c, settings.UpstreamBodyLimitMiB)
+		resp := MidjourneyErrorWithStatusCodeWrapper(constant.MjRequestError, apiErr.Error(), apiErr.StatusCode)
+		resp.Response.LocalError = apiErr
+		return resp, nil, apiErr
 	}
 	req, err := http.NewRequest(c.Request.Method, fullRequestURL, strings.NewReader(string(reqBody)))
 	if err != nil {

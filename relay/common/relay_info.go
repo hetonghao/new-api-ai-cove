@@ -70,6 +70,9 @@ type ChannelMeta struct {
 	ParamOverride        map[string]any
 	HeadersOverride      map[string]any
 	ChannelSetting       dto.ChannelSettings
+	// If set, an egress hook must inspect the body after the size policy.
+	// ChannelMeta (and thus this callback) belongs to one attempt only.
+	BodyLimitEgress      func([]byte) *types.NewAPIError `json:"-"`
 	ChannelOtherSettings dto.ChannelOtherSettings
 	UpstreamModelName    string
 	IsModelMapped        bool

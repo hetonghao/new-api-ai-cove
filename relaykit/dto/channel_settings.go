@@ -63,6 +63,9 @@ type ChannelSettings struct {
 	// HTTPProtocol controls outbound HTTP version negotiation for this channel.
 	// Accepted values: "", "auto" (default), "http1".
 	HTTPProtocol string `json:"http_protocol,omitempty"`
+	// Zero leaves the outbound HTTP request body unlimited by this channel.
+	UpstreamBodyLimitMiB    uint32 `json:"upstream_body_limit_mib,omitempty"`
+	UpstreamBodyLimitAction string `json:"upstream_body_limit_action,omitempty"`
 	// HTTP2ConnectionShards spreads HTTP/2 traffic across N independent transports
 	// (1-8). Zero/unset means 1. Ignored when HTTPProtocol is "http1".
 	HTTP2ConnectionShards int `json:"http2_connection_shards,omitempty"`
@@ -73,6 +76,8 @@ type ChannelSettings struct {
 	// by instance id, in run order.
 	RequestPlugins []string `json:"request_plugins,omitempty"`
 }
+
+func (s ChannelSettings) UpstreamBodyLimitBytes() int64 { return int64(s.UpstreamBodyLimitMiB) << 20 }
 
 // BindsTaskPlugin reports whether the channel is bound to the task plugin,
 // either through the single binding or the New API extension list.
@@ -100,6 +105,8 @@ func (s ChannelSettings) TaskPluginBindings() []string {
 }
 
 const (
+	UpstreamBodyReject       = "reject"
+	UpstreamBodyRemind       = "remind_compact"
 	HTTPProtocolAuto         = "auto"
 	HTTPProtocolHTTP1        = "http1"
 	MaxHTTP2ConnectionShards = 8
@@ -109,6 +116,11 @@ const (
 func (s *ChannelSettings) ValidateHTTPTransport() error {
 	if s == nil {
 		return nil
+	}
+	switch s.UpstreamBodyLimitAction {
+	case "", UpstreamBodyReject, UpstreamBodyRemind:
+	default:
+		return fmt.Errorf("invalid upstream_body_limit_action: %s", s.UpstreamBodyLimitAction)
 	}
 	protocol := strings.ToLower(strings.TrimSpace(s.HTTPProtocol))
 	switch protocol {
