@@ -124,7 +124,14 @@ func (options ChannelSortOptions) Apply(query *gorm.DB) *gorm.DB {
 	if column == "priority" {
 		// Missing routing values display as zero, including on PostgreSQL.
 		order.Column = clause.Column{Name: "COALESCE(priority, 0)", Raw: true}
-		return query.Order(order).Order("COALESCE(weight, 0) DESC, id DESC")
+		// Match the drag preview's Unicode order rather than the database's locale.
+		nameOrder := "COALESCE(name, '') COLLATE BINARY"
+		if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
+			nameOrder = "CAST(CONVERT(COALESCE(name, '') USING utf8mb4) AS BINARY)"
+		} else if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
+			nameOrder = "convert_to(COALESCE(name, ''), 'UTF8')"
+		}
+		return query.Order(order).Order("COALESCE(weight, 0) DESC, " + nameOrder + " ASC, id DESC")
 	}
 	query = query.Order(order)
 	if column != "id" {

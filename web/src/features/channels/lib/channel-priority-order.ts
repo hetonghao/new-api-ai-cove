@@ -41,7 +41,19 @@ export type PriorityMove = Partial<PriorityDrop> & {
 }
 
 function compareWithinTier(a: Channel, b: Channel) {
-  return (b.weight ?? 0) - (a.weight ?? 0) || b.id - a.id
+  const weightOrder = (b.weight ?? 0) - (a.weight ?? 0)
+  if (weightOrder !== 0) return weightOrder
+
+  // Code points sort in the same order as the UTF-8 names in the database.
+  let offset = 0
+  for (const char of a.name) {
+    const other = b.name.codePointAt(offset)
+    if (other === undefined) return 1
+    const difference = (char.codePointAt(0) ?? 0) - other
+    if (difference !== 0) return difference
+    offset += char.length
+  }
+  return offset - b.name.length || b.id - a.id
 }
 
 /** Positions are canonical (descending priority), independent of the view. */

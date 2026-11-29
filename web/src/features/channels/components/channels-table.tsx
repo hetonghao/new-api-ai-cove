@@ -347,7 +347,12 @@ export function ChannelsTable() {
     columnFilters,
     globalFilter,
     pagination,
-    channels.map((channel) => [channel.id, channel.priority, channel.weight]),
+    channels.map(({ id, priority, weight, name }) => [
+      id,
+      priority,
+      weight,
+      name,
+    ]),
   ])
   const priorityOrder = useChannelPriorityOrder({
     channels,

@@ -25,10 +25,10 @@ import {
 } from '../channel-priority-order'
 
 const channels = [
-  { id: 4, priority: 100 },
-  { id: 3, priority: 80 },
-  { id: 2, priority: 80 },
-  { id: 1, priority: 0 },
+  { id: 4, name: 'Channel', priority: 100 },
+  { id: 3, name: 'Channel', priority: 80 },
+  { id: 2, name: 'Channel', priority: 80 },
+  { id: 1, name: 'Channel', priority: 0 },
 ] as Channel[]
 
 test('before and after target the entire equal-priority tier', () => {
@@ -94,14 +94,15 @@ test('server preview applies visible changes and keeps deterministic null-zero o
 })
 
 test.each([true, false])(
-  'joining a tier previews weight then ID in either direction (descending=%s)',
+  'joining a tier previews weight, name, then ID in either direction (descending=%s)',
   (desc) => {
     const rows = [
-      { id: 1, priority: 80, weight: 90 },
-      { id: 4, priority: 80, weight: 20 },
-      { id: 2, priority: 80, weight: null },
+      { id: 1, name: 'zeta', priority: 80, weight: 90 },
+      { id: 5, name: 'alpha', priority: 80, weight: 20 },
+      { id: 4, name: 'zeta', priority: 80, weight: 20 },
+      { id: 2, name: '00-peer', priority: 80, weight: null },
     ] as Channel[]
-    const moving = { id: 3, priority: 0, weight: 20 } as Channel
+    const moving = { id: 3, name: 'alpha', priority: 0, weight: 20 } as Channel
     const original = desc ? [...rows, moving] : [moving, ...rows]
     const drop = { id: 3, target_id: 1, position: 'same' } as const
     const saved = {
@@ -111,9 +112,9 @@ test.each([true, false])(
     }
     expect(
       previewPriorityDrop(original, drop, desc).map(({ id }) => id)
-    ).toEqual([1, 4, 3, 2])
+    ).toEqual([1, 5, 3, 4, 2])
     expect(
       applyPriorityPreview(original, saved, desc).map(({ id }) => id)
-    ).toEqual([1, 4, 3, 2])
+    ).toEqual([1, 5, 3, 4, 2])
   }
 )

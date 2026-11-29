@@ -103,9 +103,12 @@ func TestChannelPriorityDatabaseMatrix(t *testing.T) {
 			w1, w2, w3, w4 := uint(11), uint(33), uint(22), uint(44)
 			channels := []Channel{
 				{Name: "high", Priority: &high, Weight: &w1, Key: "preserved", Status: 1},
-				{Name: "low", Priority: &low, Weight: &w2, Status: 1},
-				{Name: "peer", Priority: &low, Weight: &w3, Status: 1},
+				{Name: "alpha", Priority: &low, Weight: &w2, Status: 1},
+				{Name: "00-peer", Priority: &low, Weight: &w3, Status: 1},
 				{Name: "moving", Priority: &zero, Weight: &w4, Status: 1},
+				{Name: "zeta", Priority: &low, Weight: &w2, Status: 1},
+				{Name: "alpha", Priority: &low, Weight: &w2, Status: 1},
+				{Name: "Zeta", Priority: &low, Weight: &w2, Status: 1},
 			}
 			require.NoError(t, db.Create(&channels).Error)
 			for _, channel := range channels {
@@ -196,9 +199,9 @@ func TestChannelPriorityDatabaseMatrix(t *testing.T) {
 				idSort           bool
 				want             []int
 			}{
-				{"priority", "asc", false, []int{channels[3].Id, channels[1].Id, channels[2].Id, channels[0].Id}},
-				{"", "", false, []int{channels[0].Id, channels[1].Id, channels[2].Id, channels[3].Id}},
-				{"", "", true, []int{channels[3].Id, channels[2].Id, channels[1].Id, channels[0].Id}},
+				{"priority", "asc", false, []int{channels[3].Id, channels[6].Id, channels[5].Id, channels[1].Id, channels[4].Id, channels[2].Id, channels[0].Id}},
+				{"", "", false, []int{channels[0].Id, channels[6].Id, channels[5].Id, channels[1].Id, channels[4].Id, channels[2].Id, channels[3].Id}},
+				{"", "", true, []int{channels[6].Id, channels[5].Id, channels[4].Id, channels[3].Id, channels[2].Id, channels[1].Id, channels[0].Id}},
 			} {
 				var ids []int
 				for offset := 0; offset < len(channels); offset += 2 {
