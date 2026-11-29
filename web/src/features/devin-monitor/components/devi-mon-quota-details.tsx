@@ -58,6 +58,8 @@ export function DevinQuotaDetails(props: {
   return (
     <QuotaDetailsPopover
       openOnHover
+      side='right'
+      collisionAvoidance={{ align: 'shift', fallbackAxisSide: 'none' }}
       title={title}
       triggerLabel={triggerLabel}
       summary={windows.map(({ label, remaining, resetAt }) => (

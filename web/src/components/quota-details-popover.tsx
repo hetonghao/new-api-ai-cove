@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Fragment, type ReactNode, useId, useState } from 'react'
+import { type ComponentProps, type ReactNode, useId, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -27,7 +27,10 @@ import {
 } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
-type QuotaDetailsPopoverProps = {
+type QuotaDetailsPopoverProps = Pick<
+  ComponentProps<typeof PopoverContent>,
+  'side' | 'collisionAvoidance'
+> & {
   title: string
   triggerLabel: string
   summary?: ReactNode
@@ -79,20 +82,25 @@ export function QuotaDetailsPopover(props: QuotaDetailsPopoverProps) {
         {props.afterTrigger}
       </div>
       <PopoverContent
+        side={props.side}
         align='start'
+        collisionAvoidance={props.collisionAvoidance}
         initialFocus={props.openOnHover ? false : undefined}
         finalFocus={props.openOnHover ? false : undefined}
-        className='w-72 max-w-[calc(100vw-2rem)] gap-3 p-3'
+        className='w-72 max-w-[min(var(--available-width),calc(100vw-2rem))] gap-3 p-3'
       >
         <PopoverTitle>{props.title}</PopoverTitle>
         {props.summary}
         {props.details.length > 0 && (
-          <dl className='grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm tabular-nums'>
+          <dl className='space-y-2 text-sm tabular-nums'>
             {props.details.map((detail) => (
-              <Fragment key={detail.label}>
+              <div
+                key={detail.label}
+                className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5'
+              >
                 <dt className='text-muted-foreground'>{detail.label}</dt>
-                <dd className='text-right break-all'>{detail.value}</dd>
-              </Fragment>
+                <dd className='min-w-0 text-right break-all'>{detail.value}</dd>
+              </div>
             ))}
           </dl>
         )}
