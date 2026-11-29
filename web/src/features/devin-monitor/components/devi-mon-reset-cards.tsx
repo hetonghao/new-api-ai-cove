@@ -45,8 +45,8 @@ function CardDates({
   return (
     <ul
       className={cn(
-        'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums',
-        column && 'flex-col items-start'
+        'flex tabular-nums',
+        column ? 'flex-col items-start gap-0.5' : 'items-baseline gap-1.5'
       )}
     >
       {Array.from(counts, ([expires, count]) => {
@@ -87,7 +87,7 @@ export function DeviMonResetCards({
   const extra = cards.slice(2)
   const moreLabel = `${t('Reset cards')} · ${t('More')} (${extra.length}) · ${email}`
   return (
-    <div className='flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5'>
+    <div className='flex w-max items-center gap-1'>
       <span className='shrink-0'>×{cards.length}</span>
       <CardDates cards={cards.slice(0, 2)} />
       {extra.length > 0 && (

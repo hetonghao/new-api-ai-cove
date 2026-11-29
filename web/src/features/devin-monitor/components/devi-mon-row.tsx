@@ -115,7 +115,7 @@ export function DeviMonRow({
         )}
       </div>
       <div className='@container/reading min-w-0 @3xl/accounts:col-start-1 @3xl/accounts:row-start-2'>
-        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[36rem]/reading:grid-cols-[minmax(0,1fr)_16rem]'>
+        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[36rem]/reading:grid-cols-[minmax(0,1fr)_auto]'>
           <div className='min-w-0 space-y-1'>
             <DeviMonAccountSettings
               email={account.email}
@@ -151,12 +151,9 @@ export function DeviMonRow({
             )}
           </div>
           <div className='min-w-0'>
-            <dl className='grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-xs leading-relaxed tabular-nums'>
+            <dl className='grid min-w-0 grid-cols-[minmax(0,max-content)_minmax(min-content,1fr)] items-baseline gap-x-1 gap-y-1 text-xs leading-relaxed wrap-anywhere tabular-nums @min-[36rem]/reading:grid-cols-[max-content_minmax(28ch,min-content)] @min-[36rem]/reading:gap-x-3'>
               <dt className='text-muted-foreground'>{t('Credits')}</dt>
-              <dd
-                className='min-w-0 [overflow-wrap:anywhere]'
-                title={balance || undefined}
-              >
+              <dd className='min-w-0' title={balance || undefined}>
                 {balanceText}
               </dd>
               <dt className='text-muted-foreground'>
