@@ -48,6 +48,16 @@ const requestsSchema = z.object({
 })
 
 const exhaustionActionSchema = z.enum(['disable', 'use_card', 'silent'])
+const devinQuotaSchema = z.object({
+  daily_remaining: z.number().int().min(0).max(100).nullable(),
+  weekly_remaining: z.number().int().min(0).max(100).nullable(),
+  daily_reset_at: z.number().int().positive().optional(),
+  weekly_reset_at: z.number().int().positive().optional(),
+  plan_ends_at: z.number().int().positive().optional(),
+  observed_at_ms: z.number().int().positive().optional(),
+  refresh_failed: z.boolean().optional(),
+})
+export type DevinQuota = z.infer<typeof devinQuotaSchema>
 export type DeviMonPolicyUpdate =
   | { exhaustion_action: z.infer<typeof exhaustionActionSchema> }
   | { enable_after_reset: boolean }
@@ -66,6 +76,7 @@ export const deviMonAccountSchema = z
     devin_disabled: z.boolean().nullable(),
     devin_routing: deviMonRoutingSchema.nullish(),
     devin_requests: requestsSchema.nullish(),
+    devin_quota: devinQuotaSchema.nullish(),
     channel: z.enum(['cpa', 'chatgpt']).default('cpa'),
     error: z.string(),
     observed_at_us: z.number().int().default(0),
@@ -90,6 +101,7 @@ const deviMonDevinSchema = z.object({
   email: z.string(),
   disabled: z.boolean(),
   requests: requestsSchema.nullish(),
+  devin_quota: devinQuotaSchema.nullish(),
   devin_routing: deviMonRoutingSchema.nullish(),
 })
 

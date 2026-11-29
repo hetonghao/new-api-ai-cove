@@ -24,7 +24,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import { getServerErrorStatus } from '@/lib/server-error-message'
+import {
+  getServerErrorMessage,
+  getServerErrorStatus,
+} from '@/lib/server-error-message'
 
 import {
   deviMonInventoryKey,
@@ -54,20 +57,43 @@ export function AccountRefreshButton(props: {
           exact: true,
         }),
       ])
-      const account = client
-        .getQueryData<DeviMonState>(deviMonQueryKey)
-        ?.snapshot?.accounts.find((row) => row.email === props.email)
+      const snapshot =
+        client.getQueryData<DeviMonState>(deviMonQueryKey)?.snapshot
+      const account = snapshot?.accounts.find(
+        (row) => row.email === props.email
+      )
+      const quota =
+        account?.devin_quota ??
+        snapshot?.unpaired_devin.find((row) => row.email === props.email)
+          ?.devin_quota
+      if (quota?.refresh_failed) {
+        toast.warning(t('Devin quota could not be refreshed'), {
+          description: props.email,
+        })
+      }
       if (account?.reset_offer && props.onResetOffer) {
         props.onResetOffer(account.reset_offer)
         return
       }
-      toast.success(t('Updated successfully'), { description: props.email })
+      if (!quota?.refresh_failed) {
+        toast.success(t('Updated successfully'), { description: props.email })
+      }
     },
-    onError: (error) => {
+    onError: async (error) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: deviMonQueryKey, exact: true }),
+        client.invalidateQueries({
+          queryKey: deviMonInventoryKey,
+          exact: true,
+        }),
+      ])
       const message =
         getServerErrorStatus(error) === 404
           ? t('Account no longer in the monitor inventory')
-          : t('Refresh failed. Showing the last successful snapshot.')
+          : getServerErrorMessage(
+              error,
+              t('Refresh failed. Showing the last successful snapshot.')
+            )
       toast.error(message, { description: props.email })
     },
   })

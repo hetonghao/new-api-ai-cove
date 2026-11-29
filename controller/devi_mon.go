@@ -61,6 +61,18 @@ func RefreshDeviMonAccount(c *gin.Context) {
 			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Account no longer in the monitor inventory"))
 			return
 		}
+		if errors.Is(err, service.ErrDeviMonChatGPTQuota) {
+			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Devin quota updated, but ChatGPT quota could not be refreshed"))
+			return
+		}
+		if errors.Is(err, service.ErrDeviMonDevinQuota) {
+			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Devin quota could not be refreshed"))
+			return
+		}
+		if errors.Is(err, service.ErrDeviMonAmbiguousAccount) {
+			common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Multiple ChatGPT accounts match this email"))
+			return
+		}
 		logger.LogError(c.Request.Context(), common.LogText("devin monitor: account refresh failed: %v", err))
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Refresh failed. Showing the last successful snapshot."))
 		return

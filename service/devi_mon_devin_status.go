@@ -49,6 +49,7 @@ func deviMonDevinInventory(files []map[string]any) map[string]DeviMonDevin {
 		}
 		seen[id] = true
 		devin := DeviMonDevin{Email: email, name: deviMonString(file["name"]), authIndex: deviMonString(file["auth_index"]), Disabled: deviMonBool(file["disabled"]), Routing: &DeviMonRouting{Priority: deviMonOptionalInt(file["priority"]), Weight: deviMonOptionalInt(file["weight"])}}
+		devin.Quota = deviMonDevinQuota(file)
 		if buckets, ok := file["recent_requests"].([]any); ok {
 			history := &DeviMonRequests{Success: deviMonIntOr(file["success"]), Failed: deviMonIntOr(file["failed"]), AsOf: now, Recent: []DeviMonRequestBucket{}}
 			for _, value := range buckets[max(0, len(buckets)-20):] {

@@ -22,49 +22,17 @@ import { useTranslation } from 'react-i18next'
 
 import { QuotaWindow } from '@/features/upstream-subscriptions/components/quota-window'
 import { toIntlLocale } from '@/i18n/languages'
-import dayjs from '@/lib/dayjs'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, unixSecondsToIso } from '@/lib/format'
 
 import { DevinOperationMode } from '../operation-mode'
 import type { DeviMonAccount, DeviMonResetOffer } from '../types'
 import { DeviMonAccountActions } from './devi-mon-account-actions'
 import { DeviMonAccountSettings } from './devi-mon-account-settings'
+import { DevinQuotaDetails } from './devi-mon-quota-details'
+import { RenewalDate } from './devi-mon-renewal-date'
 import { DevinRequestHistory } from './devi-mon-request-history'
 import { DeviMonResetCards } from './devi-mon-reset-cards'
 import { DeviMonResetControls } from './devi-mon-reset-controls'
-
-function RenewalDate({
-  value,
-  now,
-}: {
-  readonly value: string
-  readonly now: number
-}) {
-  const { t, i18n } = useTranslation()
-  const date = dayjs(value)
-  if (!date.isValid()) return <>{t('Not provided')}</>
-  const days = date.startOf('day').diff(dayjs(now).startOf('day'), 'day')
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const relative =
-    days === 0
-      ? t('Today')
-      : new Intl.RelativeTimeFormat(locale, { numeric: 'always' }).format(
-          days,
-          'day'
-        )
-  return (
-    <time
-      className='inline-flex flex-wrap gap-x-2 tabular-nums'
-      dateTime={value}
-      title={date.format('YYYY-MM-DD HH:mm:ss')}
-    >
-      <span className='whitespace-nowrap'>{date.format('MM-DD HH:mm')}</span>
-      <span className='text-muted-foreground whitespace-nowrap'>
-        {relative}
-      </span>
-    </time>
-  )
-}
 
 export function DeviMonRow({
   account,
@@ -88,10 +56,6 @@ export function DeviMonRow({
   } else if (balance && Number.isFinite(Number(balance))) {
     balanceText = formatNumber(Number(balance), locale)
   }
-  const reset =
-    account.reset_at !== null && account.reset_at > 0
-      ? dayjs.unix(account.reset_at)
-      : null
   return (
     <li className='grid min-w-0 gap-x-5 gap-y-1.5 px-3 py-2.5 sm:px-4 @3xl/accounts:grid-cols-[minmax(0,1fr)_auto]'>
       <h3 className='col-start-1 row-start-1 min-w-0 self-center text-sm font-semibold [overflow-wrap:anywhere]'>
@@ -124,6 +88,14 @@ export function DeviMonRow({
             />
             <QuotaWindow
               label={t('Weekly allowance')}
+              labelAccessory={
+                <DevinQuotaDetails
+                  email={account.email}
+                  now={now}
+                  quota={account.devin_quota}
+                  linked={account.devin_disabled !== null}
+                />
+              }
               subscriptionName={account.email}
               now={now}
               footer={
@@ -136,11 +108,9 @@ export function DeviMonRow({
                 />
               }
               window={{
-                key: 'weekly',
-                duration_seconds: 7 * 24 * 60 * 60,
                 status: 'ok',
                 used_percent: account.used_percent,
-                resets_at: reset?.isValid() ? reset.toISOString() : null,
+                resets_at: unixSecondsToIso(account.reset_at),
               }}
             />
 

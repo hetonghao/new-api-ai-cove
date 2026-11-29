@@ -64,7 +64,7 @@ func TestDeviMonRefreshOnlyRequestedAccountAndPreserveSchedule(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, RefreshDeviMonAccount(context.Background(), " ONE@example.test "))
 	require.Equal(t, 3, probes)
-	require.NoError(t, RefreshDeviMonAccount(context.Background(), "orphan@example.test"))
+	require.ErrorIs(t, RefreshDeviMonAccount(context.Background(), "orphan@example.test"), ErrDeviMonDevinQuota)
 	require.Equal(t, 3, probes)
 	require.ErrorIs(t, RefreshDeviMonAccount(context.Background(), "missing@example.test"), ErrDeviMonAccountMissing)
 	require.Equal(t, 3, probes)
@@ -82,6 +82,10 @@ func TestDeviMonRefreshOnlyRequestedAccountAndPreserveSchedule(t *testing.T) {
 	require.True(t, after.Snapshot.UnpairedDevin[0].Disabled)
 	require.EqualValues(t, 4, *after.Snapshot.UnpairedDevin[0].Routing.Weight)
 	require.EqualValues(t, 1, countSystemTasks(t, task.Type))
+	files = append(files, deviMonTestAccount("ONE@example.test", "duplicate", "other-id", ""))
+	previousProbes := probes
+	require.ErrorIs(t, RefreshDeviMonAccount(context.Background(), "one@example.test"), ErrDeviMonAmbiguousAccount)
+	require.Equal(t, previousProbes, probes)
 }
 
 func TestDeviMonRefreshDoesNotRewindOrResurrectAccounts(t *testing.T) {
@@ -133,6 +137,11 @@ func TestDeviMonResetRechecksUsageAndDoesNotSpendAnotherCard(t *testing.T) {
 			paused.Store(true)
 			files := []any{deviMonTestAccount(enabled, "selected", "acct-selected", ""), deviMonTestAccount(other, "opt-out", "acct-other", "")}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v8/management/credentials/refresh" {
+					// A failed Devin probe must not change Codex card confirmation or redemption.
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
 				if r.URL.Path == "/v0/management/auth-files/status" {
 					var body struct {
 						Name     string
@@ -316,6 +325,9 @@ func TestDeviMonQuotaPolicyTargetsPairedDevinAndWaitsForReset(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var data any
 		switch r.URL.Path {
+		case "/v8/management/credentials/refresh":
+			w.WriteHeader(http.StatusBadGateway)
+			return
 		case "/v0/management/auth-files":
 			data = map[string]any{"files": []any{codex, map[string]any{"email": email, "provider": "devin", "name": "devin-one.json", "auth_index": "devin-one", "disabled": disabled.Load()}}}
 		case "/v0/management/auth-files/status":
@@ -445,4 +457,142 @@ func TestDeviMonRoutingUsesOnlyUniqueDevinAndKeepsRequestsSeparate(t *testing.T)
 	duplicate.Store(true)
 	require.ErrorIs(t, SetDeviMonRouting(ctx, email, "priority", -2), ErrDeviMonDevinAccountMissing)
 	require.EqualValues(t, 1, writes.Load())
+}
+
+func TestDeviMonRefreshesOnlyTheSameMailboxAcrossProviders(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+	const paired = "one@example.test"
+	const orphan = "solo@example.test"
+	const other = "codex-only@example.test"
+	codex := deviMonFakeUpstream(t, map[string]any{
+		"files":     []any{deviMonTestAccount(paired, "codex-one", "acct-one", ""), deviMonTestAccount(other, "codex-other", "acct-other", "")},
+		"codex-one": map[string]string{"usage": `{"rate_limit":{"primary_window":{"used_percent":25}}}`},
+	})
+	defer codex.Close()
+	var codexDown atomic.Bool
+	cg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if codexDown.Load() && r.URL.Path == "/v0/management/api-call" {
+			w.WriteHeader(502)
+			return
+		}
+		codex.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer cg.Close()
+	t.Cleanup(deviMonReplaceBase(t, cg.URL))
+	var selectedReads, soloReads atomic.Int64
+	var foreignReply atomic.Bool
+	base := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	entry := func(email, name string, generation int64) map[string]any {
+		return map[string]any{"name": name + ".json", "auth_index": "dev-" + name, "provider": "devin", "email": email, "disabled": true,
+			"quota": map[string]any{"observed_at": base.Add(time.Duration(generation) * time.Hour), "signals": map[string]string{"daily_quota_remaining_percent": "0%", "weekly_quota_remaining_percent": fmt.Sprintf("%d%%", 83-generation), "daily_quota_reset_at": "2026-12-01T00:00:00Z", "weekly_quota_reset_at": "2026-12-06T00:00:00Z", "plan_end": "2026-12-24T00:30:00Z", "private-test-marker": "never-emit-this"}}}
+	}
+	devin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer test-key", r.Header.Get("Authorization"))
+		var response any
+		switch r.URL.Path {
+		case "/v0/management/auth-files":
+			response = map[string]any{"files": []any{entry(" ONE@Example.test ", "one", selectedReads.Load()), entry(orphan, "solo", soloReads.Load())}}
+		case "/v8/management/credentials/refresh":
+			assert.Equal(t, http.MethodPost, r.Method)
+			var body map[string]string
+			if !assert.NoError(t, common.DecodeJson(r.Body, &body)) {
+				return
+			}
+			var auth map[string]any
+			switch body["name"] {
+			case "one.json":
+				assert.Equal(t, map[string]string{"name": "one.json", "auth_index": "dev-one"}, body)
+				if foreignReply.Load() {
+					auth = entry(orphan, "solo", 10)
+				} else {
+					auth = entry(paired, "one", selectedReads.Add(1))
+				}
+			case "solo.json":
+				assert.Equal(t, map[string]string{"name": "solo.json", "auth_index": "dev-solo"}, body)
+				auth = entry(orphan, "solo", soloReads.Add(1))
+			default:
+				t.Errorf("unexpected Devin target %q", body["name"])
+				w.WriteHeader(400)
+				return
+			}
+			response = map[string]any{"ok": true, "auth": auth}
+		default:
+			t.Errorf("unexpected Devin operation %s", r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		raw, err := common.Marshal(response)
+		if assert.NoError(t, err) {
+			_, _ = w.Write(raw)
+		}
+	}))
+	defer devin.Close()
+	deviMonDevinBase = devin.URL
+	snapshot, err := collectDeviMon(ctx, nil, false)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, selectedReads.Load())
+	require.EqualValues(t, 1, soloReads.Load())
+	require.Len(t, snapshot.UnpairedDevin, 1)
+	require.Equal(t, 82, *snapshot.UnpairedDevin[0].Quota.WeeklyRemaining)
+	read := func() DeviMonAccount {
+		t.Helper()
+		require.NoError(t, applyDeviMonRefreshes(snapshot))
+		for _, a := range snapshot.Accounts {
+			if a.Email == paired {
+				return a
+			}
+		}
+		t.Fatal("missing paired account")
+		return DeviMonAccount{}
+	}
+	require.NoError(t, RefreshDeviMonAccount(ctx, " ONE@example.test "))
+	a := read()
+	require.NotNil(t, a.DevinQuota)
+	assert.Equal(t, 25.0, *a.UsedPercent)
+	assert.Equal(t, 0, *a.DevinQuota.DailyRemaining)
+	assert.Equal(t, 81, *a.DevinQuota.WeeklyRemaining)
+	assert.Equal(t, base.AddDate(0, 0, 2).Unix(), a.DevinQuota.DailyResetAt)
+	assert.Equal(t, base.AddDate(0, 0, 7).Unix(), a.DevinQuota.WeeklyResetAt)
+	assert.Equal(t, time.Date(2026, 12, 24, 0, 30, 0, 0, time.UTC).Unix(), a.DevinQuota.PlanEndsAt)
+	assert.False(t, a.DevinQuota.RefreshFailed)
+	assert.True(t, *a.DevinDisabled)
+	require.NoError(t, RefreshDeviMonAccount(ctx, other))
+	assert.EqualValues(t, 2, selectedReads.Load())
+	assert.EqualValues(t, 1, soloReads.Load())
+	foreignReply.Store(true)
+	require.NoError(t, RefreshDeviMonAccount(ctx, paired))
+	q := read().DevinQuota
+	assert.True(t, q.RefreshFailed)
+	assert.Equal(t, a.DevinQuota.ObservedAtMS, q.ObservedAtMS)
+	assert.Equal(t, 81, *q.WeeklyRemaining)
+	foreignReply.Store(false)
+	codexDown.Store(true)
+	require.ErrorIs(t, RefreshDeviMonAccount(ctx, paired), ErrDeviMonChatGPTQuota)
+	live, err := GetDeviMonLiveInventory(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 80, *live[paired].Quota.WeeklyRemaining)
+	require.Equal(t, 25.0, *read().UsedPercent)
+	blob, err := common.Marshal(live)
+	require.NoError(t, err)
+	assert.NotContains(t, string(blob), "never-emit-this")
+	assert.NotContains(t, string(blob), "dev-one")
+	require.NoError(t, RefreshDeviMonAccount(ctx, orphan))
+	require.EqualValues(t, 2, soloReads.Load())
+	require.EqualValues(t, 3, selectedReads.Load())
+}
+
+func TestDeviMonDevinQuotaDistinguishesMissingSignalsFromZero(t *testing.T) {
+	file := map[string]any{"quota": map[string]any{"signals": map[string]any{
+		"daily_quota_remaining_percent": "0%", "weekly_quota_remaining_percent": "110%",
+		"plan_end": "0001-01-01T00:00:00Z", "weekly_quota_reset_at": "not a timestamp",
+	}}}
+	q := deviMonDevinQuota(file)
+	require.NotNil(t, q)
+	require.NotNil(t, q.DailyRemaining)
+	assert.Zero(t, *q.DailyRemaining)
+	assert.Nil(t, q.WeeklyRemaining)
+	assert.Zero(t, q.PlanEndsAt)
+	assert.Zero(t, q.WeeklyResetAt)
+	assert.Nil(t, deviMonDevinQuota(map[string]any{"quota": map[string]any{"observed_at": time.Now().Format(time.RFC3339)}}))
 }

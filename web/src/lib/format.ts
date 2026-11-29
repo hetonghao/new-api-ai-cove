@@ -165,6 +165,13 @@ export function getEditableQuotaStep(): number {
 // Timestamp Formatting
 // ============================================================================
 
+/** Quota providers use a nonpositive or absent Unix timestamp for an unknown date. */
+export function unixSecondsToIso(seconds?: number | null): string | null {
+  if (!seconds || seconds <= 0) return null
+  const date = dayjs.unix(seconds)
+  return date.isValid() ? date.toISOString() : null
+}
+
 /**
  * Format Unix timestamp (seconds) to YYYY-MM-DD HH:mm:ss
  */

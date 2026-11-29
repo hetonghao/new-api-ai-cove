@@ -11,6 +11,7 @@ import (
 )
 
 var ErrDeviMonAccountMissing = errors.New("account no longer in the monitor inventory")
+var ErrDeviMonAmbiguousAccount = errors.New("Multiple ChatGPT accounts match this email")
 
 type deviMonReading struct {
 	Account  *DeviMonAccount `json:"account,omitempty"`
@@ -40,14 +41,16 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 		if !strings.EqualFold(deviMonString(file["email"]), email) {
 			continue
 		}
-		if deviMonString(file["auth_index"]) == "" && deviMonFileChannel(file) != model.DeviMonChannelChatGPT {
-			return errors.New("credential has no auth index")
-		}
-		account, candidate := collectDeviMonAccount(ctx, key, file, devins)
 		if uniqueDeviMonCodexAccount(files, email) == nil {
-			account.ResetKey, candidate = "", nil
+			return ErrDeviMonAmbiguousAccount
 		}
+		account, candidate := collectDeviMonAccount(ctx, key, file, devins[email])
 		if account.Error != "" {
+			// CPA has already stored its independent observation. Keep the last
+			// successful ChatGPT reading instead of saving this incomplete one.
+			if account.DevinQuota != nil && !account.DevinQuota.RefreshFailed {
+				return ErrDeviMonChatGPTQuota
+			}
 			return errors.New(account.Error)
 		}
 		if account.ResetKey != "" {
@@ -73,12 +76,19 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 		if !ok {
 			return ErrDeviMonAccountMissing
 		}
+		devin.Quota = refreshDeviMonDevinQuota(ctx, key, devin)
 		reading.Unpaired = &devin
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return saveDeviMonReading(ctx, email, started, reading)
+	if err := saveDeviMonReading(ctx, email, started, reading); err != nil {
+		return err
+	}
+	if reading.Unpaired != nil && reading.Unpaired.Quota.RefreshFailed {
+		return ErrDeviMonDevinQuota
+	}
+	return nil
 }
 
 func saveDeviMonReading(ctx context.Context, email string, started int64, reading deviMonReading) error {

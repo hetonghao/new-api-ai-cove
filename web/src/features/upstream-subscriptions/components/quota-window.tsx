@@ -29,12 +29,20 @@ import { cn } from '@/lib/utils'
 import type { SubscriptionQuotaWindow } from '../types'
 
 type QuotaWindowProps = {
-  readonly window: SubscriptionQuotaWindow
-  readonly label?: string
+  readonly labelAccessory?: ReactNode
   readonly subscriptionName: string
   readonly footer?: ReactNode
   readonly now?: number
-}
+} & (
+  | { readonly window: SubscriptionQuotaWindow; readonly label?: undefined }
+  | {
+      readonly label: string
+      readonly window: Pick<
+        SubscriptionQuotaWindow,
+        'used_percent' | 'resets_at' | 'status'
+      >
+    }
+)
 
 export function QuotaWindow(props: QuotaWindowProps) {
   const { t, i18n } = useTranslation()
@@ -46,7 +54,8 @@ export function QuotaWindow(props: QuotaWindowProps) {
     weekly: t('7-day window'),
     monthly: t('30-day window'),
   }
-  const label = props.label ?? labels[window.key]
+  const label =
+    props.label !== undefined ? props.label : labels[props.window.key]
   const remaining = percentage === null ? null : Math.max(0, 100 - percentage)
   let percentText =
     remaining === null ? t('Unknown') : `${formatNumber(remaining, locale)}%`
@@ -102,7 +111,10 @@ export function QuotaWindow(props: QuotaWindowProps) {
   return (
     <div className='min-w-0 space-y-1.5'>
       <div className='flex flex-wrap items-baseline justify-between gap-1 text-sm'>
-        <span className='font-medium'>{label}</span>
+        <div className='inline-flex items-center gap-1'>
+          <span className='font-medium'>{label}</span>
+          {props.labelAccessory}
+        </div>
         <span
           className='tabular-nums'
           style={

@@ -63,6 +63,7 @@ type DeviMonAccount struct {
 	RenewSource          string                        `json:"renew_source"`
 	DevinDisabled        *bool                         `json:"devin_disabled"`
 	DevinRequests        *DeviMonRequests              `json:"devin_requests,omitempty"`
+	DevinQuota           *DeviMonDevinQuota            `json:"devin_quota,omitempty"`
 	DevinRouting         *DeviMonRouting               `json:"devin_routing,omitempty"`
 	Channel              string                        `json:"channel"`
 	Error                string                        `json:"error"`
@@ -86,10 +87,11 @@ type DeviMonRouting struct {
 type DeviMonDevin struct {
 	name      string
 	authIndex string
-	Requests  *DeviMonRequests `json:"requests,omitempty"`
-	Email     string           `json:"email"`
-	Disabled  bool             `json:"disabled"`
-	Routing   *DeviMonRouting  `json:"devin_routing,omitempty"`
+	Requests  *DeviMonRequests   `json:"requests,omitempty"`
+	Quota     *DeviMonDevinQuota `json:"devin_quota,omitempty"`
+	Email     string             `json:"email"`
+	Disabled  bool               `json:"disabled"`
+	Routing   *DeviMonRouting    `json:"devin_routing,omitempty"`
 }
 
 // DeviMonSnapshot is the last completed collection.
@@ -237,8 +239,8 @@ func GetDeviMonState() (DeviMonState, error) {
 	return state, nil
 }
 
-// collectDeviMon collects every Codex account once. Accounts are queried one at a
-// time with a random gap so the upstream never sees concurrent probes.
+// Accounts are spaced apart. Within one pair the two independent providers
+// can be read concurrently, without running ahead to the next mailbox.
 func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard bool) (*DeviMonSnapshot, error) {
 	key := DeviMonKey()
 	if key == "" {
@@ -273,22 +275,22 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 	}
 	for i, file := range codexAccounts {
 		if i > 0 {
-			if gap := deviMonNextGap(); gap > 0 {
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case <-time.After(gap):
-				}
+			if err := waitDeviMonAccountGap(ctx); err != nil {
+				return nil, err
 			}
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		account, candidate := collectDeviMonAccount(ctx, key, file, devinByEmail)
-		if paired[strings.ToLower(strings.TrimSpace(account.Email))] != 1 {
+		email := strings.ToLower(deviMonString(file["email"]))
+		devin := devinByEmail[email]
+		if paired[email] != 1 {
+			devin = DeviMonDevin{}
+		}
+		account, candidate := collectDeviMonAccount(ctx, key, file, devin)
+		if paired[email] != 1 {
 			account.ResetKey = ""
 		}
-		devin := devinByEmail[strings.ToLower(account.Email)]
 		policy := policies[account.ResetKey]
 		account.setQuotaPolicy(policy)
 		if account.AutoReset && candidate != nil && policy.AttemptedWindowEnd < candidate.WindowEnd {
@@ -307,12 +309,21 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		}
 		snapshot.Accounts = append(snapshot.Accounts, account)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	sort.Slice(snapshot.UnpairedDevin, func(i, j int) bool {
 		return snapshot.UnpairedDevin[i].Email < snapshot.UnpairedDevin[j].Email
 	})
+	for i := range snapshot.UnpairedDevin {
+		if len(codexAccounts) > 0 || i > 0 {
+			if err := waitDeviMonAccountGap(ctx); err != nil {
+				return nil, err
+			}
+		}
+		devin := &snapshot.UnpairedDevin[i]
+		devin.Quota = refreshDeviMonDevinQuota(ctx, key, *devin)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sortDeviMonAccounts(snapshot.Accounts)
 
 	snapshot.DurationMS = time.Since(started).Milliseconds()
@@ -366,7 +377,29 @@ func sortDeviMonAccounts(accounts []DeviMonAccount) {
 	})
 }
 
-func collectDeviMonAccount(ctx context.Context, key string, file map[string]any, devinByEmail map[string]DeviMonDevin) (DeviMonAccount, *deviMonResetCandidate) {
+func waitDeviMonAccountGap(ctx context.Context) error {
+	if gap := deviMonNextGap(); gap > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(gap):
+		}
+	}
+	return ctx.Err()
+}
+
+func collectDeviMonAccount(ctx context.Context, key string, file map[string]any, devin DeviMonDevin) (DeviMonAccount, *deviMonResetCandidate) {
+	if devin.Email == "" {
+		return readDeviMonCodexAccount(ctx, key, file, devin)
+	}
+	quota := make(chan *DeviMonDevinQuota, 1)
+	go func() { quota <- refreshDeviMonDevinQuota(ctx, key, devin) }()
+	account, candidate := readDeviMonCodexAccount(ctx, key, file, devin)
+	account.DevinQuota = <-quota
+	return account, candidate
+}
+
+func readDeviMonCodexAccount(ctx context.Context, key string, file map[string]any, devin DeviMonDevin) (DeviMonAccount, *deviMonResetCandidate) {
 	email := strings.TrimSpace(deviMonString(file["email"]))
 	accountID, accountKey := deviMonCodexIdentity(file)
 	account := DeviMonAccount{
@@ -375,10 +408,16 @@ func collectDeviMonAccount(ctx context.Context, key string, file map[string]any,
 		ObservedAtUS: time.Now().UnixMicro(),
 		Channel:      deviMonFileChannel(file),
 	}
-	if devin, ok := devinByEmail[strings.ToLower(email)]; ok {
+	if devin.Email != "" {
 		account.DevinDisabled = &devin.Disabled
 		account.DevinRouting = devin.Routing
 		account.DevinRequests = devin.Requests
+		account.DevinQuota = devin.Quota
+	}
+	if account.Channel != model.DeviMonChannelChatGPT && deviMonString(file["auth_index"]) == "" {
+		account.Cards = []DeviMonCard{}
+		account.Error = "credential has no auth index"
+		return account, nil
 	}
 	candidate := readDeviMonAllowance(ctx, key, file, accountID, &account, false)
 	if deviMonBool(file["disabled"]) {

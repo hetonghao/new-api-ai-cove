@@ -117,7 +117,7 @@ func ConfirmDeviMonAccountReset(ctx context.Context, email, offerID string) (*De
 	if file == nil {
 		return nil, ErrDeviMonResetOfferChanged
 	}
-	account, candidate := collectDeviMonAccount(checkCtx, key, file, devins)
+	account, candidate := readDeviMonCodexAccount(checkCtx, key, file, devins[strings.ToLower(strings.TrimSpace(email))])
 	if candidate == nil || candidate.ID != offerID {
 		return nil, ErrDeviMonResetOfferChanged
 	}

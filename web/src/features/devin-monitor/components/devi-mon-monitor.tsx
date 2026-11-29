@@ -49,9 +49,10 @@ import {
 } from '../api'
 import { DevinOperationMode } from '../operation-mode'
 import { sortDevinAccounts, type DevinSort } from '../sort'
-import type { DeviMonRouting, DevinRequests } from '../types'
+import type { DeviMonRouting, DevinQuota, DevinRequests } from '../types'
 import { DeviMonAccountActions } from './devi-mon-account-actions'
 import { DeviMonAccountSettings } from './devi-mon-account-settings'
+import { DevinQuotaDetails } from './devi-mon-quota-details'
 import { DevinRequestHistory } from './devi-mon-request-history'
 import { DeviMonRow } from './devi-mon-row'
 
@@ -63,21 +64,40 @@ function canPollInventory(error: unknown) {
   return status !== 401 && status !== 403
 }
 
+// The inventory can still contain the observation from before a collection.
+// Keep the collection's failure notice until CPA supplies a newer reading.
+function latestDevinQuota(saved?: DevinQuota | null, live?: DevinQuota | null) {
+  if (!saved || (live?.observed_at_ms ?? 0) > (saved.observed_at_ms ?? 0)) {
+    return live
+  }
+  return saved
+}
+
 // An account without a Codex twin is exactly the one that may need the other
 // channel, so it carries the same per-account settings button as a normal row.
 function UnpairedDevinRow(props: {
   readonly email: string
+  readonly now: number
   readonly disabled: boolean
   readonly requests?: DevinRequests | null
+  readonly quota?: DevinQuota | null
   readonly routing?: DeviMonRouting | null
   readonly configured: boolean
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   return (
     <li className='grid min-w-0 items-center gap-x-5 gap-y-1.5 px-3 py-2.5 sm:px-4 @2xl/accounts:grid-cols-[minmax(0,1fr)_minmax(10rem,1.35fr)_auto]'>
-      <span className='min-w-0 self-center text-sm font-semibold [overflow-wrap:anywhere]'>
-        {props.email}
-      </span>
+      <div className='flex min-w-0 items-center gap-1'>
+        <span className='min-w-0 text-sm font-semibold [overflow-wrap:anywhere]'>
+          {props.email}
+        </span>
+        <DevinQuotaDetails
+          email={props.email}
+          now={props.now}
+          quota={props.quota}
+          linked
+        />
+      </div>
       <DevinRequestHistory email={props.email} history={props.requests} />
       <DeviMonAccountActions
         email={props.email}
@@ -157,6 +177,9 @@ export function DeviMonMonitor(props: {
             devin_routing: current?.devin_routing,
             devin_disabled: current?.disabled ?? null,
             devin_requests: current?.requests,
+            devin_quota: current
+              ? latestDevinQuota(row.devin_quota, current.devin_quota)
+              : null,
           }
         }),
         props.sort
@@ -170,8 +193,22 @@ export function DeviMonMonitor(props: {
     const paired = new Set(
       (snapshot?.accounts ?? []).map((row) => row.email.toLowerCase())
     )
+    const saved = new Map(
+      snapshot?.unpaired_devin.map((row) => [
+        row.email.toLowerCase(),
+        row.devin_quota,
+      ])
+    )
     return sortDevinAccounts(
-      Object.values(live).filter((row) => !paired.has(row.email.toLowerCase())),
+      Object.values(live)
+        .filter((row) => !paired.has(row.email.toLowerCase()))
+        .map((row) => ({
+          ...row,
+          devin_quota: latestDevinQuota(
+            saved.get(row.email.toLowerCase()),
+            row.devin_quota
+          ),
+        })),
       props.sort
     )
   }, [live, snapshot, props.sort])
@@ -394,9 +431,11 @@ export function DeviMonMonitor(props: {
                 <UnpairedDevinRow
                   key={devin.email}
                   email={devin.email}
+                  now={now}
                   disabled={devin.disabled}
                   routing={devin.devin_routing}
                   requests={devin.requests}
+                  quota={devin.devin_quota}
                   configured={data.configured}
                 />
               ))}

@@ -530,6 +530,20 @@ describe('devin monitor', () => {
 
   it('refreshes only via the selected account button and reads the updated row without a full collection', async () => {
     const posts: unknown[] = []
+    const prior = {
+      daily_remaining: 91,
+      weekly_remaining: 73,
+      observed_at_ms: 1_795_000_000_000,
+    }
+    const freshDevin = {
+      ...prior,
+      daily_remaining: 0,
+      weekly_remaining: 42,
+      daily_reset_at: 1,
+      weekly_reset_at: Math.floor(Date.now() / 1000) + 4200,
+      plan_ends_at: Date.parse('2026-12-29T00:30:00Z') / 1000,
+      observed_at_ms: prior.observed_at_ms + 1000,
+    }
     let release = () => {}
     const hold = new Promise<void>((done) => {
       release = done
@@ -541,11 +555,27 @@ describe('devin monitor', () => {
         posts.push([config.url, JSON.parse(config.data)])
         await hold
         updated = true
+      } else if (config.url?.endsWith('/accounts/devin')) {
+        data = {
+          'busy@example.com': {
+            email: 'busy@example.com',
+            disabled: false,
+            devin_quota: prior,
+          },
+        }
       } else {
         const snapshot = {
           ...SNAPSHOT,
           accounts: SNAPSHOT.accounts.map((row, i) =>
-            i === 0 && updated ? { ...row, used_percent: 40 } : row
+            i === 0 && updated
+              ? {
+                  ...row,
+                  used_percent: 40,
+                  reset_at: freshDevin.weekly_reset_at,
+                  renew_at: '2026-12-29T00:30:00.000Z',
+                  devin_quota: freshDevin,
+                }
+              : row
           ),
         }
         data = {
@@ -586,6 +616,45 @@ describe('devin monitor', () => {
     expect(await screen.findByText('60% remaining')).toBeVisible()
     expect(screen.getByText('96% remaining')).toBeVisible()
     await waitFor(() => expect(refresh).toBeEnabled())
+    await user.hover(
+      screen.getByRole('button', { name: 'Devin quota · busy@example.com' })
+    )
+    const panel = await screen.findByRole('dialog', { name: 'Devin quota' })
+    const daily = within(panel).getByRole('progressbar', {
+      name: /Daily allowance$/,
+    })
+    expect(daily).toHaveAttribute('aria-valuenow', '0')
+    expect(daily).toHaveAttribute('aria-valuetext', 'Window quota exhausted')
+    expect(within(panel).getByText('Reset due')).toBeVisible()
+    const weekly = within(panel).getByRole('progressbar', {
+      name: /Weekly allowance$/,
+    })
+    expect(weekly).toHaveAttribute('aria-valuenow', '42')
+    expect(weekly).toHaveAttribute('aria-valuetext', '42% remaining')
+    const row = heading.closest('li')
+    if (!row) throw new Error('Missing paired account row')
+    const outsideReset = within(row).getByText(/^Resets in /)
+    const insideReset = within(panel).getByText(/^Resets in /)
+    expect(insideReset.textContent).toBe(outsideReset.textContent)
+    expect(insideReset).toHaveAttribute('title', outsideReset.title)
+    const selector = 'time[datetime="2026-12-29T00:30:00.000Z"]'
+    const renewal = row.querySelector(selector)
+    if (!renewal?.textContent) {
+      throw new Error('Missing renewal date in the account row')
+    }
+    expect(panel.querySelector(selector)).toHaveTextContent(renewal.textContent)
+    expect(panel.querySelector(selector)).toHaveAttribute(
+      'title',
+      renewal.getAttribute('title')
+    )
+    await user.keyboard('{Escape}')
+    await user.click(
+      screen.getByRole('button', { name: 'Devin quota · fresh@example.com' })
+    )
+    const unlinked = await screen.findByRole('dialog', { name: 'Devin quota' })
+    expect(within(unlinked).getByText('No Devin account')).toBeVisible()
+    expect(within(unlinked).queryByText('42% remaining')).toBeNull()
+    expect(posts).toHaveLength(1)
   })
 
   it('sorts by Devin priority then weight and switches to known reset and renewal times first', async () => {
