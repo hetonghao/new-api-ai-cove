@@ -9,7 +9,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const deviMonResetAttemptGapSeconds = 120
+const (
+	deviMonResetAttemptGapSeconds = 120
+	deviMonRecoveredUsedPercent   = 20
+)
 
 type DeviMonExhaustionAction string
 
@@ -35,6 +38,17 @@ type DeviMonResetPolicy struct {
 	AttemptedWindowEnd     int64  `gorm:"not null;default:0"`
 	AttemptedAt            int64  `gorm:"not null;default:0"`
 	HoldExhaustedUsage     bool   `gorm:"not null;default:false"`
+	WaitingForQuotaReset   bool   `gorm:"not null;default:false"`
+	CardQuotaObservedAtUS  int64  `gorm:"not null;default:0"`
+}
+
+type DeviMonCardQuota struct {
+	ObservedAtUS int64
+	UsedPercent  float64
+}
+
+func (quota DeviMonCardQuota) recovered() bool {
+	return quota.UsedPercent >= 0 && quota.UsedPercent < deviMonRecoveredUsedPercent
 }
 
 // Enabled is the original use-card flag; existing rows keep their policy.
@@ -48,14 +62,77 @@ func (p DeviMonResetPolicy) ExhaustionAction() DeviMonExhaustionAction {
 	return DeviMonDisableOnExhaustion
 }
 
-func SetDeviMonResetPolicy(ctx context.Context, accountKey string, action DeviMonExhaustionAction) error {
+func SetDeviMonResetPolicy(ctx context.Context, accountKey string, action DeviMonExhaustionAction, quota *DeviMonCardQuota) error {
 	if !action.Valid() {
 		return ErrDeviMonInvalidPolicy
+	}
+	if action == DeviMonUseCardOnExhaustion {
+		if quota == nil {
+			return ErrDeviMonInvalidPolicy
+		}
+		return enableDeviMonUseCard(ctx, accountKey, *quota)
 	}
 	return DB.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "account_key"}},
 		DoUpdates: clause.AssignmentColumns([]string{"enabled", "silent_on_exhaustion"}),
-	}).Create(&DeviMonResetPolicy{AccountKey: accountKey, Enabled: action == DeviMonUseCardOnExhaustion, SilentOnExhaustion: action == DeviMonSilentOnExhaustion}).Error
+	}).Create(&DeviMonResetPolicy{AccountKey: accountKey, SilentOnExhaustion: action == DeviMonSilentOnExhaustion}).Error
+}
+
+func enableDeviMonUseCard(ctx context.Context, accountKey string, quota DeviMonCardQuota) error {
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&DeviMonResetPolicy{AccountKey: accountKey}).Error; err != nil {
+			return err
+		}
+		var policy DeviMonResetPolicy
+		if err := lockForUpdate(tx).First(&policy, "account_key = ?", accountKey).Error; err != nil {
+			return err
+		}
+		alreadyEnabled := policy.ExhaustionAction() == DeviMonUseCardOnExhaustion
+		fresh := quota.ObservedAtUS > policy.CardQuotaObservedAtUS
+		if alreadyEnabled && (!policy.WaitingForQuotaReset || !fresh) {
+			return nil
+		}
+		waiting := quota.UsedPercent >= 100
+		if policy.WaitingForQuotaReset {
+			waiting = !fresh || !quota.recovered()
+		}
+		updates := policy.recordCardQuota(waiting, max(policy.CardQuotaObservedAtUS, quota.ObservedAtUS))
+		updates["enabled"], updates["silent_on_exhaustion"] = true, false
+		return tx.Model(&policy).Updates(updates).Error
+	})
+}
+
+func (p *DeviMonResetPolicy) recordCardQuota(waiting bool, observedAtUS int64) map[string]any {
+	updates := map[string]any{"waiting_for_quota_reset": waiting, "card_quota_observed_at_us": observedAtUS}
+	if p.WaitingForQuotaReset && !waiting {
+		// Verified recovery starts a new cycle even if the upstream date stayed the same.
+		p.AttemptedWindowEnd, p.HoldExhaustedUsage = 0, false
+		updates["attempted_window_end"], updates["hold_exhausted_usage"] = 0, false
+	}
+	p.WaitingForQuotaReset, p.CardQuotaObservedAtUS = waiting, observedAtUS
+	return updates
+}
+
+// A marked account has a verified exhausted reading. Keep the newest sample
+// while waiting, so a late refresh cannot unlock a newer exhausted reading.
+func ObserveDeviMonCardQuota(ctx context.Context, policy DeviMonResetPolicy, quota DeviMonCardQuota) (DeviMonResetPolicy, error) {
+	if !policy.WaitingForQuotaReset || quota.ObservedAtUS <= policy.CardQuotaObservedAtUS {
+		return policy, nil
+	}
+	updated := policy
+	updates := updated.recordCardQuota(!quota.recovered(), quota.ObservedAtUS)
+	result := DB.WithContext(ctx).Model(&DeviMonResetPolicy{}).
+		Where("account_key = ? AND waiting_for_quota_reset = ? AND card_quota_observed_at_us < ?", policy.AccountKey, true, quota.ObservedAtUS).
+		Updates(updates)
+	if result.RowsAffected == 1 {
+		return updated, result.Error
+	}
+	return policy, result.Error
+}
+
+func (p DeviMonResetPolicy) AllowsCardUse(windowEnd, observedAtUS int64) bool {
+	return p.ExhaustionAction() == DeviMonUseCardOnExhaustion && !p.WaitingForQuotaReset &&
+		p.CardQuotaObservedAtUS <= observedAtUS && p.AttemptedWindowEnd < windowEnd
 }
 
 func GetDeviMonResetPolicies(ctx context.Context) (map[string]DeviMonResetPolicy, error) {
@@ -68,6 +145,12 @@ func GetDeviMonResetPolicies(ctx context.Context) (map[string]DeviMonResetPolicy
 		policies[row.AccountKey] = row
 	}
 	return policies, nil
+}
+
+func GetDeviMonResetPolicy(ctx context.Context, accountKey string) (DeviMonResetPolicy, error) {
+	var policy DeviMonResetPolicy
+	err := DB.WithContext(ctx).Where("account_key = ?", accountKey).Find(&policy).Error
+	return policy, err
 }
 
 func SetDeviMonResumeAfterReset(ctx context.Context, accountKey string, enable bool) error {
@@ -114,10 +197,11 @@ func ForgetDeviMonQuotaPause(ctx context.Context, credential string) error {
 
 // The claim is durable before the POST: another node must not spend a second
 // card from the same reading even if the first response was lost.
-func ClaimDeviMonReset(ctx context.Context, accountKey string, windowEnd, now int64, task *SystemTask) (bool, error) {
+func ClaimDeviMonReset(ctx context.Context, accountKey string, windowEnd, observedAtUS, now int64, task *SystemTask) (bool, error) {
 	db := DB.WithContext(ctx)
 	claim := db.Model(&DeviMonResetPolicy{}).
-		Where("account_key = ? AND enabled = ? AND silent_on_exhaustion = ? AND attempted_window_end < ? AND attempted_at <= ?", accountKey, true, false, windowEnd, now-deviMonResetAttemptGapSeconds)
+		Where("account_key = ? AND enabled = ? AND silent_on_exhaustion = ? AND attempted_window_end < ? AND attempted_at <= ?", accountKey, true, false, windowEnd, now-deviMonResetAttemptGapSeconds).
+		Where("waiting_for_quota_reset = ? AND card_quota_observed_at_us <= ?", false, observedAtUS)
 	if task != nil {
 		lease := db.Model(&SystemTaskLock{}).Select("1").Where("type = ? AND task_id = ? AND locked_by = ? AND locked_until >= ?", task.Type, task.TaskID, task.LockedBy, now)
 		claim = claim.Where("EXISTS (?)", lease)
@@ -126,8 +210,8 @@ func ClaimDeviMonReset(ctx context.Context, accountKey string, windowEnd, now in
 	return result.RowsAffected == 1, result.Error
 }
 
-func ReleaseDeviMonUsageHold(ctx context.Context, accountKey string, windowEnd int64) error {
+func ReleaseDeviMonUsageHold(ctx context.Context, accountKey string, windowEnd, attemptedAt int64) error {
 	return DB.WithContext(ctx).Model(&DeviMonResetPolicy{}).
-		Where("account_key = ? AND attempted_window_end = ?", accountKey, windowEnd).
+		Where("account_key = ? AND attempted_window_end = ? AND attempted_at = ?", accountKey, windowEnd, attemptedAt).
 		Update("hold_exhausted_usage", false).Error
 }

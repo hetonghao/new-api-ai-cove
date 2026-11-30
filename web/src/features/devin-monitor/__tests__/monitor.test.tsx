@@ -35,6 +35,7 @@ const originalAdapter = api.defaults.adapter
 
 afterEach(() => {
   api.defaults.adapter = originalAdapter
+  vi.restoreAllMocks()
 })
 
 const SNAPSHOT = {
@@ -342,7 +343,168 @@ describe('devin monitor', () => {
     }
   })
 
+  it.each([
+    { secondsUntilReset: 302_399, duration: '3d 11h' },
+    { secondsUntilReset: 1_800, duration: 'less than 1 hour' },
+    { secondsUntilReset: 302_400, duration: null },
+  ])(
+    'applies the confirmation threshold with $secondsUntilReset seconds left',
+    async ({ secondsUntilReset, duration }) => {
+      const now = 1_795_000_000
+      vi.spyOn(Date, 'now').mockReturnValue(now * 1000)
+      const updates: unknown[] = []
+      let action = 'disable'
+      api.defaults.adapter = async (config) => {
+        if (config.method === 'put') {
+          const policy = JSON.parse(config.data)
+          updates.push(policy)
+          action = policy.exhaustion_action
+        }
+        return {
+          config,
+          data: {
+            success: true,
+            data: {
+              snapshot: {
+                ...SNAPSHOT,
+                accounts: [
+                  {
+                    ...SNAPSHOT.accounts[0],
+                    reset_at: now + secondsUntilReset,
+                    reset_key: 'tracked-account',
+                    exhaustion_action: action,
+                  },
+                ],
+              },
+              collecting: false,
+              next_run_at: now + 600,
+              configured: true,
+            },
+          },
+          headers: {},
+          status: 200,
+          statusText: 'OK',
+        }
+      }
+      renderMonitor()
+      const user = userEvent.setup()
+      await user.click(
+        await screen.findByRole('switch', { name: 'Operation mode' })
+      )
+      const disable = await screen.findByRole('radio', {
+        name: 'Disable when quota runs out · busy@example.com',
+      })
+      const useCard = screen.getByRole('radio', {
+        name: 'Auto reset when quota runs out · busy@example.com',
+      })
+      await user.click(useCard)
+      if (duration !== null) {
+        const dialog = await screen.findByRole('alertdialog')
+        expect(dialog).toHaveTextContent(duration)
+        expect(disable).toBeChecked()
+        expect(updates).toEqual([])
+
+        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+        await waitFor(() => expect(dialog).not.toBeInTheDocument())
+        expect(disable).toBeChecked()
+        expect(updates).toEqual([])
+
+        await user.click(useCard)
+        await user.click(
+          within(await screen.findByRole('alertdialog')).getByRole('button', {
+            name: 'Confirm',
+          })
+        )
+      }
+      await waitFor(() => expect(useCard).toBeChecked())
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(updates).toEqual([
+        {
+          email: 'busy@example.com',
+          reset_key: 'tracked-account',
+          exhaustion_action: 'use_card',
+        },
+      ])
+    }
+  )
+
+  it('saves the exhausted account as waiting and shows the hint with operation mode off', async () => {
+    const now = 1_795_000_000
+    vi.spyOn(Date, 'now').mockReturnValue(now * 1000)
+    let waiting = false
+    api.defaults.adapter = async (config) => {
+      if (config.method === 'put') waiting = true
+      return {
+        config,
+        data: {
+          success: true,
+          data:
+            config.method === 'put'
+              ? null
+              : {
+                  snapshot: {
+                    ...SNAPSHOT,
+                    accounts: [
+                      {
+                        ...SNAPSHOT.accounts[0],
+                        used_percent: 100,
+                        reset_at: now + 86_400,
+                        reset_key: 'tracked-account',
+                        exhaustion_action: waiting ? 'use_card' : 'disable',
+                        waiting_for_quota_reset: waiting,
+                        reset_offer: {
+                          id: '996feb4e-ffe7-5bc3-817b-88bd8ac1c081',
+                          expires_at: '2026-12-01T04:03:00Z',
+                        },
+                      },
+                    ],
+                  },
+                  collecting: false,
+                  next_run_at: now + 600,
+                  configured: true,
+                },
+        },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }
+    renderMonitor()
+    const user = userEvent.setup()
+    const operationMode = await screen.findByRole('switch', {
+      name: 'Operation mode',
+    })
+    await user.click(operationMode)
+    const useCard = await screen.findByRole('radio', {
+      name: 'Auto reset when quota runs out · busy@example.com',
+    })
+    await user.click(useCard)
+    await waitFor(() => expect(useCard).toBeChecked())
+    const hint = await screen.findByRole('img', {
+      name: 'Waiting for quota reset · busy@example.com',
+    })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Confirm card use' })
+    ).toBeNull()
+
+    vi.restoreAllMocks()
+    await user.click(operationMode)
+    await user.hover(hint)
+    const hintText = { name: /weekly allowance recovers above 80%/ }
+    const tooltip = await screen.findByRole('tooltip', hintText)
+    expect(tooltip).toBeVisible()
+    await user.unhover(hint)
+    await waitFor(() => expect(tooltip).not.toBeInTheDocument())
+    await user.tab()
+    act(() => hint.focus())
+    expect(hint).toHaveFocus()
+    expect(await screen.findByRole('tooltip', hintText)).toBeVisible()
+  })
+
   it('only offers a card in card mode and dismisses an open confirmation when the account goes silent', async () => {
+    const now = 1_795_000_000
+    vi.spyOn(Date, 'now').mockReturnValue(now * 1000)
     const mutations: [string | undefined, unknown][] = []
     let action = 'disable'
     let refreshed = false
@@ -360,6 +522,7 @@ describe('devin monitor', () => {
             ...SNAPSHOT,
             accounts: SNAPSHOT.accounts.map((row, index) => ({
               ...row,
+              reset_at: now + 604_800,
               reset_key: `tracked-${index}`,
               exhaustion_action: index === 0 ? action : 'disable',
               used_percent: index === 0 && refreshed ? 100 : row.used_percent,

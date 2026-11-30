@@ -1,6 +1,10 @@
 {
   "translation": {
+    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.",
+    "Switch to “Use card”?": "Switch to “Use card”?",
+    "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "This account resets in {{duration}}. Consider waiting for the scheduled reset.",
     "Upstream request body limit (MiB)": "Upstream request body limit (MiB)",
+    "Waiting for quota reset": "Waiting for quota reset",
     "When approaching the limit": "When approaching the limit",
     "Return 413": "Return 413",
     "Prompt to compact": "Prompt to compact",
@@ -91,6 +95,8 @@
     "Resets": "Resets",
     "7-day window": "7-day window",
     "30-day window": "30-day window",
+    "less than 1 hour": "less than 1 hour",
+    "{{days}}d {{hours}}h": "{{days}}d {{hours}}h",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
     "Quota unknown": "Quota unknown",

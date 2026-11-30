@@ -133,7 +133,7 @@ func TestDeviMonResetRechecksUsageAndDoesNotSpendAnotherCard(t *testing.T) {
 			const enabled = "selected@example.test"
 			const other = "opt-out@example.test"
 			var posts, usageAfter, cardsAfter atomic.Int32
-			var paused atomic.Bool
+			var paused, exhausted atomic.Bool
 			paused.Store(true)
 			files := []any{deviMonTestAccount(enabled, "selected", "acct-selected", ""), deviMonTestAccount(other, "opt-out", "acct-other", "")}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +180,9 @@ func TestDeviMonResetRechecksUsageAndDoesNotSpendAnotherCard(t *testing.T) {
 				switch call.URL {
 				case deviMonUsageURL:
 					used, resetAt := 100, end
+					if call.Index == "selected" && !exhausted.Load() {
+						used = 60
+					}
 					if didSpend {
 						usageAfter.Add(1)
 						if !tc.staleUsage {
@@ -241,6 +244,7 @@ func TestDeviMonResetRechecksUsageAndDoesNotSpendAnotherCard(t *testing.T) {
 			account := find(enabled)
 			require.False(t, account.AutoReset)
 			require.NoError(t, SetDeviMonAccountPolicy(ctx, enabled, account.ResetKey, model.DeviMonUseCardOnExhaustion, nil))
+			exhausted.Store(true)
 			task, _, err = EnqueueSystemTask(handler.Type(), nil)
 			require.NoError(t, err)
 			run(task)
@@ -268,7 +272,12 @@ func TestDeviMonResetRechecksUsageAndDoesNotSpendAnotherCard(t *testing.T) {
 				require.Nil(t, find(enabled).ResetOffer)
 				require.True(t, paused.Load())
 				require.Zero(t, posts.Load(), "neither a stale confirmation nor the scheduler may spend a card in silent mode")
+				exhausted.Store(false)
 				require.NoError(t, SetDeviMonAccountPolicy(ctx, enabled, account.ResetKey, model.DeviMonUseCardOnExhaustion, nil))
+				exhausted.Store(true)
+				require.NoError(t, RefreshDeviMonAccount(ctx, enabled))
+				offer = find(enabled).ResetOffer
+				require.NotNil(t, offer)
 				updated, err := ConfirmDeviMonAccountReset(ctx, enabled, offer.ID)
 				require.NoError(t, err)
 				require.Equal(t, tc.outcome, updated.ResetOutcome)

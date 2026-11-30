@@ -1,6 +1,10 @@
 {
   "translation": {
+    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "週間クォータの残りが80%を超えるまで待機し、次に使い切ったときにカードを使用します。",
+    "Switch to “Use card”?": "「カードを使用」に切り替えますか？",
+    "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "このアカウントのリセットまであと{{duration}}です。自動リセットを待つこともできます。",
     "Upstream request body limit (MiB)": "上流リクエスト本文の上限（MiB）",
+    "Waiting for quota reset": "クォータのリセット待ち",
     "When approaching the limit": "上限に近づいた場合",
     "Return 413": "413 エラーを返す",
     "Prompt to compact": "コンテキストの圧縮を促す",
@@ -91,6 +95,8 @@
     "Resets": "Resets",
     "7-day window": "7-day window",
     "30-day window": "30-day window",
+    "less than 1 hour": "1時間未満",
+    "{{days}}d {{hours}}h": "{{days}}日{{hours}}時間",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
     "Quota unknown": "Quota unknown",

@@ -107,6 +107,10 @@ func SetDeviMonAccountAutoReset(c *gin.Context) {
 		}
 	}
 	if err := service.SetDeviMonAccountPolicy(c.Request.Context(), body.Email, body.ResetKey, action, body.EnableAfterReset); err != nil {
+		if errors.Is(err, service.ErrDeviMonWeeklyQuotaUnavailable) {
+			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Refresh this account before enabling auto reset"))
+			return
+		}
 		if errors.Is(err, model.ErrDeviMonInvalidPolicy) {
 			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid monitor configuration"))
 			return

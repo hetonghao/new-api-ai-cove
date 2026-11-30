@@ -84,6 +84,7 @@ export const deviMonAccountSchema = z
     auto_reset: z.boolean().default(false),
     exhaustion_action: exhaustionActionSchema.optional(),
     auto_enable_after_reset: z.boolean().optional(),
+    waiting_for_quota_reset: z.boolean().optional(),
     reset_offer: deviMonResetOfferSchema.nullish(),
     reset_outcome: z.enum(['applied', 'rejected', 'unverified']).optional(),
   })
@@ -93,7 +94,10 @@ export const deviMonAccountSchema = z
     return {
       ...account,
       exhaustion_action: action,
-      reset_offer: action === 'use_card' ? account.reset_offer : null,
+      reset_offer:
+        action === 'use_card' && !account.waiting_for_quota_reset
+          ? account.reset_offer
+          : null,
     }
   })
 

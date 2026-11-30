@@ -1,6 +1,10 @@
 {
   "translation": {
+    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "等待周额度恢复到超过 80%，下一次耗尽时才会用卡。",
+    "Switch to “Use card”?": "确认切换为「用卡」？",
+    "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "这个账号距离重置仅剩 {{duration}}，可以考虑等待自然重置。",
     "Upstream request body limit (MiB)": "上游请求体大小上限（MiB）",
+    "Waiting for quota reset": "等待额度重置",
     "When approaching the limit": "接近上限时",
     "Return 413": "413 报错",
     "Prompt to compact": "主动提醒压缩",
@@ -91,6 +95,8 @@
     "Resets": "重置",
     "7-day window": "7 天窗口",
     "30-day window": "30 天窗口",
+    "less than 1 hour": "不到 1 小时",
+    "{{days}}d {{hours}}h": "{{days}} 天 {{hours}} 小时",
     "{{percent}} remaining": "剩余 {{percent}}",
     "Window quota exhausted": "窗口额度已耗尽",
     "Quota unknown": "额度未知",

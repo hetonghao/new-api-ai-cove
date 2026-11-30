@@ -1,6 +1,10 @@
 {
   "translation": {
+    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Chờ hạn mức tuần phục hồi lên trên 80%. Thẻ được dùng khi hạn mức cạn lần tiếp theo.",
+    "Switch to “Use card”?": "Chuyển sang “Dùng thẻ”?",
+    "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "Tài khoản này sẽ đặt lại sau {{duration}}. Bạn có thể chờ đến lần đặt lại theo lịch.",
     "Upstream request body limit (MiB)": "Giới hạn kích thước nội dung yêu cầu gửi lên (MiB)",
+    "Waiting for quota reset": "Đang chờ đặt lại hạn mức",
     "When approaching the limit": "Khi gần chạm giới hạn",
     "Return 413": "Trả về lỗi 413",
     "Prompt to compact": "Nhắc nén ngữ cảnh",
@@ -91,6 +95,8 @@
     "Resets": "Resets",
     "7-day window": "7-day window",
     "30-day window": "30-day window",
+    "less than 1 hour": "chưa đến 1 giờ",
+    "{{days}}d {{hours}}h": "{{days}} ngày {{hours}} giờ",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
     "Quota unknown": "Quota unknown",

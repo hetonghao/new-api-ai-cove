@@ -71,6 +71,7 @@ type DeviMonAccount struct {
 	ExhaustionAction     model.DeviMonExhaustionAction `json:"exhaustion_action,omitempty"`
 	AutoReset            bool                          `json:"auto_reset,omitempty"`
 	AutoEnableAfterReset bool                          `json:"auto_enable_after_reset"`
+	WaitingForQuotaReset bool                          `json:"waiting_for_quota_reset,omitempty"`
 	verifiedWeekly       bool
 	ResetOffer           *DeviMonResetOffer  `json:"reset_offer,omitempty"`
 	ResetOutcome         DeviMonResetOutcome `json:"reset_outcome,omitempty"`
@@ -228,7 +229,7 @@ func GetDeviMonState() (DeviMonState, error) {
 		account := &state.Snapshot.Accounts[i]
 		policy := policies[account.ResetKey]
 		account.setQuotaPolicy(policy)
-		if !account.AutoReset || account.ResetAt == nil || *account.ResetAt <= max(policy.AttemptedWindowEnd, now) {
+		if account.ResetAt != nil && *account.ResetAt <= now {
 			account.ResetOffer = nil
 		}
 		if policy.HoldExhaustedUsage && account.exhaustedInOldWindow(policy.AttemptedWindowEnd) {
@@ -269,10 +270,6 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 			snapshot.UnpairedDevin = append(snapshot.UnpairedDevin, devin)
 		}
 	}
-	policies, err := model.GetDeviMonResetPolicies(ctx)
-	if err != nil {
-		return nil, err
-	}
 	for i, file := range codexAccounts {
 		if i > 0 {
 			if err := waitDeviMonAccountGap(ctx); err != nil {
@@ -291,15 +288,17 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		if paired[email] != 1 {
 			account.ResetKey = ""
 		}
-		policy := policies[account.ResetKey]
-		account.setQuotaPolicy(policy)
-		if account.AutoReset && candidate != nil && policy.AttemptedWindowEnd < candidate.WindowEnd {
+		policy, err := account.observeQuotaPolicy(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if candidate != nil && policy.AllowsCardUse(candidate.WindowEnd, account.ObservedAtUS) {
 			if autoUseCard && task != nil {
 				if _, err := redeemDeviMonCard(ctx, key, file, &account, candidate, devin, task); err != nil {
 					logger.LogWarn(ctx, common.LogText("devin monitor: could not record reset for %s: %v", account.Email, err))
 				}
 			} else {
-				account.ResetOffer = &candidate.DeviMonResetOffer
+				account.ResetOffer = candidate.offerForPolicy(policy)
 			}
 		}
 		if account.ResetOutcome == "" {
@@ -467,10 +466,7 @@ func deviMonMergeOwnedAccounts(codexAccounts []map[string]any, owned map[string]
 }
 
 func readDeviMonAllowance(ctx context.Context, key string, file map[string]any, accountID string, account *DeviMonAccount, verifyReset bool) *deviMonResetCandidate {
-	account.UsedPercent, account.ResetAt = nil, nil
 	account.Cards = []DeviMonCard{}
-	account.verifiedWeekly = false
-	account.Error = ""
 	var headers map[string]string
 	if accountID != "" {
 		headers = map[string]string{"ChatGPT-Account-Id": accountID}
@@ -481,18 +477,9 @@ func readDeviMonAllowance(ctx context.Context, key string, file map[string]any, 
 		usageCtx, cancel = context.WithTimeout(ctx, deviMonRequestTimeout/2)
 		defer cancel()
 	}
-	usage, usageErr := deviMonCredentialCall(usageCtx, key, file, deviMonUsageURL, headers)
-	weekly := false
-	if usageErr != nil {
-		account.Error = usageErr.Error()
-	} else if reportedID := deviMonString(usage["account_id"]); accountID != "" && reportedID != "" && reportedID != accountID {
-		account.Error = "Codex usage account mismatch"
-	} else {
-		weekly = applyDeviMonUsage(account, usage)
-		account.verifiedWeekly = weekly
-		if verifyReset && (!weekly || account.ResetAt == nil || *account.ResetAt <= 0) {
-			account.UsedPercent, account.ResetAt = nil, nil
-		}
+	readDeviMonUsage(usageCtx, key, file, headers, account)
+	if verifyReset && (!account.verifiedWeekly || account.ResetAt == nil || *account.ResetAt <= 0) {
+		account.UsedPercent, account.ResetAt = nil, nil
 	}
 	cards, err := deviMonCredentialCall(ctx, key, file, deviMonCardsURL, headers)
 	if err != nil {
@@ -505,7 +492,7 @@ func readDeviMonAllowance(ctx context.Context, key string, file map[string]any, 
 	var earliest time.Time
 	var creditID, expiry string
 	now := time.Now()
-	canReset := !verifyReset && weekly && account.ResetKey != "" && account.UsedPercent != nil &&
+	canReset := !verifyReset && account.verifiedWeekly && account.ResetKey != "" && account.UsedPercent != nil &&
 		*account.UsedPercent >= 100 && account.ResetAt != nil && *account.ResetAt > now.Unix()
 	for _, entry := range list {
 		card, ok := entry.(map[string]any)
@@ -528,6 +515,23 @@ func readDeviMonAllowance(ctx context.Context, key string, file map[string]any, 
 		return nil
 	}
 	return deviMonResetCandidateFor(*account, accountID, creditID, expiry)
+}
+
+func readDeviMonUsage(ctx context.Context, key string, file map[string]any, headers map[string]string, account *DeviMonAccount) {
+	account.UsedPercent, account.ResetAt = nil, nil
+	account.verifiedWeekly = false
+	account.Error = ""
+	usage, err := deviMonCredentialCall(ctx, key, file, deviMonUsageURL, headers)
+	if err != nil {
+		account.Error = err.Error()
+		return
+	}
+	accountID, reportedID := headers["ChatGPT-Account-Id"], deviMonString(usage["account_id"])
+	if accountID != "" && reportedID != "" && reportedID != accountID {
+		account.Error = "Codex usage account mismatch"
+		return
+	}
+	account.verifiedWeekly = applyDeviMonUsage(account, usage)
 }
 
 func applyDeviMonUsage(account *DeviMonAccount, usage map[string]any) bool {

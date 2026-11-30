@@ -19,6 +19,7 @@ import (
 const deviMonWeeklySeconds = 7 * 24 * 60 * 60
 
 var ErrDeviMonResetOfferChanged = errors.New("reset offer changed")
+var ErrDeviMonWeeklyQuotaUnavailable = errors.New("weekly quota unavailable")
 
 type DeviMonResetOffer struct {
 	ID        string `json:"id"`
@@ -61,6 +62,32 @@ func (account *DeviMonAccount) setQuotaPolicy(policy model.DeviMonResetPolicy) {
 	}
 	account.AutoReset = account.ExhaustionAction == model.DeviMonUseCardOnExhaustion
 	account.AutoEnableAfterReset = account.ResetKey != "" && !policy.KeepDisabledAfterReset
+	account.WaitingForQuotaReset = policy.WaitingForQuotaReset
+	if account.ResetAt == nil || !policy.AllowsCardUse(*account.ResetAt, account.ObservedAtUS) {
+		account.ResetOffer = nil
+	}
+}
+
+func (account *DeviMonAccount) observeQuotaPolicy(ctx context.Context) (model.DeviMonResetPolicy, error) {
+	if account.ResetKey == "" {
+		return model.DeviMonResetPolicy{}, nil
+	}
+	policy, err := model.GetDeviMonResetPolicy(ctx, account.ResetKey)
+	if err != nil {
+		return policy, err
+	}
+	if policy.WaitingForQuotaReset && account.verifiedWeekly && account.UsedPercent != nil && *account.UsedPercent >= 0 {
+		updated, err := model.ObserveDeviMonCardQuota(ctx, policy, model.DeviMonCardQuota{
+			ObservedAtUS: account.ObservedAtUS,
+			UsedPercent:  *account.UsedPercent,
+		})
+		if err != nil {
+			return policy, err
+		}
+		policy = updated
+	}
+	account.setQuotaPolicy(policy)
+	return policy, nil
 }
 
 func SetDeviMonAccountPolicy(ctx context.Context, email, expectedKey string, action model.DeviMonExhaustionAction, resume *bool) error {
@@ -76,14 +103,25 @@ func SetDeviMonAccountPolicy(ctx context.Context, email, expectedKey string, act
 		return err
 	}
 	file := uniqueDeviMonCodexAccount(files, email)
-	_, accountKey := deviMonCodexIdentity(file)
+	accountID, accountKey := deviMonCodexIdentity(file)
 	if accountKey == "" || accountKey != expectedKey {
 		return ErrDeviMonAccountMissing
 	}
 	if resume != nil {
 		return model.SetDeviMonResumeAfterReset(ctx, accountKey, *resume)
 	}
-	return model.SetDeviMonResetPolicy(ctx, accountKey, action)
+	var quota *model.DeviMonCardQuota
+	if action == model.DeviMonUseCardOnExhaustion {
+		probe, cancel := context.WithTimeout(ctx, deviMonRequestTimeout)
+		defer cancel()
+		account := DeviMonAccount{ObservedAtUS: time.Now().UnixMicro()}
+		readDeviMonUsage(probe, key, file, map[string]string{"ChatGPT-Account-Id": accountID}, &account)
+		if !account.verifiedWeekly || account.UsedPercent == nil || *account.UsedPercent < 0 {
+			return ErrDeviMonWeeklyQuotaUnavailable
+		}
+		quota = &model.DeviMonCardQuota{ObservedAtUS: account.ObservedAtUS, UsedPercent: *account.UsedPercent}
+	}
+	return model.SetDeviMonResetPolicy(ctx, accountKey, action, quota)
 }
 
 func uniqueDeviMonCodexAccount(files []map[string]any, email string) map[string]any {
@@ -118,7 +156,14 @@ func ConfirmDeviMonAccountReset(ctx context.Context, email, offerID string) (*De
 		return nil, ErrDeviMonResetOfferChanged
 	}
 	account, candidate := readDeviMonCodexAccount(checkCtx, key, file, devins[strings.ToLower(strings.TrimSpace(email))])
-	if candidate == nil || candidate.ID != offerID {
+	if candidate == nil {
+		return nil, ErrDeviMonResetOfferChanged
+	}
+	policy, err := model.GetDeviMonResetPolicy(checkCtx, account.ResetKey)
+	if err != nil {
+		return nil, err
+	}
+	if !policy.AllowsCardUse(candidate.WindowEnd, account.ObservedAtUS) || candidate.offerForPolicy(policy).ID != offerID {
 		return nil, ErrDeviMonResetOfferChanged
 	}
 	applied, err := redeemDeviMonCard(ctx, key, file, &account, candidate, devins[strings.ToLower(account.Email)], nil)
@@ -143,7 +188,7 @@ func redeemDeviMonCard(ctx context.Context, key string, file map[string]any, acc
 	if err != nil {
 		return false, err
 	}
-	claimed, err := model.ClaimDeviMonReset(ctx, account.ResetKey, candidate.WindowEnd, now.Unix(), task)
+	claimed, err := model.ClaimDeviMonReset(ctx, account.ResetKey, candidate.WindowEnd, account.ObservedAtUS, now.Unix(), task)
 	if err != nil || !claimed {
 		return false, err
 	}
@@ -181,9 +226,8 @@ func redeemDeviMonCard(ctx context.Context, key string, file map[string]any, acc
 	account.ResetOffer = nil
 	account.ResetOutcome = outcome
 	logger.LogInfo(ctx, common.LogText("devin monitor: reset card for %s: %s", account.Email, outcome))
-	policies, policyErr := model.GetDeviMonResetPolicies(operationCtx)
+	policy, policyErr := model.GetDeviMonResetPolicy(operationCtx, account.ResetKey)
 	if policyErr == nil {
-		policy := policies[account.ResetKey]
 		account.setQuotaPolicy(policy)
 		policyErr = reconcileDeviMonAvailability(operationCtx, key, account, devin, policy, task)
 	}
@@ -195,7 +239,7 @@ func redeemDeviMonCard(ctx context.Context, key string, file map[string]any, acc
 		return true, errors.Join(policyErr, err)
 	}
 	if rejected {
-		return true, errors.Join(policyErr, model.ReleaseDeviMonUsageHold(saveCtx, account.ResetKey, candidate.WindowEnd))
+		return true, errors.Join(policyErr, model.ReleaseDeviMonUsageHold(saveCtx, account.ResetKey, candidate.WindowEnd, now.Unix()))
 	}
 	return true, policyErr
 }
@@ -211,4 +255,14 @@ func deviMonResetCandidateFor(account DeviMonAccount, accountID, cardID, expires
 		DeviMonResetOffer: DeviMonResetOffer{ID: id, ExpiresAt: expiresAt},
 		CreditID:          cardID, AccountID: accountID, WindowEnd: windowEnd,
 	}
+}
+
+func (candidate *deviMonResetCandidate) offerForPolicy(policy model.DeviMonResetPolicy) *DeviMonResetOffer {
+	offer := candidate.DeviMonResetOffer
+	if policy.CardQuotaObservedAtUS != 0 {
+		// Scope browser confirmations to this policy without changing the upstream
+		// idempotency key for the card and window.
+		offer.ID = uuid.NewSHA1(uuid.NameSpaceURL, []byte(offer.ID+"/"+strconv.FormatInt(policy.CardQuotaObservedAtUS, 10))).String()
+	}
+	return &offer
 }

@@ -1,6 +1,10 @@
 {
   "translation": {
+    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Attendez que le quota hebdomadaire repasse au-dessus de 80 %. La carte pourra servir au prochain épuisement.",
+    "Switch to “Use card”?": "Activer « Utiliser une carte » ?",
+    "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "Ce compte sera réinitialisé dans {{duration}}. Vous pouvez attendre la réinitialisation prévue.",
     "Upstream request body limit (MiB)": "Taille maximale du corps envoyé en amont (Mio)",
+    "Waiting for quota reset": "En attente de la réinitialisation du quota",
     "When approaching the limit": "À l’approche de la limite",
     "Return 413": "Renvoyer une erreur 413",
     "Prompt to compact": "Suggérer de condenser la conversation",
@@ -91,6 +95,8 @@
     "Resets": "Resets",
     "7-day window": "7-day window",
     "30-day window": "30-day window",
+    "less than 1 hour": "moins d’une heure",
+    "{{days}}d {{hours}}h": "{{days}} j {{hours}} h",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
     "Quota unknown": "Quota unknown",

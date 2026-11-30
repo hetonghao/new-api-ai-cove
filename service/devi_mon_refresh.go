@@ -45,6 +45,10 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 			return ErrDeviMonAmbiguousAccount
 		}
 		account, candidate := collectDeviMonAccount(ctx, key, file, devins[email])
+		policy, err := account.observeQuotaPolicy(ctx)
+		if err != nil {
+			return err
+		}
 		if account.Error != "" {
 			// CPA has already stored its independent observation. Keep the last
 			// successful ChatGPT reading instead of saving this incomplete one.
@@ -54,14 +58,8 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 			return errors.New(account.Error)
 		}
 		if account.ResetKey != "" {
-			policies, err := model.GetDeviMonResetPolicies(ctx)
-			if err != nil {
-				return err
-			}
-			policy := policies[account.ResetKey]
-			account.setQuotaPolicy(policy)
-			if candidate != nil && account.AutoReset && policy.AttemptedWindowEnd < candidate.WindowEnd {
-				account.ResetOffer = &candidate.DeviMonResetOffer
+			if candidate != nil && policy.AllowsCardUse(candidate.WindowEnd, account.ObservedAtUS) {
+				account.ResetOffer = candidate.offerForPolicy(policy)
 			}
 			if err := reconcileDeviMonAvailability(ctx, key, &account, devins[email], policy, nil); err != nil {
 				return err

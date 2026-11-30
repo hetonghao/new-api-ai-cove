@@ -1,6 +1,10 @@
 {
   "translation": {
+    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Дождитесь восстановления остатка недельного лимита выше 80%. Карта будет доступна при следующем исчерпании.",
+    "Switch to “Use card”?": "Переключиться на «Применить карту»?",
+    "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "До сброса лимита аккаунта осталось {{duration}}. Можно дождаться планового сброса.",
     "Upstream request body limit (MiB)": "Максимальный размер тела запроса к провайдеру (МиБ)",
+    "Waiting for quota reset": "Ожидание сброса лимита",
     "When approaching the limit": "При приближении к пределу",
     "Return 413": "Вернуть ошибку 413",
     "Prompt to compact": "Предложить сжатие контекста",
@@ -91,6 +95,8 @@
     "Resets": "Resets",
     "7-day window": "7-day window",
     "30-day window": "30-day window",
+    "less than 1 hour": "менее часа",
+    "{{days}}d {{hours}}h": "{{days}} д. {{hours}} ч.",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
     "Quota unknown": "Quota unknown",

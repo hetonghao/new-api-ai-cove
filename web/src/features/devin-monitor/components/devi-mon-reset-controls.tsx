@@ -17,16 +17,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { type RefObject, useContext, useEffect, useId } from 'react'
+import { type RefObject, useContext, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import dayjs from '@/lib/dayjs'
 import { handleServerError } from '@/lib/handle-server-error'
+import { cn } from '@/lib/utils'
 
 import {
   confirmDeviMonAccountReset,
@@ -55,12 +63,17 @@ export function DeviMonResetControls(props: {
   const id = useId()
   const resumeLabel = t('Enable after quota resets')
   const { account, offer, onOfferChange } = props
+  const [cardSwitchWarning, setCardSwitchWarning] = useState<{
+    readonly hours: number
+    readonly resetKey: string
+  } | null>(null)
   const useCard = account.exhaustion_action === 'use_card'
+  const cardUseAvailable = useCard && !account.waiting_for_quota_reset
   const currentOffer =
-    useCard && offer?.id === account.reset_offer?.id ? offer : null
+    cardUseAvailable && offer?.id === account.reset_offer?.id ? offer : null
   useEffect(() => {
-    if (offer && !useCard) onOfferChange(null)
-  }, [offer, useCard, onOfferChange])
+    if (offer && !cardUseAvailable) onOfferChange(null)
+  }, [offer, cardUseAvailable, onOfferChange])
   const choices = [
     {
       action: 'disable',
@@ -174,6 +187,33 @@ export function DeviMonResetControls(props: {
     !account.reset_key ||
     preference.isPending ||
     reset.isPending
+  const confirmCardSwitch =
+    operationMode &&
+    !useCard &&
+    cardSwitchWarning !== null &&
+    cardSwitchWarning.resetKey === account.reset_key
+  const changeExhaustionAction = (
+    action: DeviMonAccount['exhaustion_action']
+  ) => {
+    if (
+      action === 'use_card' &&
+      account.used_percent !== null &&
+      account.used_percent >= 0 &&
+      account.used_percent < 100 &&
+      account.reset_at &&
+      account.reset_key
+    ) {
+      const hoursUntilReset = (account.reset_at - Date.now() / 1000) / 3600
+      if (hoursUntilReset > 0 && hoursUntilReset < 3.5 * 24) {
+        setCardSwitchWarning({
+          hours: Math.floor(hoursUntilReset),
+          resetKey: account.reset_key,
+        })
+        return
+      }
+    }
+    preference.mutate({ exhaustion_action: action })
+  }
   return (
     <>
       <DevinOperationGroup
@@ -195,26 +235,61 @@ export function DeviMonResetControls(props: {
             {t('When quota runs out')}
           </span>
           <div className='bg-muted inline-flex rounded-md p-0.5'>
-            {choices.map(({ action, label, description }) => (
-              <label
-                key={action}
-                title={description}
-                className='has-checked:bg-background has-checked:text-foreground text-muted-foreground has-focus-visible:ring-ring relative inline-flex min-h-6 cursor-pointer items-center rounded-sm px-2 whitespace-nowrap has-checked:shadow-xs has-focus-visible:ring-2 has-disabled:cursor-default pointer-coarse:min-h-11'
-              >
-                <input
-                  className='peer sr-only'
-                  type='radio'
-                  name={`${id}-mode`}
-                  value={action}
-                  checked={account.exhaustion_action === action}
-                  aria-label={`${description} · ${account.email}`}
-                  onChange={() =>
-                    preference.mutate({ exhaustion_action: action })
-                  }
-                />
-                {label}
-              </label>
-            ))}
+            {choices.map(({ action, label, description }) => {
+              const showWait =
+                action === 'use_card' && account.waiting_for_quota_reset
+              return (
+                <div
+                  key={action}
+                  className='has-checked:bg-background has-checked:text-foreground text-muted-foreground has-focus-visible:ring-ring inline-flex items-center rounded-sm has-checked:shadow-xs has-focus-visible:ring-2'
+                >
+                  <label
+                    title={description}
+                    className={cn(
+                      'relative inline-flex min-h-6 cursor-pointer items-center px-2 whitespace-nowrap has-disabled:cursor-default pointer-coarse:min-h-11',
+                      showWait && 'pe-1'
+                    )}
+                  >
+                    <input
+                      className='sr-only'
+                      type='radio'
+                      name={`${id}-mode`}
+                      value={action}
+                      checked={account.exhaustion_action === action}
+                      aria-label={`${description} · ${account.email}`}
+                      onChange={() => changeExhaustionAction(action)}
+                    />
+                    {label}
+                  </label>
+                  {showWait && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        delay={0}
+                        render={
+                          <span
+                            role='img'
+                            tabIndex={0}
+                            aria-label={`${t('Waiting for quota reset')} · ${account.email}`}
+                            className='focus-visible:outline-ring pointer-events-auto me-1 inline-flex size-5 shrink-0 items-center justify-center rounded-sm focus-visible:outline-2'
+                          />
+                        }
+                      >
+                        <HugeiconsIcon
+                          icon={InformationCircleIcon}
+                          className='size-3.5'
+                          aria-hidden='true'
+                        />
+                      </TooltipTrigger>
+                      <TooltipContent role='tooltip'>
+                        {t(
+                          'Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.'
+                        )}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
+                </div>
+              )
+            })}
           </div>
         </fieldset>
         <Label
@@ -233,7 +308,7 @@ export function DeviMonResetControls(props: {
             {resumeLabel} <span className='sr-only'>· {account.email}</span>
           </span>
         </Label>
-        {useCard && account.reset_offer && (
+        {cardUseAvailable && account.reset_offer && (
           <Button
             type='button'
             size='xs'
@@ -253,6 +328,34 @@ export function DeviMonResetControls(props: {
           </span>
         )}
       </DevinOperationGroup>
+      {cardSwitchWarning && (
+        <ConfirmDialog
+          open={confirmCardSwitch}
+          onOpenChange={(open) => {
+            if (!open) setCardSwitchWarning(null)
+          }}
+          title={t('Switch to “Use card”?')}
+          desc={t(
+            'This account resets in {{duration}}. Consider waiting for the scheduled reset.',
+            {
+              duration:
+                cardSwitchWarning.hours === 0
+                  ? t('less than 1 hour')
+                  : t('{{days}}d {{hours}}h', {
+                      days: Math.floor(cardSwitchWarning.hours / 24),
+                      hours: cardSwitchWarning.hours % 24,
+                    }),
+            }
+          )}
+          confirmText={t('Confirm')}
+          disabled={busy}
+          handleConfirm={() => {
+            if (!confirmCardSwitch || busy) return
+            setCardSwitchWarning(null)
+            preference.mutate({ exhaustion_action: 'use_card' })
+          }}
+        />
+      )}
       <ConfirmDialog
         open={operationMode && currentOffer !== null}
         onOpenChange={(open) => {
