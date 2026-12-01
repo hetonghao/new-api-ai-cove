@@ -99,6 +99,7 @@
     "{{days}}d {{hours}}h": "{{days}} ngày {{hours}} giờ",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
+    "Quota exhausted (inherited from {{window}})": "Đã hết hạn mức (kế thừa từ {{window}})",
     "Quota unknown": "Quota unknown",
     "Quota status unknown": "Quota status unknown",
     "Quota exhausted now": "Quota exhausted now",

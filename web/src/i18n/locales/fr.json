@@ -99,6 +99,7 @@
     "{{days}}d {{hours}}h": "{{days}} j {{hours}} h",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
+    "Quota exhausted (inherited from {{window}})": "Quota épuisé (hérité de « {{window}} »)",
     "Quota unknown": "Quota unknown",
     "Quota status unknown": "Quota status unknown",
     "Quota exhausted now": "Quota exhausted now",

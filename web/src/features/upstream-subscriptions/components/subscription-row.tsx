@@ -52,6 +52,19 @@ export function SubscriptionRow(props: SubscriptionRowProps) {
   const subscription = props.subscription
   const now = props.now ?? Date.now()
   const quota = subscription.quota
+  const exhaustedWindows =
+    quota?.windows.filter(
+      (window) =>
+        (window.used_percent !== null && window.used_percent >= 100) ||
+        (window.status === 'ok' && window.remaining_credits === '0')
+    ) ?? []
+  const exhaustedMonthly = exhaustedWindows.find(({ key }) => key === 'monthly')
+  const inheritedFrom = {
+    rolling:
+      exhaustedMonthly ?? exhaustedWindows.find(({ key }) => key === 'weekly'),
+    weekly: exhaustedMonthly,
+    monthly: undefined,
+  }
   const refresh = useMutation({
     mutationFn: () => refreshUpstreamSubscription(subscription.id),
     onSuccess: async () => {
@@ -107,13 +120,7 @@ export function SubscriptionRow(props: SubscriptionRowProps) {
     quota.eligible !== false &&
     quota.windows.length > 0
   ) {
-    if (
-      quota.windows.some(
-        (window) =>
-          (window.used_percent !== null && window.used_percent >= 100) ||
-          (window.status === 'ok' && window.remaining_credits === '0')
-      )
-    ) {
+    if (exhaustedWindows.length > 0) {
       availability = t('Quota exhausted now')
       availabilityVariant = 'danger'
       availabilityIcon = CircleAlert
@@ -234,7 +241,12 @@ export function SubscriptionRow(props: SubscriptionRowProps) {
           {quota.windows.map((window) => (
             <QuotaWindow
               key={window.key}
-              window={window}
+              window={
+                exhaustedWindows.includes(window)
+                  ? { ...window, used_percent: 100 }
+                  : window
+              }
+              inheritedFrom={inheritedFrom[window.key]}
               subscriptionName={subscription.name}
               now={now}
             />

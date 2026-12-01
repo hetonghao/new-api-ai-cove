@@ -99,6 +99,7 @@
     "{{days}}d {{hours}}h": "{{days}} 天 {{hours}} 小时",
     "{{percent}} remaining": "剩余 {{percent}}",
     "Window quota exhausted": "窗口额度已耗尽",
+    "Quota exhausted (inherited from {{window}})": "继承{{window}} · 额度已耗尽",
     "Quota unknown": "额度未知",
     "Quota status unknown": "状态未知",
     "Quota exhausted now": "当前额度耗尽",

@@ -29,13 +29,37 @@ import { api } from '@/lib/api'
 import { UpstreamSubscriptions } from '..'
 import { QuotaWindow } from '../components/quota-window'
 import { SubscriptionRow } from '../components/subscription-row'
-import type { UpstreamSubscription } from '../types'
+import type { SubscriptionQuotaWindow, UpstreamSubscription } from '../types'
 
 const originalAdapter = api.defaults.adapter
 
 afterEach(() => {
   api.defaults.adapter = originalAdapter
 })
+
+const quotaWindows = {
+  rolling: {
+    key: 'rolling',
+    duration_seconds: 18000,
+    status: 'ok',
+    used_percent: 1.25,
+    resets_at: '2027-01-01T01:00:00Z',
+  },
+  weekly: {
+    key: 'weekly',
+    duration_seconds: 604800,
+    status: 'ok',
+    used_percent: 88,
+    resets_at: '2027-01-02T01:00:00Z',
+  },
+  monthly: {
+    key: 'monthly',
+    duration_seconds: 0,
+    status: 'ok',
+    used_percent: 40,
+    resets_at: '2027-01-03T01:00:00Z',
+  },
+} satisfies Record<SubscriptionQuotaWindow['key'], SubscriptionQuotaWindow>
 
 const subscription: UpstreamSubscription = {
   id: 1,
@@ -49,29 +73,7 @@ const subscription: UpstreamSubscription = {
   error_code: '',
   stale: false,
   quota: {
-    windows: [
-      {
-        key: 'rolling',
-        duration_seconds: 18000,
-        status: 'ok',
-        used_percent: 1.25,
-        resets_at: '2027-01-01T01:00:00Z',
-      },
-      {
-        key: 'weekly',
-        duration_seconds: 604800,
-        status: 'ok',
-        used_percent: 88,
-        resets_at: '2027-01-02T01:00:00Z',
-      },
-      {
-        key: 'monthly',
-        duration_seconds: 0,
-        status: 'ok',
-        used_percent: 100,
-        resets_at: '2027-01-03T01:00:00Z',
-      },
-    ],
+    windows: Object.values(quotaWindows),
   },
 }
 
@@ -84,6 +86,7 @@ function renderSubscription(value: UpstreamSubscription) {
       <ul>
         <SubscriptionRow
           subscription={value}
+          now={Date.parse('2027-01-01T00:00:00Z')}
           onEdit={() => undefined}
           onRemove={() => undefined}
         />
@@ -358,7 +361,7 @@ describe('subscription allowance windows', () => {
     }
   })
 
-  it('shows all three windows as independently remaining allowance', () => {
+  it('shows platform allowance and reset times when no window is exhausted', () => {
     renderSubscription(subscription)
 
     expect(screen.getAllByRole('progressbar')).toHaveLength(3)
@@ -372,10 +375,110 @@ describe('subscription allowance windows', () => {
       screen.getByRole('progressbar', {
         name: 'Quota account · 30-day window',
       })
+    ).toHaveAttribute('aria-valuenow', '60')
+    expect(screen.getByText('Resets in 1 hours 0 minutes')).toBeVisible()
+    expect(screen.getByText('Resets in 1 days 1 hours 0 minutes')).toBeVisible()
+    expect(screen.getByText('Resets in 2 days 1 hours 0 minutes')).toBeVisible()
+  })
+
+  it.each([88, 100])(
+    'uses the exhausted 30-day window for both shorter windows at %s percent weekly usage',
+    (weeklyUsed) => {
+      renderSubscription({
+        ...subscription,
+        quota: {
+          windows: [
+            { ...quotaWindows.weekly, used_percent: weeklyUsed },
+            { ...quotaWindows.monthly, used_percent: 100 },
+            { ...quotaWindows.rolling, used_percent: null },
+          ],
+        },
+      })
+
+      for (const name of ['5-hour window', '7-day window']) {
+        const progress = screen.getByRole('progressbar', {
+          name: `Quota account · ${name}`,
+        })
+        expect(progress).toHaveAttribute('aria-valuenow', '0')
+        expect(progress).toHaveAttribute(
+          'aria-valuetext',
+          'Quota exhausted (inherited from 30-day window)'
+        )
+      }
+      expect(
+        screen.getAllByText('Quota exhausted (inherited from 30-day window)')
+      ).toHaveLength(2)
+      const countdowns = screen.getAllByText(/^Resets in/)
+      expect(countdowns).toHaveLength(3)
+      for (const countdown of countdowns) {
+        expect(countdown).toHaveTextContent(
+          'Resets in 2 days 1 hours 0 minutes'
+        )
+        expect(countdown).toHaveAttribute(
+          'datetime',
+          quotaWindows.monthly.resets_at
+        )
+      }
+    }
+  )
+
+  it('uses the exhausted weekly window for the 5-hour bar and leaves the monthly bar available', () => {
+    renderSubscription({
+      ...subscription,
+      quota: {
+        windows: [
+          quotaWindows.rolling,
+          { ...quotaWindows.weekly, used_percent: 100 },
+          quotaWindows.monthly,
+        ],
+      },
+    })
+
+    const rolling = screen.getByRole('progressbar', {
+      name: 'Quota account · 5-hour window',
+    })
+    expect(rolling).toHaveAttribute('aria-valuenow', '0')
+    expect(rolling).toHaveAttribute(
+      'aria-valuetext',
+      'Quota exhausted (inherited from 7-day window)'
+    )
+    expect(
+      screen.getByText('Quota exhausted (inherited from 7-day window)')
+    ).toBeVisible()
+    expect(
+      screen.getAllByText('Resets in 1 days 1 hours 0 minutes')
+    ).toHaveLength(2)
+    expect(
+      screen.queryByText('Resets in 1 hours 0 minutes')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('progressbar', { name: 'Quota account · 30-day window' })
+    ).toHaveAttribute('aria-valuenow', '60')
+    expect(screen.getByText('Resets in 2 days 1 hours 0 minutes')).toBeVisible()
+  })
+
+  it('inherits confirmed credit exhaustion without showing the shorter window reset when the parent has no reset time', () => {
+    renderSubscription({
+      ...subscription,
+      platform: 'opendesign',
+      quota: {
+        windows: [
+          quotaWindows.rolling,
+          { ...quotaWindows.weekly, remaining_credits: '0', resets_at: null },
+        ],
+      },
+    })
+
+    expect(
+      screen.getByRole('progressbar', { name: 'Quota account · 5-hour window' })
     ).toHaveAttribute('aria-valuenow', '0')
-    expect(screen.getByText('Window quota exhausted')).toBeVisible()
-    expect(screen.getByText('Quota exhausted now')).toBeVisible()
-    expect(screen.getAllByText(/^Resets in/)).toHaveLength(3)
+    expect(
+      screen.getByRole('progressbar', { name: 'Quota account · 7-day window' })
+    ).toHaveAttribute('aria-valuenow', '0')
+    expect(
+      screen.getByText('Quota exhausted (inherited from 7-day window)')
+    ).toBeVisible()
+    expect(screen.queryByText(/^Resets in/)).not.toBeInTheDocument()
   })
 
   it('shows exhaustion for over-limit usage without exposing credit details', () => {

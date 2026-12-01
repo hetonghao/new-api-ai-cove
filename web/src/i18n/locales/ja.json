@@ -99,6 +99,7 @@
     "{{days}}d {{hours}}h": "{{days}}日{{hours}}時間",
     "{{percent}} remaining": "{{percent}} remaining",
     "Window quota exhausted": "Window quota exhausted",
+    "Quota exhausted (inherited from {{window}})": "利用枠を使い切りました（{{window}}から継承）",
     "Quota unknown": "Quota unknown",
     "Quota status unknown": "Quota status unknown",
     "Quota exhausted now": "Quota exhausted now",

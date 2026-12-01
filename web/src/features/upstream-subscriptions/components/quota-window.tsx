@@ -33,6 +33,7 @@ type QuotaWindowProps = {
   readonly subscriptionName: string
   readonly footer?: ReactNode
   readonly now?: number
+  readonly inheritedFrom?: Pick<SubscriptionQuotaWindow, 'key' | 'resets_at'>
 } & (
   | { readonly window: SubscriptionQuotaWindow; readonly label?: undefined }
   | {
@@ -48,7 +49,9 @@ export function QuotaWindow(props: QuotaWindowProps) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const window = props.window
-  const percentage = window.used_percent
+  const inheritedFrom = props.inheritedFrom
+  const percentage = inheritedFrom ? 100 : window.used_percent
+  const resetsAt = inheritedFrom ? inheritedFrom.resets_at : window.resets_at
   const labels = {
     rolling: t('5-hour window'),
     weekly: t('7-day window'),
@@ -79,12 +82,15 @@ export function QuotaWindow(props: QuotaWindowProps) {
     destructive: '[&_[data-slot=progress-indicator]]:bg-destructive',
   }
   let valueText = t('{{percent}} remaining', { percent: percentText })
-  if (exhausted) valueText = t('Window quota exhausted')
+  if (inheritedFrom) {
+    valueText = t('Quota exhausted (inherited from {{window}})', {
+      window: labels[inheritedFrom.key],
+    })
+  } else if (exhausted) valueText = t('Window quota exhausted')
   else if (percentage === null) valueText = t('Quota unknown')
   let resetText = ''
-  if (window.resets_at) {
-    const milliseconds =
-      Date.parse(window.resets_at) - (props.now ?? Date.now())
+  if (resetsAt) {
+    const milliseconds = Date.parse(resetsAt) - (props.now ?? Date.now())
     const minutes = Math.ceil(milliseconds / 60_000)
     const days = Math.floor(minutes / 1440)
     const hours = Math.floor((minutes % 1440) / 60)
@@ -148,14 +154,14 @@ export function QuotaWindow(props: QuotaWindowProps) {
           {t('Restricted by platform')}
         </p>
       )}
-      {(window.resets_at || props.footer) && (
+      {(resetsAt || props.footer) && (
         <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-1'>
-          {window.resets_at && (
+          {resetsAt && (
             <p className='text-muted-foreground text-xs leading-relaxed'>
               <time
                 className='tabular-nums'
-                dateTime={window.resets_at}
-                title={dayjs(window.resets_at).format('YYYY-MM-DD HH:mm:ss')}
+                dateTime={resetsAt}
+                title={dayjs(resetsAt).format('YYYY-MM-DD HH:mm:ss')}
               >
                 {resetText}
               </time>
