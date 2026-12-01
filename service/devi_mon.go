@@ -186,6 +186,7 @@ func (deviMonTask) Run(ctx context.Context, task *model.SystemTask, runnerID str
 
 type DeviMonState struct {
 	IntervalMinutes int              `json:"interval_minutes"`
+	CardWarningDays float64          `json:"card_warning_days"`
 	Snapshot        *DeviMonSnapshot `json:"snapshot"`
 	Collecting      bool             `json:"collecting"`
 	NextRunAt       int64            `json:"next_run_at"`
@@ -197,8 +198,13 @@ type DeviMonState struct {
 // and this view use the same clock slots and interruption recovery policy.
 func GetDeviMonState() (DeviMonState, error) {
 	handler := deviMonTask{}
-	interval := handler.Interval()
-	state := DeviMonState{Configured: handler.Enabled(), IntervalMinutes: int(interval / time.Minute)}
+	settings := operation_setting.GetDeviMonSettings()
+	interval := time.Duration(settings.IntervalMinutes) * time.Minute
+	state := DeviMonState{
+		Configured:      handler.Enabled(),
+		IntervalMinutes: settings.IntervalMinutes,
+		CardWarningDays: settings.CardWarningDays,
+	}
 	latest, err := model.GetLatestSystemTask(handler.Type())
 	if err != nil || latest == nil {
 		return state, err

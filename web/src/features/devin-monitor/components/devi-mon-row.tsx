@@ -38,10 +38,12 @@ export function DeviMonRow({
   account,
   now,
   configured,
+  cardWarningDays,
 }: {
   readonly account: DeviMonAccount
   readonly now: number
   readonly configured: boolean
+  readonly cardWarningDays: number
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -102,6 +104,7 @@ export function DeviMonRow({
                 <DeviMonResetControls
                   account={account}
                   configured={configured}
+                  cardWarningDays={cardWarningDays}
                   offer={resetOffer}
                   onOfferChange={setResetOffer}
                   returnFocus={refreshButton}

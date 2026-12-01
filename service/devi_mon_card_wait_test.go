@@ -100,11 +100,15 @@ func TestDeviMonWaitsForQuotaRecoveryWhenEnablingOnExhaustion(t *testing.T) {
 	collect(true)
 	require.Zero(t, redemptions.Load(), "no entry point may spend a card from the already exhausted window")
 
+	for _, action := range []model.DeviMonExhaustionAction{model.DeviMonSilentOnExhaustion, model.DeviMonDisableOnExhaustion} {
+		setPolicy(action)
+		assert.False(t, account().WaitingForQuotaReset)
+		setPolicy(model.DeviMonUseCardOnExhaustion)
+		assert.True(t, account().WaitingForQuotaReset, "enabling again while exhausted starts a new wait")
+	}
 	used.Store(20)
-	setPolicy(model.DeviMonSilentOnExhaustion)
 	collect(false)
-	assert.True(t, account().WaitingForQuotaReset, "exactly 80% and switching away both preserve the mark")
-	setPolicy(model.DeviMonUseCardOnExhaustion)
+	assert.True(t, account().WaitingForQuotaReset, "exactly 80% remaining preserves the mark")
 	used.Store(100)
 	collect(true)
 	require.Zero(t, redemptions.Load(), "exactly 80% remaining leaves the wait in place")

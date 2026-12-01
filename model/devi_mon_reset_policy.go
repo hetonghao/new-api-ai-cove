@@ -62,6 +62,10 @@ func (p DeviMonResetPolicy) ExhaustionAction() DeviMonExhaustionAction {
 	return DeviMonDisableOnExhaustion
 }
 
+func (p DeviMonResetPolicy) WaitsForQuotaReset() bool {
+	return p.WaitingForQuotaReset && p.ExhaustionAction() == DeviMonUseCardOnExhaustion
+}
+
 func SetDeviMonResetPolicy(ctx context.Context, accountKey string, action DeviMonExhaustionAction, quota *DeviMonCardQuota) error {
 	if !action.Valid() {
 		return ErrDeviMonInvalidPolicy
@@ -74,7 +78,7 @@ func SetDeviMonResetPolicy(ctx context.Context, accountKey string, action DeviMo
 	}
 	return DB.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "account_key"}},
-		DoUpdates: clause.AssignmentColumns([]string{"enabled", "silent_on_exhaustion"}),
+		DoUpdates: clause.AssignmentColumns([]string{"enabled", "silent_on_exhaustion", "waiting_for_quota_reset"}),
 	}).Create(&DeviMonResetPolicy{AccountKey: accountKey, SilentOnExhaustion: action == DeviMonSilentOnExhaustion}).Error
 }
 
@@ -87,14 +91,12 @@ func enableDeviMonUseCard(ctx context.Context, accountKey string, quota DeviMonC
 		if err := lockForUpdate(tx).First(&policy, "account_key = ?", accountKey).Error; err != nil {
 			return err
 		}
-		alreadyEnabled := policy.ExhaustionAction() == DeviMonUseCardOnExhaustion
-		fresh := quota.ObservedAtUS > policy.CardQuotaObservedAtUS
-		if alreadyEnabled && (!policy.WaitingForQuotaReset || !fresh) {
-			return nil
-		}
 		waiting := quota.UsedPercent >= 100
-		if policy.WaitingForQuotaReset {
-			waiting = !fresh || !quota.recovered()
+		if policy.ExhaustionAction() == DeviMonUseCardOnExhaustion {
+			if !policy.WaitingForQuotaReset || quota.ObservedAtUS <= policy.CardQuotaObservedAtUS {
+				return nil
+			}
+			waiting = !quota.recovered()
 		}
 		updates := policy.recordCardQuota(waiting, max(policy.CardQuotaObservedAtUS, quota.ObservedAtUS))
 		updates["enabled"], updates["silent_on_exhaustion"] = true, false
@@ -104,7 +106,7 @@ func enableDeviMonUseCard(ctx context.Context, accountKey string, quota DeviMonC
 
 func (p *DeviMonResetPolicy) recordCardQuota(waiting bool, observedAtUS int64) map[string]any {
 	updates := map[string]any{"waiting_for_quota_reset": waiting, "card_quota_observed_at_us": observedAtUS}
-	if p.WaitingForQuotaReset && !waiting {
+	if p.WaitsForQuotaReset() && !waiting {
 		// Verified recovery starts a new cycle even if the upstream date stayed the same.
 		p.AttemptedWindowEnd, p.HoldExhaustedUsage = 0, false
 		updates["attempted_window_end"], updates["hold_exhausted_usage"] = 0, false
@@ -116,7 +118,7 @@ func (p *DeviMonResetPolicy) recordCardQuota(waiting bool, observedAtUS int64) m
 // A marked account has a verified exhausted reading. Keep the newest sample
 // while waiting, so a late refresh cannot unlock a newer exhausted reading.
 func ObserveDeviMonCardQuota(ctx context.Context, policy DeviMonResetPolicy, quota DeviMonCardQuota) (DeviMonResetPolicy, error) {
-	if !policy.WaitingForQuotaReset || quota.ObservedAtUS <= policy.CardQuotaObservedAtUS {
+	if !policy.WaitsForQuotaReset() || quota.ObservedAtUS <= policy.CardQuotaObservedAtUS {
 		return policy, nil
 	}
 	updated := policy

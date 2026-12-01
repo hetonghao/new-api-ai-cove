@@ -331,7 +331,7 @@ export function DeviMonMonitor(props: {
             )}
             {props.onOpenSettings && (
               <Button variant='ghost' size='sm' onClick={props.onOpenSettings}>
-                {t('Interval settings')}
+                {t('Global settings')}
               </Button>
             )}
             {collectButton}
@@ -416,6 +416,7 @@ export function DeviMonMonitor(props: {
                 account={account}
                 now={now}
                 configured={data.configured}
+                cardWarningDays={data.card_warning_days}
               />
             ))}
           </ul>

@@ -19,10 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Controller, useForm } from 'react-hook-form'
+import { useId } from 'react'
+import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { z } from 'zod'
 
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
@@ -42,12 +42,11 @@ import {
   getDeviMonSettings,
   saveDeviMonSettings,
 } from '../api'
-import type { DeviMonSettings } from '../types'
-
-const settingsFormSchema = z.object({
-  interval_minutes: z.number().int().min(15).max(10080),
-})
-type SettingsForm = z.infer<typeof settingsFormSchema>
+import {
+  deviMonSettingsSchema,
+  type DeviMonSettings,
+  type DeviMonState,
+} from '../types'
 
 export function DeviMonSettingsPanel(props: { readonly onClose: () => void }) {
   const { t } = useTranslation()
@@ -74,70 +73,94 @@ function SettingsFormCard(props: {
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const form = useForm<SettingsForm>({
-    resolver: zodResolver(settingsFormSchema),
-    defaultValues: {
-      interval_minutes: props.settings.interval_minutes,
-    },
+  const id = useId()
+  const form = useForm<DeviMonSettings>({
+    resolver: zodResolver(deviMonSettingsSchema),
+    defaultValues: props.settings,
   })
+  const { errors } = form.formState
   const save = useMutation({
-    mutationFn: (values: DeviMonSettings) => saveDeviMonSettings(values),
-    onSuccess: (saved) => {
+    mutationFn: saveDeviMonSettings,
+    onSuccess: async (saved) => {
+      const query = { queryKey: deviMonQueryKey, exact: true }
+      await queryClient.cancelQueries(query)
       queryClient.setQueryData(deviMonSettingsKey, saved)
-      void queryClient.invalidateQueries({ queryKey: deviMonQueryKey })
-      form.reset({
-        interval_minutes: saved.interval_minutes,
-      })
+      queryClient.setQueryData<DeviMonState>(
+        deviMonQueryKey,
+        (state) =>
+          state && { ...state, card_warning_days: saved.card_warning_days }
+      )
+      void queryClient.invalidateQueries(query)
+      form.reset(saved)
       toast.success(t('Settings saved'))
     },
   })
 
   return (
     <TitledCard
-      title={t('Collection interval')}
-      description={t(
-        'The monitor probes every Codex account one at a time with a random gap, so one cycle takes a couple of minutes.'
-      )}
+      title={t('Global settings')}
       disableHoverEffect
       className='max-w-xl'
     >
       <form
         className='space-y-4'
+        noValidate
         onSubmit={form.handleSubmit((values) => save.mutate(values))}
       >
         <Field>
-          <FieldLabel htmlFor='devi-mon-interval'>
-            {t('Interval (minutes)')}
+          <FieldLabel htmlFor={`${id}-interval`}>
+            {t('Collection interval (minutes)')}
           </FieldLabel>
-          <Controller
-            control={form.control}
-            name='interval_minutes'
-            render={({ field, fieldState }) => (
-              <>
-                <Input
-                  id='devi-mon-interval'
-                  type='number'
-                  min={15}
-                  max={10080}
-                  inputMode='numeric'
-                  value={field.value}
-                  onChange={(event) =>
-                    field.onChange(
-                      event.target.value === '' ? 0 : Number(event.target.value)
-                    )
-                  }
-                  onBlur={field.onBlur}
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldDescription>
-                  {t(
-                    '15 minutes to 7 days; default: 180 minutes. A 60-minute interval runs on the hour.'
-                  )}
-                </FieldDescription>
-                <FieldError>{fieldState.error?.message}</FieldError>
-              </>
-            )}
+          <Input
+            id={`${id}-interval`}
+            className='max-w-32 tabular-nums'
+            type='number'
+            inputMode='numeric'
+            min={15}
+            max={10080}
+            step={1}
+            required
+            disabled={save.isPending}
+            aria-invalid={!!errors.interval_minutes}
+            aria-describedby={`${id}-interval-help ${id}-interval-error`}
+            {...form.register('interval_minutes', { valueAsNumber: true })}
           />
+          <FieldDescription id={`${id}-interval-help`}>
+            {t(
+              '15 minutes to 7 days; default: 180 minutes. A 60-minute interval runs on the hour.'
+            )}
+          </FieldDescription>
+          <FieldError id={`${id}-interval-error`}>
+            {errors.interval_minutes &&
+              t('Monitor interval must be between 15 and 10080 minutes')}
+          </FieldError>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-card-warning`}>
+            {t('Reset card warning threshold (days)')}
+          </FieldLabel>
+          <Input
+            id={`${id}-card-warning`}
+            className='max-w-32 tabular-nums'
+            type='number'
+            inputMode='decimal'
+            min={0}
+            step='any'
+            required
+            disabled={save.isPending}
+            aria-invalid={!!errors.card_warning_days}
+            aria-describedby={`${id}-card-warning-help ${id}-card-warning-error`}
+            {...form.register('card_warning_days', { valueAsNumber: true })}
+          />
+          <FieldDescription id={`${id}-card-warning-help`}>
+            {t(
+              'If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.'
+            )}
+          </FieldDescription>
+          <FieldError id={`${id}-card-warning-error`}>
+            {errors.card_warning_days &&
+              t('Enter a valid number of days, 0 or greater.')}
+          </FieldError>
         </Field>
         <div className='flex items-center gap-2'>
           <Button type='submit' disabled={save.isPending}>

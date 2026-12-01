@@ -1,6 +1,11 @@
 {
   "translation": {
-    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "等待週額度恢復到超過 80%，下一次耗盡時才會用卡。",
+    "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "這輪週額度重置後，下輪耗盡時才會自動用卡。",
+    "Collection interval (minutes)": "採集間隔（分鐘）",
+    "Reset card warning threshold (days)": "用卡提醒門檻（天）",
+    "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "距重置少於設定天數且週額度有剩餘時，切換「用卡」需確認。填 0 關閉提醒。",
+    "Enter a valid number of days, 0 or greater.": "請輸入大於或等於 0 的有效天數。",
+    "Monitor interval must be between 15 and 10080 minutes": "採集間隔須在 15 至 10080 分鐘之間",
     "Switch to “Use card”?": "確認切換為「用卡」？",
     "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "這個帳號距離重置只剩 {{duration}}，可以考慮等待自然重置。",
     "Upstream request body limit (MiB)": "上游請求本文大小上限（MiB）",

@@ -226,12 +226,13 @@ func TestDeviMonInterruptedCollectionKeepsLastCompleteInventoryAndSharedSchedule
 	require.Equal(t, model.SystemTaskStatusFailed, terminal.Status)
 	oldSettings := operation_setting.GetDeviMonSettings()
 	t.Cleanup(func() { require.NoError(t, operation_setting.SetDeviMonSettings(oldSettings)) })
-	require.NoError(t, operation_setting.SetDeviMonSettings(operation_setting.DeviMonSettings{IntervalMinutes: 23}))
+	require.NoError(t, operation_setting.SetDeviMonSettings(operation_setting.DeviMonSettings{IntervalMinutes: 23, CardWarningDays: 2.25}))
 	state, err = GetDeviMonState()
 	require.NoError(t, err)
 	require.False(t, state.Collecting)
 	require.NotEmpty(t, state.LastError)
 	require.Equal(t, terminal.UpdatedAt+23*60, state.NextRunAt)
+	require.Equal(t, 2.25, state.CardWarningDays)
 	require.Equal(t, complete, state.Snapshot)
 }
 

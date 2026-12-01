@@ -156,8 +156,8 @@ func TestDeviMonResetPolicyDatabaseMatrix(t *testing.T) {
 			_, err = ObserveDeviMonCardQuota(ctx, waiting, DeviMonCardQuota{ObservedAtUS: 200, UsedPercent: 0})
 			require.NoError(t, err)
 			require.True(t, read(waitingKey).WaitingForQuotaReset, "a late recovery can't release a newer exhausted observation")
-			require.NoError(t, SetDeviMonResetPolicy(ctx, waitingKey, DeviMonSilentOnExhaustion, nil))
-			require.NoError(t, SetDeviMonResetPolicy(ctx, waitingKey, DeviMonUseCardOnExhaustion, &DeviMonCardQuota{ObservedAtUS: 400, UsedPercent: 19}))
+			_, err = ObserveDeviMonCardQuota(ctx, waiting, DeviMonCardQuota{ObservedAtUS: 400, UsedPercent: 19})
+			require.NoError(t, err)
 			require.False(t, read(waitingKey).WaitingForQuotaReset)
 			claimed, err = ClaimDeviMonReset(ctx, waitingKey, 3000, 300, 2200, nil)
 			require.NoError(t, err)
@@ -167,6 +167,20 @@ func TestDeviMonResetPolicyDatabaseMatrix(t *testing.T) {
 			require.True(t, claimed, "verified recovery supersedes a claim from an earlier cycle with the same advertised end")
 			require.NoError(t, ReleaseDeviMonUsageHold(ctx, waitingKey, 3000, 1500))
 			require.True(t, read(waitingKey).HoldExhaustedUsage, "an older rejection cannot release the new attempt")
+
+			for _, action := range []DeviMonExhaustionAction{DeviMonSilentOnExhaustion, DeviMonDisableOnExhaustion} {
+				accountKey := string(action)
+				require.NoError(t, SetDeviMonResetPolicy(ctx, accountKey, DeviMonUseCardOnExhaustion, &DeviMonCardQuota{ObservedAtUS: 100, UsedPercent: 100}))
+				marked := read(accountKey)
+				require.True(t, marked.WaitingForQuotaReset)
+				require.NoError(t, SetDeviMonResetPolicy(ctx, accountKey, action, nil))
+				_, err = ObserveDeviMonCardQuota(ctx, marked, DeviMonCardQuota{ObservedAtUS: 200, UsedPercent: 100})
+				require.NoError(t, err)
+				saved := read(accountKey)
+				require.Equal(t, action, saved.ExhaustionAction())
+				require.False(t, saved.WaitingForQuotaReset, "a refresh already in progress cannot revive the canceled wait")
+				require.EqualValues(t, 100, saved.CardQuotaObservedAtUS)
+			}
 		})
 	}
 }

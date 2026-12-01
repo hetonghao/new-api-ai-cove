@@ -159,7 +159,7 @@ func SetDeviMonSettingsHandler(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid monitor configuration"))
 		return
 	}
-	settings, err := operation_setting.ParseDeviMonSettings(string(body))
+	settings, err := operation_setting.GetDeviMonSettings().ParseUpdate(string(body))
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, err)
 		return
@@ -169,7 +169,7 @@ func SetDeviMonSettingsHandler(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Could not save monitor configuration"))
 		return
 	}
-	if err := model.UpdateOption(operation_setting.DeviMonOptionKey, string(encoded)); err != nil {
+	if err := model.UpdateOptionsBulk(map[string]string{operation_setting.DeviMonOptionKey: string(encoded)}); err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("failed to save devin monitor configuration: %v", err))
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Could not save monitor configuration"))
 		return

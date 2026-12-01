@@ -29,6 +29,7 @@ import { api } from '@/lib/api'
 import { deviMonQueryKey } from '../api'
 import { DeviMonMonitor } from '../components/devi-mon-monitor'
 import { DevinRequestHistory } from '../components/devi-mon-request-history'
+import { DeviMonPage } from '../index'
 import { DEFAULT_DEVIN_SORT } from '../sort'
 
 const originalAdapter = api.defaults.adapter
@@ -343,13 +344,62 @@ describe('devin monitor', () => {
     }
   })
 
+  it('saves a fractional warning threshold together with the collection interval', async () => {
+    let settings = { interval_minutes: 60, card_warning_days: 3.5 }
+    api.defaults.adapter = async (config) => {
+      let data: unknown = {
+        snapshot: null,
+        collecting: false,
+        next_run_at: 0,
+        configured: false,
+      }
+      if (config.url?.endsWith('/config')) {
+        if (config.method === 'put') settings = JSON.parse(config.data)
+        data = settings
+      }
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }
+    const client = new QueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <DeviMonPage sort={DEFAULT_DEVIN_SORT} onSortChange={() => {}} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Global settings' })
+    )
+    const threshold = await screen.findByRole('spinbutton', {
+      name: 'Reset card warning threshold (days)',
+    })
+    expect(threshold).toHaveValue(3.5)
+    await user.clear(threshold)
+    await user.type(threshold, '2.25')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() =>
+      expect(settings).toEqual({
+        interval_minutes: 60,
+        card_warning_days: 2.25,
+      })
+    )
+  })
+
   it.each([
     { secondsUntilReset: 302_399, duration: '3d 11h' },
     { secondsUntilReset: 1_800, duration: 'less than 1 hour' },
     { secondsUntilReset: 302_400, duration: null },
+    { warningDays: 2.25, secondsUntilReset: 194_399, duration: '2d 5h' },
+    { warningDays: 2.25, secondsUntilReset: 194_400, duration: null },
+    { warningDays: 0, secondsUntilReset: 1_800, duration: null },
   ])(
     'applies the confirmation threshold with $secondsUntilReset seconds left',
-    async ({ secondsUntilReset, duration }) => {
+    async ({ warningDays, secondsUntilReset, duration }) => {
       const now = 1_795_000_000
       vi.spyOn(Date, 'now').mockReturnValue(now * 1000)
       const updates: unknown[] = []
@@ -379,6 +429,7 @@ describe('devin monitor', () => {
               collecting: false,
               next_run_at: now + 600,
               configured: true,
+              card_warning_days: warningDays,
             },
           },
           headers: {},
@@ -491,7 +542,7 @@ describe('devin monitor', () => {
     vi.restoreAllMocks()
     await user.click(operationMode)
     await user.hover(hint)
-    const hintText = { name: /weekly allowance recovers above 80%/ }
+    const hintText = { name: /when the next cycle runs out/ }
     const tooltip = await screen.findByRole('tooltip', hintText)
     expect(tooltip).toBeVisible()
     await user.unhover(hint)
@@ -500,6 +551,65 @@ describe('devin monitor', () => {
     act(() => hint.focus())
     expect(hint).toHaveFocus()
     expect(await screen.findByRole('tooltip', hintText)).toBeVisible()
+  })
+
+  it('removes the waiting marker on a successful switch to Silent before the list refreshes', async () => {
+    let finishRefresh = () => {}
+    const refresh = new Promise<void>((resolve) => {
+      finishRefresh = resolve
+    })
+    let policySaved = false
+    api.defaults.adapter = async (config) => {
+      let data: unknown
+      if (config.method === 'put') {
+        policySaved = true
+        data = null
+      } else if (config.url?.endsWith('/accounts/devin')) {
+        data = {}
+      } else {
+        if (policySaved) await refresh
+        data = {
+          configured: true,
+          collecting: false,
+          next_run_at: 0,
+          snapshot: {
+            ...SNAPSHOT,
+            accounts: [
+              {
+                ...SNAPSHOT.accounts[0],
+                reset_key: 'tracked-account',
+                exhaustion_action: policySaved ? 'silent' : 'use_card',
+                waiting_for_quota_reset: true,
+              },
+            ],
+          },
+        }
+      }
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }
+    renderMonitor()
+    const user = userEvent.setup()
+    try {
+      const name = 'Waiting for quota reset · busy@example.com'
+      expect(await screen.findByRole('img', { name })).toBeVisible()
+      await user.click(screen.getByRole('switch', { name: 'Operation mode' }))
+      await user.click(
+        screen.getByRole('radio', {
+          name: 'Silent: take no action when quota runs out · busy@example.com',
+        })
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole('img', { name })).not.toBeInTheDocument()
+      )
+    } finally {
+      finishRefresh()
+    }
   })
 
   it('only offers a card in card mode and dismisses an open confirmation when the account goes silent', async () => {

@@ -1,6 +1,11 @@
 {
   "translation": {
-    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "週間クォータの残りが80%を超えるまで待機し、次に使い切ったときにカードを使用します。",
+    "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "今回の週次枠がリセットされた後、次の周期の枠を使い切ったときにのみカードが自動で使用されます。",
+    "Collection interval (minutes)": "収集間隔（分）",
+    "Reset card warning threshold (days)": "カード利用の確認しきい値（日）",
+    "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "週次枠が残っていて、リセットまでの日数が設定値を下回る場合は、カード利用への切り替え時に確認します。0 を入力すると確認を無効にできます。",
+    "Enter a valid number of days, 0 or greater.": "0 以上の有効な日数を入力してください。",
+    "Monitor interval must be between 15 and 10080 minutes": "収集間隔は 15 分から 10080 分まで指定できます",
     "Switch to “Use card”?": "「カードを使用」に切り替えますか？",
     "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "このアカウントのリセットまであと{{duration}}です。自動リセットを待つこともできます。",
     "Upstream request body limit (MiB)": "上流リクエスト本文の上限（MiB）",

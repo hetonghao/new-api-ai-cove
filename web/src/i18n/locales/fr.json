@@ -1,6 +1,11 @@
 {
   "translation": {
-    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Attendez que le quota hebdomadaire repasse au-dessus de 80 %. La carte pourra servir au prochain épuisement.",
+    "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "Une fois le quota hebdomadaire réinitialisé, une carte sera utilisée automatiquement uniquement à l’épuisement du quota du cycle suivant.",
+    "Collection interval (minutes)": "Intervalle de collecte (minutes)",
+    "Reset card warning threshold (days)": "Seuil d’avertissement avant l’utilisation d’une carte (jours)",
+    "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "Si le quota hebdomadaire est encore disponible et que sa réinitialisation est prévue dans moins de jours que ce seuil, confirmez avant d’activer l’utilisation d’une carte. Saisissez 0 pour désactiver ce rappel.",
+    "Enter a valid number of days, 0 or greater.": "Saisissez un nombre de jours valide, supérieur ou égal à 0.",
+    "Monitor interval must be between 15 and 10080 minutes": "L’intervalle de collecte doit être compris entre 15 et 10080 minutes",
     "Switch to “Use card”?": "Activer « Utiliser une carte » ?",
     "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "Ce compte sera réinitialisé dans {{duration}}. Vous pouvez attendre la réinitialisation prévue.",
     "Upstream request body limit (MiB)": "Taille maximale du corps envoyé en amont (Mio)",

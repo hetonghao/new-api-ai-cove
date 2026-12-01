@@ -1,6 +1,11 @@
 {
   "translation": {
-    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Chờ hạn mức tuần phục hồi lên trên 80%. Thẻ được dùng khi hạn mức cạn lần tiếp theo.",
+    "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "Sau khi hạn mức tuần này được đặt lại, thẻ sẽ chỉ tự động được dùng khi hết hạn mức của chu kỳ tiếp theo.",
+    "Collection interval (minutes)": "Khoảng cách giữa các lần thu thập (phút)",
+    "Reset card warning threshold (days)": "Ngưỡng nhắc dùng thẻ (ngày)",
+    "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "Nếu hạn mức tuần vẫn còn và số ngày đến lần đặt lại tiếp theo thấp hơn ngưỡng này, hãy xác nhận trước khi chuyển sang dùng thẻ. Nhập 0 để tắt lời nhắc.",
+    "Enter a valid number of days, 0 or greater.": "Nhập số ngày hợp lệ, lớn hơn hoặc bằng 0.",
+    "Monitor interval must be between 15 and 10080 minutes": "Khoảng cách giữa các lần thu thập phải từ 15 đến 10080 phút",
     "Switch to “Use card”?": "Chuyển sang “Dùng thẻ”?",
     "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "Tài khoản này sẽ đặt lại sau {{duration}}. Bạn có thể chờ đến lần đặt lại theo lịch.",
     "Upstream request body limit (MiB)": "Giới hạn kích thước nội dung yêu cầu gửi lên (MiB)",

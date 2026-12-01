@@ -1,6 +1,11 @@
 {
   "translation": {
-    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.",
+    "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.",
+    "Collection interval (minutes)": "Collection interval (minutes)",
+    "Reset card warning threshold (days)": "Reset card warning threshold (days)",
+    "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.",
+    "Enter a valid number of days, 0 or greater.": "Enter a valid number of days, 0 or greater.",
+    "Monitor interval must be between 15 and 10080 minutes": "Monitor interval must be between 15 and 10080 minutes",
     "Switch to “Use card”?": "Switch to “Use card”?",
     "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "This account resets in {{duration}}. Consider waiting for the scheduled reset.",
     "Upstream request body limit (MiB)": "Upstream request body limit (MiB)",

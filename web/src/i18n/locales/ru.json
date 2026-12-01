@@ -1,6 +1,11 @@
 {
   "translation": {
-    "Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.": "Дождитесь восстановления остатка недельного лимита выше 80%. Карта будет доступна при следующем исчерпании.",
+    "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "После сброса текущего недельного лимита карта будет использована автоматически только при исчерпании лимита следующего периода.",
+    "Collection interval (minutes)": "Интервал сбора (минуты)",
+    "Reset card warning threshold (days)": "Порог предупреждения об использовании карты (дни)",
+    "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "Если недельный лимит ещё не исчерпан и до сброса осталось меньше указанного числа дней, подтвердите переход на использование карты. Введите 0, чтобы отключить напоминание.",
+    "Enter a valid number of days, 0 or greater.": "Введите допустимое число дней, не меньше 0.",
+    "Monitor interval must be between 15 and 10080 minutes": "Интервал сбора должен быть от 15 до 10080 минут",
     "Switch to “Use card”?": "Переключиться на «Применить карту»?",
     "This account resets in {{duration}}. Consider waiting for the scheduled reset.": "До сброса лимита аккаунта осталось {{duration}}. Можно дождаться планового сброса.",
     "Upstream request body limit (MiB)": "Максимальный размер тела запроса к провайдеру (МиБ)",

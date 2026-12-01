@@ -122,6 +122,8 @@ export const deviMonSnapshotSchema = z.object({
   errors: z.array(z.string()),
 })
 
+const cardWarningDaysSchema = z.number().nonnegative()
+
 export const deviMonStateSchema = z.object({
   snapshot: deviMonSnapshotSchema.nullable(),
   collecting: z.boolean(),
@@ -129,10 +131,12 @@ export const deviMonStateSchema = z.object({
   configured: z.boolean(),
   last_error: z.string().optional(),
   interval_minutes: z.number().int().positive().optional(),
+  card_warning_days: cardWarningDaysSchema.default(3.5),
 })
 
 export const deviMonSettingsSchema = z.object({
   interval_minutes: z.number().int().min(15).max(10080),
+  card_warning_days: cardWarningDaysSchema,
 })
 
 // One credential the monitor can read through either channel.

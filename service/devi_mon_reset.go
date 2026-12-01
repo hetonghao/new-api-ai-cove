@@ -62,7 +62,7 @@ func (account *DeviMonAccount) setQuotaPolicy(policy model.DeviMonResetPolicy) {
 	}
 	account.AutoReset = account.ExhaustionAction == model.DeviMonUseCardOnExhaustion
 	account.AutoEnableAfterReset = account.ResetKey != "" && !policy.KeepDisabledAfterReset
-	account.WaitingForQuotaReset = policy.WaitingForQuotaReset
+	account.WaitingForQuotaReset = account.ResetKey != "" && policy.WaitsForQuotaReset()
 	if account.ResetAt == nil || !policy.AllowsCardUse(*account.ResetAt, account.ObservedAtUS) {
 		account.ResetOffer = nil
 	}
@@ -76,7 +76,7 @@ func (account *DeviMonAccount) observeQuotaPolicy(ctx context.Context) (model.De
 	if err != nil {
 		return policy, err
 	}
-	if policy.WaitingForQuotaReset && account.verifiedWeekly && account.UsedPercent != nil && *account.UsedPercent >= 0 {
+	if policy.WaitsForQuotaReset() && account.verifiedWeekly && account.UsedPercent != nil && *account.UsedPercent >= 0 {
 		updated, err := model.ObserveDeviMonCardQuota(ctx, policy, model.DeviMonCardQuota{
 			ObservedAtUS: account.ObservedAtUS,
 			UsedPercent:  *account.UsedPercent,

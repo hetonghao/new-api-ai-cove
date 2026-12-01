@@ -53,6 +53,7 @@ import { DevinOperationGroup } from './devi-mon-operation-group'
 export function DeviMonResetControls(props: {
   readonly account: DeviMonAccount
   readonly configured: boolean
+  readonly cardWarningDays: number
   readonly offer: DeviMonResetOffer | null
   readonly returnFocus: RefObject<HTMLButtonElement | null>
   readonly onOfferChange: (offer: DeviMonResetOffer | null) => void
@@ -124,6 +125,9 @@ export function DeviMonResetControls(props: {
           ? {
               ...current,
               exhaustion_action: policy.exhaustion_action,
+              waiting_for_quota_reset:
+                policy.exhaustion_action === 'use_card' &&
+                current.waiting_for_quota_reset,
               reset_offer:
                 policy.exhaustion_action === 'use_card'
                   ? current.reset_offer
@@ -203,10 +207,13 @@ export function DeviMonResetControls(props: {
       account.reset_at &&
       account.reset_key
     ) {
-      const hoursUntilReset = (account.reset_at - Date.now() / 1000) / 3600
-      if (hoursUntilReset > 0 && hoursUntilReset < 3.5 * 24) {
+      const msUntilReset = account.reset_at * 1000 - Date.now()
+      if (
+        msUntilReset > 0 &&
+        msUntilReset / 86_400_000 < props.cardWarningDays
+      ) {
         setCardSwitchWarning({
-          hours: Math.floor(hoursUntilReset),
+          hours: Math.floor(msUntilReset / 3_600_000),
           resetKey: account.reset_key,
         })
         return
@@ -237,7 +244,9 @@ export function DeviMonResetControls(props: {
           <div className='bg-muted inline-flex rounded-md p-0.5'>
             {choices.map(({ action, label, description }) => {
               const showWait =
-                action === 'use_card' && account.waiting_for_quota_reset
+                action === 'use_card' &&
+                useCard &&
+                account.waiting_for_quota_reset
               return (
                 <div
                   key={action}
@@ -282,7 +291,7 @@ export function DeviMonResetControls(props: {
                       </TooltipTrigger>
                       <TooltipContent role='tooltip'>
                         {t(
-                          'Card use waits until the weekly allowance recovers above 80%. It applies on the next exhaustion.'
+                          'After this weekly quota resets, a card will be used automatically only when the next cycle runs out.'
                         )}
                       </TooltipContent>
                     </Tooltip>
