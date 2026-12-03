@@ -283,6 +283,7 @@ export const channelFormSchema = z
       .int('Enter a valid size in whole MiB.')
       .min(0, 'Enter a valid size in whole MiB.')
       .max(4294967295, 'Enter a valid size in whole MiB.')
+      .nullable()
       .optional(),
     upstream_body_limit_action: z.enum(['reject', 'remind_compact']).optional(),
     http2_connection_shards: z.number().int().optional(),

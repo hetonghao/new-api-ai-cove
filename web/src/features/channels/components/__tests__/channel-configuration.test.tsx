@@ -1808,6 +1808,38 @@ test('an Ollama channel marks a saved OpenAI-compatible chat setting in Request 
   })
 })
 
+test.each([
+  { scenario: 'a converted limit', value: '16384', expectedMiB: 16 },
+  { scenario: 'no limit when cleared', value: '', expectedMiB: undefined },
+])(
+  'saves $scenario after switching the body limit to KiB',
+  async ({ value, expectedMiB }) => {
+    editingChannel.setting = JSON.stringify({ upstream_body_limit_mib: 30 })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const user = userEvent.setup()
+    render(<ConfigurationHarness currentRow={editingChannel} />)
+    await screen.findByDisplayValue('Existing channel')
+    await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
+
+    const input = screen.getByRole('spinbutton', {
+      name: 'Upstream request body limit',
+    })
+    await user.click(screen.getByRole('combobox', { name: 'Unit' }))
+    await user.click(screen.getByRole('option', { name: 'KiB' }))
+    expect(input).toHaveValue(30720)
+
+    fireEvent.change(input, { target: { value } })
+    await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    const { setting } = channelSchema
+      .pick({ setting: true })
+      .parse(put.mock.calls[0]?.[1])
+    expect(JSON.parse(setting ?? '{}').upstream_body_limit_mib).toBe(expectedMiB)
+  }
+)
+
 test('a saved upstream TLS verification skip marks Other Settings and turning it off saves the setting without it', async () => {
   editingChannel = {
     ...editingChannel,
