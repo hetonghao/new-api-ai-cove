@@ -33,6 +33,7 @@ type QuotaWindowProps = {
   readonly subscriptionName: string
   readonly footer?: ReactNode
   readonly now?: number
+  readonly resetAccount?: string
   readonly inheritedFrom?: Pick<SubscriptionQuotaWindow, 'key' | 'resets_at'>
 } & (
   | { readonly window: SubscriptionQuotaWindow; readonly label?: undefined }
@@ -95,22 +96,43 @@ export function QuotaWindow(props: QuotaWindowProps) {
     const days = Math.floor(minutes / 1440)
     const hours = Math.floor((minutes % 1440) / 60)
     const remainderMinutes = minutes % 60
+    const account = props.resetAccount
     if (milliseconds <= 0) {
       resetText = t('Reset due')
     } else if (milliseconds < 60_000) {
-      resetText = t('Resets in less than 1 minute')
+      resetText = account
+        ? t('In less than 1 minute, {{account}}’s quota resets', {
+            account,
+          })
+        : t('Resets in less than 1 minute')
     } else if (days > 0) {
-      resetText = t(
-        'Resets in {{days}} days {{hours}} hours {{minutes}} minutes',
-        { days, hours, minutes: remainderMinutes }
-      )
+      resetText = account
+        ? t(
+            'In {{days}} days {{hours}} hours {{minutes}} minutes, {{account}}’s quota resets',
+            { days, hours, minutes: remainderMinutes, account }
+          )
+        : t('Resets in {{days}} days {{hours}} hours {{minutes}} minutes', {
+            days,
+            hours,
+            minutes: remainderMinutes,
+          })
     } else if (hours > 0) {
-      resetText = t('Resets in {{hours}} hours {{minutes}} minutes', {
-        hours,
-        minutes: remainderMinutes,
-      })
+      resetText = account
+        ? t(
+            'In {{hours}} hours {{minutes}} minutes, {{account}}’s quota resets',
+            { hours, minutes: remainderMinutes, account }
+          )
+        : t('Resets in {{hours}} hours {{minutes}} minutes', {
+            hours,
+            minutes: remainderMinutes,
+          })
     } else {
-      resetText = t('Resets in {{minutes}} minutes', { minutes })
+      resetText = account
+        ? t('In {{minutes}} minutes, {{account}}’s quota resets', {
+            minutes,
+            account,
+          })
+        : t('Resets in {{minutes}} minutes', { minutes })
     }
   }
 
@@ -159,7 +181,10 @@ export function QuotaWindow(props: QuotaWindowProps) {
           {resetsAt && (
             <p className='text-muted-foreground text-xs leading-relaxed'>
               <time
-                className='tabular-nums'
+                className={cn(
+                  'tabular-nums',
+                  props.resetAccount && 'wrap-anywhere break-keep'
+                )}
                 dateTime={resetsAt}
                 title={dayjs(resetsAt).format('YYYY-MM-DD HH:mm:ss')}
               >

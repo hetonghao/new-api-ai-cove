@@ -55,6 +55,7 @@ import { DeviMonAccountSettings } from './devi-mon-account-settings'
 import { DevinQuotaDetails } from './devi-mon-quota-details'
 import { DevinRequestHistory } from './devi-mon-request-history'
 import { DeviMonRow } from './devi-mon-row'
+import { DeviMonWeeklyQuota } from './devi-mon-weekly-quota'
 
 // Match the four-minute auth-files refresh in CPA Management Center.
 const INVENTORY_INTERVAL_MS = 4 * 60_000
@@ -268,12 +269,15 @@ export function DeviMonMonitor(props: {
       <div className='space-y-3'>
         <div className='bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 sm:px-4'>
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs'>
-            <span>
-              {t('Last collected')}:{' '}
-              <span className='text-foreground tabular-nums'>
-                {collectedAt}
+            <div className='flex min-w-0 items-center gap-1'>
+              <DeviMonWeeklyQuota accounts={accounts} now={now} />
+              <span>
+                {t('Last collected')}:{' '}
+                <span className='text-foreground tabular-nums'>
+                  {collectedAt}
+                </span>
               </span>
-            </span>
+            </div>
             <span>
               {t('Next run')}:{' '}
               <span className='text-foreground tabular-nums'>{nextRun}</span>

@@ -114,6 +114,86 @@ function serveState(snapshot: unknown) {
 }
 
 describe('devin monitor', () => {
+  it('averages the displayed weekly percentages and shows the nearest future reset on hover', async () => {
+    const user = userEvent.setup()
+    const now = SNAPSHOT.collected_at
+    const nextReset = now + 8_220
+    vi.spyOn(Date, 'now').mockReturnValue(now * 1000)
+    const account = SNAPSHOT.accounts[0]
+    serveState({
+      ...SNAPSHOT,
+      accounts: [
+        {
+          ...account,
+          email: 'ahead@example.com',
+          used_percent: 24,
+          reset_at: now + 86_400,
+        },
+        {
+          ...account,
+          email: 'soonest@example.com',
+          used_percent: 59,
+          reset_at: nextReset,
+        },
+        {
+          ...account,
+          email: 'spent@example.com',
+          used_percent: 107,
+          reset_at: now - 1,
+        },
+        {
+          ...account,
+          email: 'unknown@example.com',
+          used_percent: null,
+          reset_at: null,
+        },
+      ],
+    })
+    renderMonitor()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.hover(trigger)
+    const summary = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    expect(summary.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '39'
+    )
+    const countdown = summary.getByText(
+      /2 hours 17 minutes, soonest@example\.com/
+    )
+    expect(countdown).toHaveAttribute(
+      'datetime',
+      new Date(nextReset * 1000).toISOString()
+    )
+  })
+
+  it('opens the weekly summary from the keyboard and leaves missing quota unknown', async () => {
+    const user = userEvent.setup()
+    serveState({ ...SNAPSHOT, accounts: [] })
+    renderMonitor()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.tab()
+    expect(trigger).toHaveFocus()
+    const summary = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(summary.getByText('Quota unknown')).toBeVisible()
+    expect(summary.queryByRole('progressbar')).toBeNull()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    )
+    expect(trigger).toHaveFocus()
+  })
+
   it('interpolates both halves of the CPA scale and separates cumulative counts from the recent rate', async () => {
     const recent = [
       { success: 0, failed: 4 },

@@ -41,6 +41,7 @@ type QuotaDetailsPopoverProps = Pick<
   afterTrigger?: ReactNode
   className?: string
   triggerClassName?: string
+  contentClassName?: string
 }
 
 export function QuotaDetailsPopover(props: QuotaDetailsPopoverProps) {
@@ -87,7 +88,10 @@ export function QuotaDetailsPopover(props: QuotaDetailsPopoverProps) {
         collisionAvoidance={props.collisionAvoidance}
         initialFocus={props.openOnHover ? false : undefined}
         finalFocus={props.openOnHover ? false : undefined}
-        className='w-72 max-w-[min(var(--available-width),calc(100vw-2rem))] gap-3 p-3'
+        className={cn(
+          'w-72 max-w-[min(var(--available-width),calc(100vw-2rem))] gap-3 p-3',
+          props.contentClassName
+        )}
       >
         <PopoverTitle>{props.title}</PopoverTitle>
         {props.summary}
