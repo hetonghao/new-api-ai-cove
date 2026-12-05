@@ -33,6 +33,48 @@ import {
 
 const BASE_PATH = '/api/upstream-subscriptions'
 
+const codingPlanSettingSchema = z.object({ enabled: z.boolean() })
+const codingPlanPreviewSchema = codingPlanSettingSchema.extend({
+  groups: z.record(z.string(), z.array(z.string())),
+  group: z.string(),
+  model: z.string(),
+  rows: z.array(
+    z.object({
+      channel_id: z.number(),
+      channel_name: z.string(),
+      priority: z.number(),
+      manual_weight: z.number(),
+      automatic_weight: z.number(),
+      window: z.enum(['', 'rolling', 'weekly', 'monthly']),
+      resets_at: z.string().nullable(),
+      remaining_percent: z.number().nullable(),
+      reason: z.enum(['automatic', 'manual', 'exhausted', 'ineligible']),
+      supplement: z.boolean(),
+    })
+  ),
+})
+
+export type CodingPlanPreview = z.infer<typeof codingPlanPreviewSchema>
+
+export async function getCodingPlanSchedule(
+  scope: { readonly group?: string; readonly model?: string },
+  signal?: AbortSignal
+) {
+  const response = await api.get<unknown>(`${BASE_PATH}/scheduling`, {
+    params: scope,
+    signal,
+    disableDuplicate: true,
+  })
+  return subscriptionData(response.data, codingPlanPreviewSchema)
+}
+
+export async function saveCodingPlanSchedule(enabled: boolean) {
+  const response = await api.put<unknown>(`${BASE_PATH}/scheduling`, {
+    enabled,
+  })
+  return subscriptionData(response.data, codingPlanSettingSchema)
+}
+
 function subscriptionData<T>(payload: unknown, schema: z.ZodType<T>): T {
   const response = z
     .object({ success: z.literal(true), data: z.unknown() })

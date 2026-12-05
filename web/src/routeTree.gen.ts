@@ -29,6 +29,7 @@ import { Route as errors503RouteImport } from './routes/(errors)/503'
 import { Route as AuthenticatedChat2linkRouteImport } from './routes/_authenticated/chat2link'
 import { Route as AuthenticatedDesktopAuthRouteImport } from './routes/_authenticated/desktop-auth'
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
+import { Route as AuthenticatedUpstreamSubscriptionsRouteRouteImport } from './routes/_authenticated/upstream-subscriptions/route'
 import { Route as AboutIndexRouteImport } from './routes/about/index'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
 import { Route as PricingIndexRouteImport } from './routes/pricing/index'
@@ -57,6 +58,7 @@ import { Route as AuthenticatedSystemInfoIndexRouteImport } from './routes/_auth
 import { Route as AuthenticatedSystemSettingsIndexRouteImport } from './routes/_authenticated/system-settings/index'
 import { Route as AuthenticatedTaskPluginsIndexRouteImport } from './routes/_authenticated/task-plugins/index'
 import { Route as AuthenticatedUpstreamSubscriptionsIndexRouteImport } from './routes/_authenticated/upstream-subscriptions/index'
+import { Route as AuthenticatedUpstreamSubscriptionsSchedulingRouteImport } from './routes/_authenticated/upstream-subscriptions/scheduling'
 import { Route as AuthenticatedUsageLogsIndexRouteImport } from './routes/_authenticated/usage-logs/index'
 import { Route as AuthenticatedUsageLogsSectionRouteImport } from './routes/_authenticated/usage-logs/$section'
 import { Route as AuthenticatedUsageLogsAuditRouteImport } from './routes/_authenticated/usage-logs/audit'
@@ -179,6 +181,12 @@ const AuthenticatedSystemSettingsRouteRoute =
   AuthenticatedSystemSettingsRouteRouteImport.update({
     id: '/system-settings',
     path: '/system-settings',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedUpstreamSubscriptionsRouteRoute =
+  AuthenticatedUpstreamSubscriptionsRouteRouteImport.update({
+    id: '/upstream-subscriptions',
+    path: '/upstream-subscriptions',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AboutIndexRoute = AboutIndexRouteImport.update({
@@ -336,9 +344,15 @@ const AuthenticatedTaskPluginsIndexRoute =
   } as any)
 const AuthenticatedUpstreamSubscriptionsIndexRoute =
   AuthenticatedUpstreamSubscriptionsIndexRouteImport.update({
-    id: '/upstream-subscriptions/',
-    path: '/upstream-subscriptions/',
-    getParentRoute: () => AuthenticatedRouteRoute,
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedUpstreamSubscriptionsRouteRoute,
+  } as any)
+const AuthenticatedUpstreamSubscriptionsSchedulingRoute =
+  AuthenticatedUpstreamSubscriptionsSchedulingRouteImport.update({
+    id: '/scheduling',
+    path: '/scheduling',
+    getParentRoute: () => AuthenticatedUpstreamSubscriptionsRouteRoute,
   } as any)
 const AuthenticatedUsageLogsIndexRoute =
   AuthenticatedUsageLogsIndexRouteImport.update({
@@ -482,6 +496,7 @@ export interface FileRoutesByFullPath {
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/user-agreement': typeof UserAgreementRoute
   '/system-settings': typeof AuthenticatedSystemSettingsRouteRouteWithChildren
+  '/upstream-subscriptions': typeof AuthenticatedUpstreamSubscriptionsRouteRouteWithChildren
   '/forgot-password': typeof authForgotPasswordRoute
   '/oauth': typeof authOauthRoute
   '/otp': typeof authOtpRoute
@@ -506,6 +521,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/models/$section': typeof AuthenticatedModelsSectionRoute
+  '/upstream-subscriptions/scheduling': typeof AuthenticatedUpstreamSubscriptionsSchedulingRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/ai-cove-design/': typeof AuthenticatedAiCoveDesignIndexRoute
@@ -576,6 +592,7 @@ export interface FileRoutesByTo {
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/models/$section': typeof AuthenticatedModelsSectionRoute
+  '/upstream-subscriptions/scheduling': typeof AuthenticatedUpstreamSubscriptionsSchedulingRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/ai-cove-design': typeof AuthenticatedAiCoveDesignIndexRoute
@@ -626,6 +643,7 @@ export interface FileRoutesById {
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/user-agreement': typeof UserAgreementRoute
   '/_authenticated/system-settings': typeof AuthenticatedSystemSettingsRouteRouteWithChildren
+  '/_authenticated/upstream-subscriptions': typeof AuthenticatedUpstreamSubscriptionsRouteRouteWithChildren
   '/(auth)/forgot-password': typeof authForgotPasswordRoute
   '/(auth)/oauth': typeof authOauthRoute
   '/(auth)/otp': typeof authOtpRoute
@@ -650,6 +668,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
   '/_authenticated/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/_authenticated/models/$section': typeof AuthenticatedModelsSectionRoute
+  '/_authenticated/upstream-subscriptions/scheduling': typeof AuthenticatedUpstreamSubscriptionsSchedulingRoute
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/_authenticated/ai-cove-design/': typeof AuthenticatedAiCoveDesignIndexRoute
@@ -699,6 +718,7 @@ export interface FileRouteTypes {
     | '/privacy-policy'
     | '/user-agreement'
     | '/system-settings'
+    | '/upstream-subscriptions'
     | '/forgot-password'
     | '/oauth'
     | '/otp'
@@ -723,6 +743,7 @@ export interface FileRouteTypes {
     | '/dashboard/$section'
     | '/errors/$error'
     | '/models/$section'
+    | '/upstream-subscriptions/scheduling'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/ai-cove-design/'
@@ -793,6 +814,7 @@ export interface FileRouteTypes {
     | '/dashboard/$section'
     | '/errors/$error'
     | '/models/$section'
+    | '/upstream-subscriptions/scheduling'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/ai-cove-design'
@@ -842,6 +864,7 @@ export interface FileRouteTypes {
     | '/privacy-policy'
     | '/user-agreement'
     | '/_authenticated/system-settings'
+    | '/_authenticated/upstream-subscriptions'
     | '/(auth)/forgot-password'
     | '/(auth)/oauth'
     | '/(auth)/otp'
@@ -866,6 +889,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard/$section'
     | '/_authenticated/errors/$error'
     | '/_authenticated/models/$section'
+    | '/_authenticated/upstream-subscriptions/scheduling'
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
     | '/_authenticated/ai-cove-design/'
@@ -1070,6 +1094,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemSettingsRouteRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/upstream-subscriptions': {
+      id: '/_authenticated/upstream-subscriptions'
+      path: '/upstream-subscriptions'
+      fullPath: '/upstream-subscriptions'
+      preLoaderRoute: typeof AuthenticatedUpstreamSubscriptionsRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/about/': {
       id: '/about/'
       path: '/about'
@@ -1261,10 +1292,17 @@ declare module '@tanstack/react-router' {
     }
     '/_authenticated/upstream-subscriptions/': {
       id: '/_authenticated/upstream-subscriptions/'
-      path: '/upstream-subscriptions'
+      path: '/'
       fullPath: '/upstream-subscriptions/'
       preLoaderRoute: typeof AuthenticatedUpstreamSubscriptionsIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      parentRoute: typeof AuthenticatedUpstreamSubscriptionsRouteRoute
+    }
+    '/_authenticated/upstream-subscriptions/scheduling': {
+      id: '/_authenticated/upstream-subscriptions/scheduling'
+      path: '/scheduling'
+      fullPath: '/upstream-subscriptions/scheduling'
+      preLoaderRoute: typeof AuthenticatedUpstreamSubscriptionsSchedulingRouteImport
+      parentRoute: typeof AuthenticatedUpstreamSubscriptionsRouteRoute
     }
     '/_authenticated/usage-logs/': {
       id: '/_authenticated/usage-logs/'
@@ -1519,8 +1557,27 @@ const AuthenticatedSystemSettingsRouteRouteWithChildren =
     AuthenticatedSystemSettingsRouteRouteChildren,
   )
 
+interface AuthenticatedUpstreamSubscriptionsRouteRouteChildren {
+  AuthenticatedUpstreamSubscriptionsSchedulingRoute: typeof AuthenticatedUpstreamSubscriptionsSchedulingRoute
+  AuthenticatedUpstreamSubscriptionsIndexRoute: typeof AuthenticatedUpstreamSubscriptionsIndexRoute
+}
+
+const AuthenticatedUpstreamSubscriptionsRouteRouteChildren: AuthenticatedUpstreamSubscriptionsRouteRouteChildren =
+  {
+    AuthenticatedUpstreamSubscriptionsSchedulingRoute:
+      AuthenticatedUpstreamSubscriptionsSchedulingRoute,
+    AuthenticatedUpstreamSubscriptionsIndexRoute:
+      AuthenticatedUpstreamSubscriptionsIndexRoute,
+  }
+
+const AuthenticatedUpstreamSubscriptionsRouteRouteWithChildren =
+  AuthenticatedUpstreamSubscriptionsRouteRoute._addFileChildren(
+    AuthenticatedUpstreamSubscriptionsRouteRouteChildren,
+  )
+
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemSettingsRouteRoute: typeof AuthenticatedSystemSettingsRouteRouteWithChildren
+  AuthenticatedUpstreamSubscriptionsRouteRoute: typeof AuthenticatedUpstreamSubscriptionsRouteRouteWithChildren
   AuthenticatedChat2linkRoute: typeof AuthenticatedChat2linkRoute
   AuthenticatedDesktopAuthRoute: typeof AuthenticatedDesktopAuthRoute
   AuthenticatedChatChatIdRoute: typeof AuthenticatedChatChatIdRoute
@@ -1545,7 +1602,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSubscriptionsIndexRoute: typeof AuthenticatedSubscriptionsIndexRoute
   AuthenticatedSystemInfoIndexRoute: typeof AuthenticatedSystemInfoIndexRoute
   AuthenticatedTaskPluginsIndexRoute: typeof AuthenticatedTaskPluginsIndexRoute
-  AuthenticatedUpstreamSubscriptionsIndexRoute: typeof AuthenticatedUpstreamSubscriptionsIndexRoute
   AuthenticatedUsageLogsIndexRoute: typeof AuthenticatedUsageLogsIndexRoute
   AuthenticatedUsersIndexRoute: typeof AuthenticatedUsersIndexRoute
   AuthenticatedWalletIndexRoute: typeof AuthenticatedWalletIndexRoute
@@ -1555,6 +1611,8 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSystemSettingsRouteRoute:
     AuthenticatedSystemSettingsRouteRouteWithChildren,
+  AuthenticatedUpstreamSubscriptionsRouteRoute:
+    AuthenticatedUpstreamSubscriptionsRouteRouteWithChildren,
   AuthenticatedChat2linkRoute: AuthenticatedChat2linkRoute,
   AuthenticatedDesktopAuthRoute: AuthenticatedDesktopAuthRoute,
   AuthenticatedChatChatIdRoute: AuthenticatedChatChatIdRoute,
@@ -1581,8 +1639,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSubscriptionsIndexRoute: AuthenticatedSubscriptionsIndexRoute,
   AuthenticatedSystemInfoIndexRoute: AuthenticatedSystemInfoIndexRoute,
   AuthenticatedTaskPluginsIndexRoute: AuthenticatedTaskPluginsIndexRoute,
-  AuthenticatedUpstreamSubscriptionsIndexRoute:
-    AuthenticatedUpstreamSubscriptionsIndexRoute,
   AuthenticatedUsageLogsIndexRoute: AuthenticatedUsageLogsIndexRoute,
   AuthenticatedUsersIndexRoute: AuthenticatedUsersIndexRoute,
   AuthenticatedWalletIndexRoute: AuthenticatedWalletIndexRoute,

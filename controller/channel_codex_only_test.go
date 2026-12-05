@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -307,6 +308,67 @@ func TestCodexOnlyOverridesSessionAffinity(t *testing.T) {
 				selected, err := selectResponsesWebSocketChannel(c, &relaycommon.RelayInfo{OriginModelName: responsesWebSocketTestModel}, nil)
 				require.Nil(t, err)
 				require.Equal(t, 802, selected.Id)
+			}
+		})
+	}
+}
+
+func TestCodingPlanExhaustionOverridesSessionAffinity(t *testing.T) {
+	for _, transport := range []string{"http", "websocket"} {
+		t.Run(transport, func(t *testing.T) {
+			db := setupResponsesWebSocketHandlerTest(t)
+			require.NoError(t, db.AutoMigrate(&model.Option{}, &model.UpstreamSubscription{}, &model.SystemTask{}))
+			insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 801})
+			insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 802})
+			common.OptionMapRWMutex.Lock()
+			previousOptions := common.OptionMap
+			common.OptionMap = make(map[string]string)
+			common.OptionMapRWMutex.Unlock()
+			t.Cleanup(func() {
+				common.OptionMapRWMutex.Lock()
+				common.OptionMap = previousOptions
+				common.OptionMapRWMutex.Unlock()
+			})
+			quota, err := common.Marshal(model.SubscriptionQuota{Windows: []model.SubscriptionQuotaWindow{{
+				Key: "monthly", Status: "ok", UsedPercent: common.GetPointer(100.0),
+			}}})
+			require.NoError(t, err)
+			require.NoError(t, db.Create(&model.UpstreamSubscription{
+				ChannelID: 801, Platform: model.SubscriptionPlatformOpenCode,
+				QuotaJSON: string(quota), LastSuccessAt: time.Now().Unix(),
+			}).Error)
+			affinity := operation_setting.GetChannelAffinitySetting()
+			previous := *affinity
+			t.Cleanup(func() { *affinity = previous })
+			*affinity = operation_setting.ChannelAffinitySetting{Enabled: true, SessionMode: "prefer", Rules: []operation_setting.ChannelAffinityRule{{
+				Name: t.Name(), ModelRegex: []string{".*"}, IncludeRuleName: true,
+				KeySources: []operation_setting.ChannelAffinityKeySource{{Type: "request_header", Key: "X-Session"}},
+			}}}
+			for _, enabled := range []bool{false, true} {
+				require.NoError(t, model.SetCodingPlanSchedulingEnabled(enabled))
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+				c.Request.Header.Set("X-Session", t.Name())
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+				service.GetPreferredChannelByAffinity(c, responsesWebSocketTestModel, "default")
+				service.RecordChannelAffinity(c, 801)
+				t.Cleanup(func() { service.ClearCurrentChannelAffinityCache(c) })
+				preferred, found := service.GetPreferredChannelByAffinity(c, responsesWebSocketTestModel, "default")
+				require.True(t, found)
+				require.Equal(t, 801, preferred)
+				want := 801
+				if enabled {
+					want = 802
+				}
+				if transport == "websocket" {
+					selected, err := selectResponsesWebSocketChannel(c, &relaycommon.RelayInfo{OriginModelName: responsesWebSocketTestModel}, nil)
+					require.Nil(t, err)
+					require.Equal(t, want, selected.Id)
+				} else {
+					selected, _, err := service.SelectChannelForRequest(c, responsesWebSocketTestModel, &service.RetryParam{Ctx: c, TokenGroup: "default", ModelName: responsesWebSocketTestModel})
+					require.Nil(t, err)
+					require.Equal(t, want, selected.Id)
+				}
 			}
 		})
 	}

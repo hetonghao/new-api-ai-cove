@@ -63,6 +63,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/devin-monitor/config":                                accessTokenSessionRule,
 	"GET /api/upstream-subscriptions":                              accessTokenSessionRule,
 	"GET /api/upstream-subscriptions/channels":                     accessTokenSessionRule,
+	"GET /api/upstream-subscriptions/scheduling":                   accessTokenSessionRule,
+	"PUT /api/upstream-subscriptions/scheduling":                   accessTokenSessionRule,
 	"POST /api/upstream-subscriptions":                             accessTokenSessionRule,
 	"PUT /api/upstream-subscriptions/:id":                          accessTokenSessionRule,
 	"DELETE /api/upstream-subscriptions/:id":                       accessTokenSessionRule,

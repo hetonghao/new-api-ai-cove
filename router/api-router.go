@@ -283,6 +283,8 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			upstreamSubscriptionRoute.GET("", controller.ListUpstreamSubscriptions)
 			upstreamSubscriptionRoute.GET("/channels", controller.ListUpstreamSubscriptionChannels)
+			upstreamSubscriptionRoute.GET("/scheduling", controller.GetCodingPlanSchedule)
+			upstreamSubscriptionRoute.PUT("/scheduling", controller.SetCodingPlanSchedule)
 			upstreamSubscriptionRoute.POST("", controller.SaveUpstreamSubscription)
 			upstreamSubscriptionRoute.PUT("/:id", controller.SaveUpstreamSubscription)
 			upstreamSubscriptionRoute.DELETE("/:id", controller.DeleteUpstreamSubscription)

@@ -1,0 +1,173 @@
+package model
+
+import (
+	"fmt"
+	"maps"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCodingPlanRoutingExcludesExhaustedChannelUntilQuotaRefresh(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	require.NoError(t, DB.AutoMigrate(&Option{}, &UpstreamSubscription{}))
+	const channelID = 941
+	preserveCodingPlanOption(t)
+	t.Cleanup(func() { require.NoError(t, DB.Delete(&UpstreamSubscription{}, "channel_id = ?", channelID).Error) })
+
+	insertWebSocketSelectionChannel(t, channelID, constant.ChannelTypeOpenAI, true)
+	InitChannelCache()
+	now := time.Now().UTC()
+	previousReset := now.Add(-time.Minute)
+	quota := SubscriptionQuota{Windows: []SubscriptionQuotaWindow{{
+		Key: "monthly", Status: "ok", UsedPercent: common.GetPointer(100.0), ResetsAt: &previousReset,
+	}}}
+	encoded, err := common.Marshal(quota)
+	require.NoError(t, err)
+	require.NoError(t, DB.Create(&UpstreamSubscription{
+		ChannelID: channelID, Platform: SubscriptionPlatformOpenCode,
+		QuotaJSON: string(encoded), LastSuccessAt: now.Add(-30 * time.Minute).Unix(),
+	}).Error)
+
+	for _, enabled := range []bool{false, true} {
+		require.NoError(t, SetCodingPlanSchedulingEnabled(enabled))
+		for _, memoryCache := range []bool{true, false} {
+			t.Run(fmt.Sprintf("enabled_%t/cache_%t", enabled, memoryCache), func(t *testing.T) {
+				common.MemoryCacheEnabled = memoryCache
+				channel, err := GetRandomSatisfiedChannelWithSelection("default", "gpt-5.4", 0, "/v1/responses", true, nil)
+				require.NoError(t, err)
+				if enabled {
+					require.Nil(t, channel)
+					return
+				}
+				require.NotNil(t, channel)
+				require.Equal(t, channelID, channel.Id)
+			})
+		}
+	}
+	var subscription UpstreamSubscription
+	require.NoError(t, DB.First(&subscription, "channel_id = ?", channelID).Error)
+	reset := now.Add(3 * 24 * time.Hour)
+	quota.Windows[0].UsedPercent, quota.Windows[0].ResetsAt = common.GetPointer(8.0), &reset
+	require.NoError(t, FinishUpstreamSubscriptionRefresh(&subscription, &quota, "", 0))
+	require.NoError(t, SyncCodingPlanSchedule())
+	for _, memoryCache := range []bool{true, false} {
+		common.MemoryCacheEnabled = memoryCache
+		channel, err := GetRandomSatisfiedChannelWithSelection("default", "gpt-5.4", 0, "/v1/responses", true, nil)
+		require.NoError(t, err)
+		require.NotNil(t, channel)
+		require.Equal(t, channelID, channel.Id)
+	}
+}
+
+func preserveCodingPlanOption(t *testing.T) {
+	t.Helper()
+	const optionKey = "CodingPlanSchedulingEnabled"
+	common.OptionMapRWMutex.Lock()
+	previousOptions := common.OptionMap
+	common.OptionMap = make(map[string]string)
+	maps.Copy(common.OptionMap, previousOptions)
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		require.NoError(t, DB.Delete(&Option{}, "key = ?", optionKey).Error)
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+
+}
+
+func TestCodingPlanRoutingIncludesZeroWeightSubscriptionWithManualPeers(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	require.NoError(t, DB.AutoMigrate(&Option{}, &UpstreamSubscription{}))
+	preserveCodingPlanOption(t)
+	const automaticID, manualID = 951, 952
+	insertWebSocketSelectionChannel(t, automaticID, constant.ChannelTypeOpenAI, true)
+	insertWebSocketSelectionChannel(t, manualID, constant.ChannelTypeOpenAI, true)
+	require.NoError(t, DB.Model(&Channel{}).Where("id = ?", automaticID).Update("weight", 0).Error)
+	require.NoError(t, DB.Model(&Channel{}).Where("id = ?", manualID).Update("weight", 1).Error)
+	require.NoError(t, DB.Model(&Ability{}).Where("channel_id = ?", automaticID).Update("weight", 0).Error)
+	require.NoError(t, DB.Model(&Ability{}).Where("channel_id = ?", manualID).Update("weight", 1).Error)
+	InitChannelCache()
+	now := time.Now().UTC()
+	reset := now.Add(24 * time.Hour)
+	encoded, err := common.Marshal(SubscriptionQuota{Windows: []SubscriptionQuotaWindow{{
+		Key: "weekly", Status: "ok", UsedPercent: common.GetPointer(20.0), ResetsAt: &reset,
+	}}})
+	require.NoError(t, err)
+	row := UpstreamSubscription{ChannelID: automaticID, Platform: SubscriptionPlatformOpenDesign, QuotaJSON: string(encoded), LastSuccessAt: now.Unix()}
+	require.NoError(t, DB.Create(&row).Error)
+	t.Cleanup(func() { require.NoError(t, DB.Delete(&row).Error) })
+	require.NoError(t, SetCodingPlanSchedulingEnabled(true))
+	for _, memoryCache := range []bool{true, false} {
+		t.Run(fmt.Sprintf("cache_%t", memoryCache), func(t *testing.T) {
+			common.MemoryCacheEnabled = memoryCache
+			picked := make(map[int]bool)
+			for range 100 {
+				channel, err := GetRandomSatisfiedChannelWithSelection("default", "gpt-5.4", 0, "/v1/responses", true, nil)
+				require.NoError(t, err)
+				require.NotNil(t, channel)
+				picked[channel.Id] = true
+				if len(picked) == 2 {
+					break
+				}
+			}
+			require.Equal(t, map[int]bool{automaticID: true, manualID: true}, picked)
+		})
+	}
+}
+
+func TestCodingPlanPreviewSupplementsOnlyComparableAccountsInTheirPriority(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := useSystemTaskMatrixDB(t, dialect)
+			require.NoError(t, db.AutoMigrate(&Channel{}, &Ability{}, &UpstreamSubscription{}))
+			t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(&Channel{}, &Ability{}, &UpstreamSubscription{})) })
+			verifyCodingPlanPreviewWeights(t)
+		})
+	}
+}
+
+func verifyCodingPlanPreviewWeights(t *testing.T) {
+	t.Helper()
+	now := time.Now().UTC()
+	accounts := []struct {
+		id       int
+		priority int64
+		platform string
+		window   string
+		reset    time.Duration
+		used     float64
+		want     float64
+	}{
+		{951, 22, SubscriptionPlatformOpenDesign, "weekly", 20 * time.Hour, 98, 6},
+		{952, 22, SubscriptionPlatformOpenDesign, "weekly", 24 * time.Hour, 20, 6.5},
+		{953, 22, SubscriptionPlatformOpenDesign, "weekly", 60 * time.Hour, 10, 5},
+		{954, 21, SubscriptionPlatformOpenDesign, "weekly", 23 * time.Hour, 3, 6},
+		{955, 22, SubscriptionPlatformOpenCode, "monthly", 10 * time.Hour, 3, 3},
+	}
+	for _, account := range accounts {
+		insertWebSocketSelectionChannel(t, account.id, constant.ChannelTypeOpenAI, false)
+		require.NoError(t, DB.Model(&Ability{}).Where("channel_id = ?", account.id).Update("priority", account.priority).Error)
+		reset := now.Add(account.reset)
+		encoded, err := common.Marshal(SubscriptionQuota{Tier: "go", Windows: []SubscriptionQuotaWindow{{
+			Key: account.window, Status: "ok", UsedPercent: &account.used, LimitCredits: "1000", ResetsAt: &reset,
+		}}})
+		require.NoError(t, err)
+		require.NoError(t, DB.Create(&UpstreamSubscription{
+			ChannelID: account.id, Platform: account.platform, QuotaJSON: string(encoded), LastSuccessAt: now.Unix(),
+		}).Error)
+	}
+	preview, err := PreviewCodingPlanSchedule("default", "gpt-5.4", now)
+	require.NoError(t, err)
+	weights := make(map[int]float64)
+	for _, row := range preview.Rows {
+		weights[row.ChannelID] = row.AutomaticWeight
+	}
+	for _, account := range accounts {
+		require.Equal(t, account.want, weights[account.id], "channel %d", account.id)
+	}
+}

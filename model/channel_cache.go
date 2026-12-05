@@ -145,6 +145,8 @@ func getRandomSatisfiedChannelWithSelection(group string, model string, retry in
 	if !common.MemoryCacheEnabled {
 		return GetChannelWithSelection(group, model, retry, "", requireWebSockets, excludedChannelIDs, filters)
 	}
+	schedule := currentCodingPlanSchedule()
+	excludedChannelIDs = schedule.excludeBlocked(excludedChannelIDs)
 
 	channelSyncLock.RLock()
 	defer channelSyncLock.RUnlock()
@@ -209,6 +211,13 @@ func getRandomSatisfiedChannelWithSelection(group string, model string, retry in
 	if len(targetChannels) == 0 {
 		return nil, errors.New(fmt.Sprintf("no channel found, group: %s, model: %s, priority: %d", group, model, targetPriority))
 	}
+	var scheduleTime time.Time
+	if schedule != nil {
+		scheduleTime = time.Now()
+		if id := schedule.pickZeroWeightAutomaticPool(targetChannels, sumWeight, scheduleTime); id != 0 {
+			return channelsIDM[id], nil
+		}
+	}
 
 	// smoothing factor and adjustment
 	smoothingFactor := 1
@@ -234,6 +243,13 @@ func getRandomSatisfiedChannelWithSelection(group string, model string, retry in
 	for _, channel := range targetChannels {
 		randomWeight -= channel.GetWeight()*smoothingFactor + smoothingAdjustment
 		if randomWeight < 0 {
+			if schedule != nil && schedule.quotas[channel.Id].decision(scheduleTime).halfWeights > 0 {
+				ids := make([]int, 0, len(targetChannels))
+				for _, candidate := range targetChannels {
+					ids = append(ids, candidate.Id)
+				}
+				return channelsIDM[schedule.pickWithinAutomaticPool(channel.Id, ids, scheduleTime)], nil
+			}
 			return channel, nil
 		}
 	}

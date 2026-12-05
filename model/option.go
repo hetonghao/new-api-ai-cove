@@ -230,7 +230,7 @@ func LoadOptionsFromDatabase() error {
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
-	return nil
+	return SyncCodingPlanSchedule()
 }
 
 func SyncOptions(frequency int) {
@@ -244,6 +244,9 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if key == codingPlanSchedulingOption && value != "true" && value != "false" {
+		return errors.New("invalid Coding Plan scheduling setting")
+	}
 	if key == operation_setting.ImageCompressionCacheOptionKey {
 		return errors.New("use the image compression cache configuration endpoint")
 	}

@@ -17,19 +17,48 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { Settings } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
-import { UpstreamSubscriptions } from '@/features/upstream-subscriptions'
-import { ROLE } from '@/lib/roles'
-import { useAuthStore } from '@/stores/auth-store'
+import { buttonVariants } from '@/components/ui/button'
+import {
+  UpstreamSubscriptions,
+  type SubscriptionOperationsTab,
+} from '@/features/upstream-subscriptions'
 
 export const Route = createFileRoute('/_authenticated/upstream-subscriptions/')(
   {
-    beforeLoad: () => {
-      if (useAuthStore.getState().auth.user?.role !== ROLE.SUPER_ADMIN) {
-        throw redirect({ to: '/403' })
-      }
-    },
-    component: UpstreamSubscriptions,
+    validateSearch: (search): { tab?: 'coding-plan' } => ({
+      tab: search.tab === 'coding-plan' ? 'coding-plan' : undefined,
+    }),
+    component: SubscriptionOperationsRoute,
   }
 )
+
+function SubscriptionOperationsRoute() {
+  const { t } = useTranslation()
+  const { tab } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  function changeTab(next: SubscriptionOperationsTab) {
+    void navigate({
+      search: { tab: next === 'coding-plan' ? next : undefined },
+      replace: true,
+    })
+  }
+  return (
+    <UpstreamSubscriptions
+      activeTab={tab ?? 'devin'}
+      onTabChange={changeTab}
+      settingsAction={
+        <Link
+          to='/upstream-subscriptions/scheduling'
+          className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+        >
+          <Settings className='size-4' aria-hidden='true' />
+          {t('Global settings')}
+        </Link>
+      }
+    />
+  )
+}

@@ -14,6 +14,7 @@ import (
 // topic applies the task by reloading the topic.
 const (
 	SyncTopicOptions           = "options"
+	SyncTopicCodingPlan        = "coding_plan_schedule"
 	SyncTopicChannels          = "channels"
 	SyncTopicAuthz             = "authz"
 	SyncTopicPlugins           = "plugins"

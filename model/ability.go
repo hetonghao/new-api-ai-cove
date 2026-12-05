@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -97,6 +98,8 @@ func GetChannelWithSelection(group string, model string, retry int, requestPath 
 }
 
 func getChannelWithSelection(group string, model string, retry int, requestPath string, requireWebSockets bool, excludedChannelIDs map[int]bool, filters []dto.ChannelFilter) (*Channel, error) {
+	schedule := currentCodingPlanSchedule()
+	excludedChannelIDs = schedule.excludeBlocked(excludedChannelIDs)
 	var abilities []Ability
 	if err := getChannelQuery(group, model, excludedChannelIDs).Find(&abilities).Error; err != nil {
 		return nil, err
@@ -158,6 +161,16 @@ func getChannelWithSelection(group string, model string, retry int, requestPath 
 		}
 	} else {
 		return nil, nil
+	}
+	if schedule != nil {
+		now := time.Now()
+		if schedule.quotas[channel.Id].decision(now).halfWeights > 0 {
+			ids := make([]int, 0, len(abilities))
+			for _, candidate := range abilities {
+				ids = append(ids, candidate.ChannelId)
+			}
+			channel.Id = schedule.pickWithinAutomaticPool(channel.Id, ids, now)
+		}
 	}
 	err := DB.First(&channel, "id = ?", channel.Id).Error
 	return &channel, err

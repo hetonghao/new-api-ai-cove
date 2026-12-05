@@ -20,7 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef, ColumnFiltersState } from '@tanstack/react-table'
 import { CreditCard, Plus, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -77,11 +77,16 @@ const PLATFORM_FILTERS = [
   },
 ]
 
-type SubscriptionOperationsTab = 'coding-plan' | 'devin'
+export type SubscriptionOperationsTab = 'coding-plan' | 'devin'
 
-export function UpstreamSubscriptions() {
+export function UpstreamSubscriptions(props: {
+  readonly activeTab?: SubscriptionOperationsTab
+  readonly onTabChange?: (value: SubscriptionOperationsTab) => void
+  readonly settingsAction?: ReactNode
+}) {
   const { t } = useTranslation()
-  const [tab, setTab] = useState<SubscriptionOperationsTab>('devin')
+  const [localTab, setLocalTab] = useState<SubscriptionOperationsTab>('devin')
+  const tab = props.activeTab ?? localTab
   const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<UpstreamSubscription | null>(null)
@@ -175,6 +180,7 @@ export function UpstreamSubscriptions() {
         </SectionPageLayout.Title>
         {tab === 'coding-plan' && (
           <SectionPageLayout.Actions>
+            {props.settingsAction}
             <Button
               variant='outline'
               size='sm'
@@ -201,7 +207,8 @@ export function UpstreamSubscriptions() {
                     exact: true,
                   })
                 }
-                setTab(value)
+                if (props.onTabChange) props.onTabChange(value)
+                else setLocalTab(value)
                 setNow(Date.now())
               }
             }}

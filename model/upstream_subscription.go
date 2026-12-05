@@ -58,6 +58,16 @@ type SubscriptionMonthlyQuota struct {
 	Seats     int64    `json:"seats"`
 }
 
+func (monthly *SubscriptionMonthlyQuota) limit() float64 {
+	if monthly == nil || monthly.BaseLimit <= 0 {
+		return 0
+	}
+	if monthly.Granted != nil && *monthly.Granted > 0 {
+		return max(*monthly.Granted, monthly.BaseLimit)
+	}
+	return monthly.BaseLimit * float64(max(1, monthly.Seats))
+}
+
 type UpstreamSubscriptionInfo struct {
 	PeriodEnd *time.Time
 	ScopeID   string
@@ -147,11 +157,7 @@ func (s UpstreamSubscription) Response() UpstreamSubscriptionResponse {
 	}
 	if s.Platform == SubscriptionPlatformCommandCode && response.Quota != nil {
 		monthly := response.Quota.Monthly
-		if monthly != nil && monthly.Remaining != nil && monthly.BaseLimit > 0 {
-			limit := monthly.BaseLimit * float64(max(1, monthly.Seats))
-			if monthly.Granted != nil && *monthly.Granted > 0 {
-				limit = max(*monthly.Granted, monthly.BaseLimit)
-			}
+		if limit := monthly.limit(); limit > 0 && monthly.Remaining != nil {
 			used := min(limit, max(0, limit-max(0, *monthly.Remaining))) / limit * 100
 			response.Quota.Windows = append(response.Quota.Windows, SubscriptionQuotaWindow{
 				Key: "monthly", UsedPercent: &used, Status: "ok", ResetsAt: response.Quota.SubscriptionPeriodEnd,
@@ -420,7 +426,11 @@ func FinishUpstreamSubscriptionRefresh(subscription *UpstreamSubscription, quota
 		// Do not overwrite plan metadata updated while this quota request was in flight.
 		query = query.Where("COALESCE(quota_json, '') = ?", subscription.QuotaJSON)
 	}
-	return query.Updates(updates).Error
+	result := query.Updates(updates)
+	if result.Error == nil && result.RowsAffected > 0 && subscription.ChannelID > 0 && CodingPlanSchedulingEnabled() {
+		BumpSyncTopic(SyncTopicCodingPlan)
+	}
+	return result.Error
 }
 
 func DueUpstreamSubscriptionIDs(now int64) ([]int, error) {
@@ -491,7 +501,11 @@ func FinishUpstreamSubscriptionInfoRefresh(subscription *UpstreamSubscription, i
 		// Billing scope can change while its information request is in flight.
 		query = query.Where("COALESCE(quota_json, '') = ?", subscription.QuotaJSON)
 	}
-	return query.Updates(updates).Error
+	result := query.Updates(updates)
+	if result.Error == nil && result.RowsAffected > 0 && succeeded && subscription.ChannelID > 0 && CodingPlanSchedulingEnabled() {
+		BumpSyncTopic(SyncTopicCodingPlan)
+	}
+	return result.Error
 }
 
 func ClaimSubscriptionLoginPoll(flow *AuthFlow, encryptedPayload string) (bool, error) {
