@@ -45,7 +45,6 @@ const STATUS_KEYS: Record<DeviMonSettlement['status'], string> = {
   partial: 'Partial coverage',
   unavailable: 'Unavailable',
 }
-
 export function DeviMonSettlementTable(props: {
   readonly rows: readonly DeviMonSettlement[]
 }) {
@@ -53,6 +52,14 @@ export function DeviMonSettlementTable(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language) ?? 'en'
   const noData = t('No data') ?? ''
   const pending = t('Pending estimate') ?? ''
+  // The paired revenue only earns a second line when it differs from the bill,
+  // so the column stays as wide as before.
+  const pairedText = (row: DeviMonSettlement): string | null => {
+    const paired = row.paired_revenue_usd
+    if (paired === undefined || paired === null) return null
+    if (paired === row.revenue_usd) return null
+    return `${t('Paired')} ${formatUSD(paired, locale, noData)}`
+  }
 
   return (
     <Table>
@@ -79,7 +86,12 @@ export function DeviMonSettlementTable(props: {
             </TableCell>
             <TableCell>{t(STATUS_KEYS[row.status])}</TableCell>
             <TableCell className='text-right'>
-              {formatUSD(row.revenue_usd, locale, noData)}
+              <div>{formatUSD(row.revenue_usd, locale, noData)}</div>
+              {pairedText(row) && (
+                <div className='text-muted-foreground text-xs'>
+                  {pairedText(row)}
+                </div>
+              )}
             </TableCell>
             <TableCell className='text-right'>
               {formatAmount(row.weekly_used_points, locale, noData)}

@@ -9028,5 +9028,7 @@
     "Last valid balance at": "直近の有効残高時刻",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "このページの {{total}} 件中 {{shown}} 件が選択期間内にあります。"
   },
-  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "請求がアカウントの観測期間外にあるため、単価は推定待ちで、請求額と使用量はそのまま表示されます。"
+  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "請求がアカウントの観測期間外にあるため、単価は推定待ちで、請求額と使用量はそのまま表示されます。",
+  "The bill cannot be paired to the accounts yet, so the amount is pending.": "請求をアカウントに照合できないため、金額は推定待ちです。",
+  "Paired": "照合"
 }

@@ -9028,5 +9028,7 @@
     "Last valid balance at": "Dernier solde valide à",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} des {{total}} enregistrements de cette page sont dans la plage sélectionnée."
   },
-  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "La facturation se situe hors de la fenêtre d'observation du compte, le prix reste à estimer tandis que la facture et l'usage restent affichés."
+  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "La facturation se situe hors de la fenêtre d'observation du compte, le prix reste à estimer tandis que la facture et l'usage restent affichés.",
+  "The bill cannot be paired to the accounts yet, so the amount is pending.": "La facture ne peut pas encore être associée aux comptes, le montant reste à estimer.",
+  "Paired": "Associé"
 }

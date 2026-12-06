@@ -102,6 +102,8 @@ const ISSUE_TEXT: Record<string, string> = {
     'The revenue window is wider than the supported maximum.',
   consume_log_unavailable: 'The consume log was unavailable for this interval.',
   revenue_unavailable: 'Channel 37 revenue could not be read for this interval.',
+  billing_attribution_incomplete:
+    'The bill cannot be paired to the accounts yet, so the amount is pending.',
   revenue_observation_window_unverified:
     'Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.',
   quota_per_usd_unavailable_or_changed:

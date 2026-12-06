@@ -79,6 +79,7 @@ function settlement(overrides: Record<string, unknown> = {}) {
     revenue_quota: 3_000_000,
     quota_per_usd: 1_000_000,
     attributable_weekly_revenue_usd: 3,
+    paired_revenue_usd: 3,
     usd_per_weekly_point: 0.3,
     credit_usd_per_unit: null,
     weekly_price_source: 'channel_observed',
@@ -571,5 +572,37 @@ describe('settlement history panel', () => {
       await screen.findByText('No collection interval in this window.')
     ).toBeVisible()
     expect(screen.queryByTestId('trend-chart')).toBeNull()
+  })
+  it('shows the paired revenue next to a different total bill', async () => {
+    serve({
+      items: [
+        settlement({ task_id: 'paired', revenue_usd: 10, paired_revenue_usd: 7 }),
+        settlement({ task_id: 'same', revenue_usd: 10, paired_revenue_usd: 10 }),
+        settlement({ task_id: 'unknown', revenue_usd: 10, paired_revenue_usd: null }),
+        settlement({
+          task_id: 'unpaired',
+          revenue_usd: 10,
+          paired_revenue_usd: null,
+          usd_per_weekly_point: null,
+          weekly_price_source: 'unavailable',
+          issues: ['billing_attribution_incomplete'],
+        }),
+      ],
+      total: 4,
+    })
+    renderPanel()
+
+    const table = within(await screen.findByRole('table'))
+    // A paired $7 against a $10 bill is shown as secondary text in the same cell.
+    expect(table.getByText('Paired $7.00')).toBeVisible()
+    // An identical paired amount and an unknown one add no second line.
+    expect(table.queryByText('Paired $10.00')).toBeNull()
+    expect(table.getAllByText('$10.00')).toHaveLength(4)
+    // The unpaired bill keeps its amount and explains why the price is pending.
+    expect(
+      table.getByText(
+        /The bill cannot be paired to the accounts yet, so the amount is pending\./
+      )
+    ).toBeVisible()
   })
 })

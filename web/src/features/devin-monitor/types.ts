@@ -177,6 +177,9 @@ export const deviMonSettlementSchema = z.object({
   revenue_quota: z.number().int().nullable(),
   quota_per_usd: z.number().nullable(),
   attributable_weekly_revenue_usd: z.number().nullable(),
+  // The paired revenue actually used for the price; a rolling backend may
+  // not send it yet.
+  paired_revenue_usd: z.number().nullable().optional(),
   usd_per_weekly_point: z.number().nullable(),
   credit_usd_per_unit: z.number().nullable(),
   weekly_price_source: z.enum(['direct', 'channel_observed', 'unavailable']),
