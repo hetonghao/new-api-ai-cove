@@ -51,6 +51,16 @@ func GetLatestDeviMonSettlement(ctx context.Context) (*DeviMonSettlement, error)
 	return &row, nil
 }
 
+func GetLastObservedDeviMonBalance(ctx context.Context, before int64) (*DeviMonSettlement, error) {
+	var row DeviMonSettlement
+	result := DB.WithContext(ctx).Select("balance_observed_at", "weekly_remaining_points", "credit_remaining").
+		Where("end_at < ? AND balance_observed_at > 0", before).Order("end_at DESC").Limit(1).Find(&row)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	return &row, nil
+}
+
 func ListDeviMonSettlements(ctx context.Context, offset, limit int) ([]DeviMonSettlement, int64, error) {
 	query := DB.WithContext(ctx).Model(&DeviMonSettlement{})
 	var total int64
@@ -69,9 +79,16 @@ func GetDeviMonSettlementWindow(ctx context.Context, from, to int64) ([]DeviMonS
 	return rows, err
 }
 
-func FinishDeviMonCollection(ctx context.Context, taskID, runnerID string, snapshot any, settlement *DeviMonSettlement) error {
+func FinishDeviMonCollection(ctx context.Context, taskID, runnerID string, snapshot any, settlement *DeviMonSettlement, collectionErr error) error {
+	status, errorMessage := SystemTaskStatusSucceeded, ""
+	if collectionErr != nil {
+		status, errorMessage, snapshot = SystemTaskStatusFailed, collectionErr.Error(), nil
+	}
+	if settlement == nil {
+		return finishSystemTask(DB.WithContext(ctx), taskID, runnerID, status, snapshot, errorMessage)
+	}
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := finishSystemTask(tx, taskID, runnerID, SystemTaskStatusSucceeded, snapshot, ""); err != nil {
+		if err := finishSystemTask(tx, taskID, runnerID, status, snapshot, errorMessage); err != nil {
 			return err
 		}
 		return tx.Create(settlement).Error

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -40,14 +41,16 @@ func TestDeviMonSettlementDatabaseMatrix(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, ok)
 			require.NotNil(t, claimed)
-			row := &DeviMonSettlement{TaskID: task.TaskID, EndAt: now, Status: "baseline", Issues: []string{}, Observations: []byte(`[]`)}
-			require.ErrorIs(t, FinishDeviMonCollection(ctx, task.TaskID, "stale-runner", []int{}, row), ErrSystemTaskLockLost)
+			remaining := 80.0
+			row := &DeviMonSettlement{TaskID: task.TaskID, EndAt: now, Status: "baseline", Issues: []string{}, Observations: []byte(`[]`),
+				BalanceObservedAt: now - 1, WeeklyRemainingPoints: &remaining}
+			require.ErrorIs(t, FinishDeviMonCollection(ctx, task.TaskID, "stale-runner", []int{}, row, nil), ErrSystemTaskLockLost)
 			rows, total, err := ListDeviMonSettlements(ctx, 0, 10)
 			require.NoError(t, err)
 			require.Zero(t, total)
 			require.Empty(t, rows)
-			require.NoError(t, FinishDeviMonCollection(ctx, task.TaskID, "collector", []int{}, row))
-			require.ErrorIs(t, FinishDeviMonCollection(ctx, task.TaskID, "collector", []int{}, row), ErrSystemTaskLockLost)
+			require.NoError(t, FinishDeviMonCollection(ctx, task.TaskID, "collector", []int{}, row, nil))
+			require.ErrorIs(t, FinishDeviMonCollection(ctx, task.TaskID, "collector", []int{}, row, nil), ErrSystemTaskLockLost)
 			stored, err := GetSystemTaskByTaskID(task.TaskID)
 			require.NoError(t, err)
 			require.Equal(t, SystemTaskStatusSucceeded, stored.Status)
@@ -68,13 +71,28 @@ func TestDeviMonSettlementDatabaseMatrix(t *testing.T) {
 			_, ok, err = ClaimSystemTask(next.ID, next.Type, "collector", now+60)
 			require.NoError(t, err)
 			require.True(t, ok)
-			duplicate := DeviMonSettlement{TaskID: next.TaskID, EndAt: now, Status: "baseline"}
-			require.Error(t, FinishDeviMonCollection(ctx, next.TaskID, "collector", []int{}, &duplicate))
+			duplicate := DeviMonSettlement{TaskID: next.TaskID, StartAt: &now, EndAt: now, Status: "unavailable", Issues: []string{"collection_failed"}}
+			upstreamErr := errors.New("inventory failed")
+			require.Error(t, FinishDeviMonCollection(ctx, next.TaskID, "collector", nil, &duplicate, upstreamErr))
 			stored, err = GetSystemTaskByTaskID(next.TaskID)
 			require.NoError(t, err)
 			require.Equal(t, SystemTaskStatusRunning, stored.Status)
 			duplicate.EndAt++
-			require.NoError(t, FinishDeviMonCollection(ctx, next.TaskID, "collector", []int{}, &duplicate))
+			require.NoError(t, FinishDeviMonCollection(ctx, next.TaskID, "collector", nil, &duplicate, upstreamErr))
+			stored, err = GetSystemTaskByTaskID(next.TaskID)
+			require.NoError(t, err)
+			require.Equal(t, SystemTaskStatusFailed, stored.Status)
+			require.Equal(t, "inventory failed", stored.Error)
+			require.Empty(t, stored.Result)
+			latest, err = GetLatestDeviMonSettlement(ctx)
+			require.NoError(t, err)
+			require.Equal(t, next.TaskID, latest.TaskID)
+			require.Equal(t, []string{"collection_failed"}, latest.Issues)
+			observed, err := GetLastObservedDeviMonBalance(ctx, latest.EndAt)
+			require.NoError(t, err)
+			require.NotNil(t, observed)
+			require.Equal(t, now-1, observed.BalanceObservedAt)
+			require.Equal(t, 80.0, *observed.WeeklyRemainingPoints)
 		})
 	}
 }

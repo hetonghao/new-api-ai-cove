@@ -105,7 +105,19 @@ func GetDeviMonSettlementSummary(ctx context.Context, window string, now time.Ti
 			return DeviMonSettlementSummary{}, err
 		}
 	}
-	return summarizeDeviMonSettlements(window, from, to, latest, rows), nil
+	summary := summarizeDeviMonSettlements(window, from, to, latest, rows)
+	if latest != nil && latest.BalanceObservedAt == 0 {
+		observed, err := model.GetLastObservedDeviMonBalance(ctx, latest.EndAt)
+		if err != nil {
+			return DeviMonSettlementSummary{}, err
+		}
+		if observed != nil {
+			summary.BalanceObservedAt = &observed.BalanceObservedAt
+			summary.WeeklyRemainingPoints, summary.CreditRemaining = observed.WeeklyRemainingPoints, observed.CreditRemaining
+			summary.Issues = append(summary.Issues, "balance_stale")
+		}
+	}
+	return summary, nil
 }
 
 func summarizeDeviMonSettlements(window string, from, to int64, latest *model.DeviMonSettlement, rows []model.DeviMonSettlement) DeviMonSettlementSummary {
@@ -121,12 +133,17 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	}
 	var revenue, weekly, credit, weeklySample, creditSample deviMonWindowCoverage
 	weeklySampleRevenue, creditSampleRevenue := 0.0, 0.0
-	clipped, weeklyPartial, creditPartial := false, false, false
+	clipped, missingReadings, weeklyPartial, creditPartial := false, false, false, false
 	for _, row := range rows {
-		if row.StartAt == nil || row.EndAt <= from || row.EndAt > to {
+		if row.Status == "baseline" || row.EndAt <= from || row.EndAt > to {
 			continue
 		}
 		summary.IntervalCount++
+		missingReadings = missingReadings || slices.Contains(row.Issues, deviMonNoReadings)
+		if row.StartAt == nil {
+			weeklyPartial, creditPartial = true, true
+			continue
+		}
 		start := *row.StartAt
 		if start < from {
 			clipped = true
@@ -199,6 +216,9 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	}
 	if clipped {
 		summary.Issues = append(summary.Issues, "window_start_clipped")
+	}
+	if missingReadings {
+		summary.Issues = append(summary.Issues, deviMonNoReadings)
 	}
 	if revenue.seconds < to-from {
 		summary.Issues = append(summary.Issues, "revenue_window_partial")

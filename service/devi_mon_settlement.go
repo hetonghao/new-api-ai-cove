@@ -16,6 +16,7 @@ import (
 const (
 	deviMonChannelObservedPrice = "channel_observed"
 	deviMonUnavailablePrice     = "unavailable"
+	deviMonNoReadings           = "collection_no_readings"
 )
 
 type deviMonSettlementObservation struct {
@@ -52,12 +53,23 @@ func (account DeviMonAccount) settlementObservation(key, credential string) devi
 	return reading
 }
 
-func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot) error {
+func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot, collectionErr error) error {
+	row := model.DeviMonSettlement{TaskID: task.TaskID, Issues: []string{}}
+	var accounts []deviMonSettlementAccount
+	if collectionErr != nil {
+		row.EndAt = time.Now().Unix()
+		row.Issues = append(row.Issues, "collection_failed")
+	} else {
+		row.EndAt, row.PoolMatched = snapshot.CollectedAt, snapshot.settlementPoolComplete
+		accounts = snapshot.settlementAccounts
+	}
 	previous, err := model.GetLatestDeviMonSettlement(ctx)
 	if err != nil {
 		return err
 	}
-	row := model.DeviMonSettlement{TaskID: task.TaskID, EndAt: snapshot.CollectedAt, Issues: []string{}, PoolMatched: snapshot.settlementPoolComplete}
+	if previous != nil && row.EndAt <= previous.EndAt {
+		return model.FinishDeviMonCollection(ctx, task.TaskID, runnerID, snapshot, nil, collectionErr)
+	}
 	common.OptionMapRWMutex.RLock()
 	quotaPerUSD := common.QuotaPerUnit
 	row.ConsumeLogEnabled = common.LogConsumeEnabled
@@ -65,8 +77,8 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 	if quotaPerUSD > 0 && !math.IsInf(quotaPerUSD, 0) {
 		row.QuotaPerUSD = &quotaPerUSD
 	}
-	readings := make([]deviMonSettlementObservation, 0, len(snapshot.settlementAccounts))
-	for _, account := range snapshot.settlementAccounts {
+	readings := make([]deviMonSettlementObservation, 0, len(accounts))
+	for _, account := range accounts {
 		readings = append(readings, account.Closing)
 	}
 	row.Observations, err = common.Marshal(readings)
@@ -86,10 +98,10 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 	}
 	var baseline []deviMonSettlementObservation
 	if previous != nil {
-		if row.EndAt <= previous.EndAt {
-			return model.FinishSystemTask(task.TaskID, runnerID, model.SystemTaskStatusSucceeded, snapshot, "")
-		}
 		row.StartAt = &previous.EndAt
+		if previous.BalanceObservedAt == 0 {
+			row.Issues = append(row.Issues, "previous_collection_no_readings")
+		}
 		if err := common.Unmarshal(previous.Observations, &baseline); err != nil {
 			return err
 		}
@@ -116,8 +128,8 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 			}
 		}
 	}
-	settleDeviMonUsage(&row, previous != nil && previous.PoolMatched, baseline, snapshot.settlementAccounts)
-	return model.FinishDeviMonCollection(ctx, task.TaskID, runnerID, snapshot, &row)
+	settleDeviMonUsage(&row, previous != nil && previous.PoolMatched, baseline, accounts)
+	return model.FinishDeviMonCollection(ctx, task.TaskID, runnerID, snapshot, &row, collectionErr)
 }
 
 func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, previous []deviMonSettlementObservation, current []deviMonSettlementAccount) {
@@ -220,8 +232,14 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 	if row.CreditRemaining == nil {
 		row.Issues = append(row.Issues, "credit_balance_incomplete")
 	}
+	if row.BalanceObservedAt == 0 {
+		row.Issues = append(row.Issues, deviMonNoReadings)
+	}
 	if row.StartAt == nil {
 		row.Status = "baseline"
+		if row.BalanceObservedAt == 0 {
+			row.Status = "unavailable"
+		}
 		return
 	}
 	if knownWeekly {

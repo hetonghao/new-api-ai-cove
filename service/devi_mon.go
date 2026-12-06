@@ -173,14 +173,22 @@ func (deviMonTask) Run(ctx context.Context, task *model.SystemTask, runnerID str
 		failSystemTask(task, runnerID, err)
 		return
 	}
-	snapshot, err := collectDeviMon(ctx, task, payload.AutoReset)
-	if err != nil {
-		failSystemTask(task, runnerID, err)
+	snapshot, collectionErr := collectDeviMon(ctx, task, payload.AutoReset)
+	if collectionErr != nil && (!payload.AutoReset || ctx.Err() != nil) {
+		failSystemTask(task, runnerID, collectionErr)
 		return
 	}
 	if payload.AutoReset {
-		if err := finishScheduledDeviMon(ctx, task, runnerID, snapshot); err != nil {
-			failSystemTask(task, runnerID, err)
+		if err := finishScheduledDeviMon(ctx, task, runnerID, snapshot, collectionErr); err != nil {
+			if errors.Is(err, model.ErrSystemTaskLockLost) {
+				logSystemTaskLockError(ctx, task, err)
+			} else {
+				failSystemTask(task, runnerID, errors.Join(collectionErr, err))
+			}
+			return
+		}
+		if collectionErr != nil {
+			logger.LogWarn(ctx, common.LogText("system task %s failed: %v", task.TaskID, collectionErr))
 			return
 		}
 	} else if err := model.FinishSystemTask(task.TaskID, runnerID, model.SystemTaskStatusSucceeded, snapshot, ""); err != nil {
