@@ -463,8 +463,9 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		model.UpdateChannelUsedQuota(relayInfo.ChannelId, summary.Quota)
 	}
 
-	if err := SettleBilling(ctx, relayInfo, summary.Quota); err != nil {
-		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
+	settlementErr := SettleBilling(ctx, relayInfo, summary.Quota)
+	if settlementErr != nil {
+		logger.LogError(ctx, common.LogText("error settling billing: %s", settlementErr.Error()))
 	}
 
 	logModel := summary.ModelName
@@ -541,26 +542,31 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 
 	attachQuotaSaturation(ctx, relayInfo, other)
+	devinChannel := relayInfo.ChannelId == model.DeviMonRevenueChannel
+	walletAdjustmentQueued := common.BatchUpdateEnabled && relayInfo.BillingSource != BillingSourceSubscription &&
+		summary.Quota != relayInfo.FinalPreConsumedQuota
+	settlementUnconfirmed := devinChannel && (settlementErr != nil || walletAdjustmentQueued)
 	var receiptDigest string
-	if relayInfo.ChannelId == model.DeviMonRevenueChannel && summary.Quota > 0 &&
+	if devinChannel && !settlementUnconfirmed && summary.Quota > 0 &&
 		(!relayInfo.IsStream || (relayInfo.StreamStatus != nil && relayInfo.StreamStatus.IsNormalEnd() && !relayInfo.StreamStatus.HasErrors())) {
 		receiptDigest = relayInfo.CPAReceipt.Digest()
 	}
 
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
-		ChannelId:        relayInfo.ChannelId,
-		PromptTokens:     summary.PromptTokens,
-		CompletionTokens: summary.CompletionTokens,
-		ModelName:        logModel,
-		TokenName:        summary.TokenName,
-		Quota:            summary.Quota,
-		Content:          extraContent,
-		TokenId:          relayInfo.TokenId,
-		UseTimeSeconds:   int(summary.UseTimeSeconds),
-		IsStream:         relayInfo.IsStream,
-		Group:            relayInfo.UsingGroup,
-		Other:            other,
-		CPAReceiptDigest: receiptDigest,
+		ChannelId:                relayInfo.ChannelId,
+		PromptTokens:             summary.PromptTokens,
+		CompletionTokens:         summary.CompletionTokens,
+		ModelName:                logModel,
+		TokenName:                summary.TokenName,
+		Quota:                    summary.Quota,
+		Content:                  extraContent,
+		TokenId:                  relayInfo.TokenId,
+		UseTimeSeconds:           int(summary.UseTimeSeconds),
+		IsStream:                 relayInfo.IsStream,
+		Group:                    relayInfo.UsingGroup,
+		Other:                    other,
+		CPAReceiptDigest:         receiptDigest,
+		CPASettlementUnconfirmed: settlementUnconfirmed,
 	})
 	relayInfo.PerformanceOutputTokens = int64(summary.CompletionTokens)
 }

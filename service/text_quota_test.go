@@ -90,6 +90,7 @@ func TestFixedPriceBillingDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
 			t.Logf("database: %s", version)
 			runFixedPriceAccountingCases(t, db, logDB)
+			t.Run("Devin final funding attribution", testDeviMonFinalFundingControlsBillingAttribution)
 		})
 	}
 }

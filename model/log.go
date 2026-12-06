@@ -357,19 +357,20 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 }
 
 type RecordConsumeLogParams struct {
-	CPAReceiptDigest string            `json:"-"`
-	ChannelId        int               `json:"channel_id"`
-	PromptTokens     int               `json:"prompt_tokens"`
-	CompletionTokens int               `json:"completion_tokens"`
-	ModelName        string            `json:"model_name"`
-	TokenName        string            `json:"token_name"`
-	Quota            int               `json:"quota"`
-	Content          []*common.Message `json:"content"`
-	TokenId          int               `json:"token_id"`
-	UseTimeSeconds   int               `json:"use_time_seconds"`
-	IsStream         bool              `json:"is_stream"`
-	Group            string            `json:"group"`
-	Other            *LogOther         `json:"other"`
+	CPAReceiptDigest         string            `json:"-"`
+	CPASettlementUnconfirmed bool              `json:"-"`
+	ChannelId                int               `json:"channel_id"`
+	PromptTokens             int               `json:"prompt_tokens"`
+	CompletionTokens         int               `json:"completion_tokens"`
+	ModelName                string            `json:"model_name"`
+	TokenName                string            `json:"token_name"`
+	Quota                    int               `json:"quota"`
+	Content                  []*common.Message `json:"content"`
+	TokenId                  int               `json:"token_id"`
+	UseTimeSeconds           int               `json:"use_time_seconds"`
+	IsStream                 bool              `json:"is_stream"`
+	Group                    string            `json:"group"`
+	Other                    *LogOther         `json:"other"`
 }
 
 func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams) {
@@ -385,10 +386,14 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
 	other := params.Other
-	if other != nil && params.ChannelId == DeviMonRevenueChannel && cpareceipt.ValidDigest(params.CPAReceiptDigest) {
+	if other != nil && params.ChannelId == DeviMonRevenueChannel && (params.CPASettlementUnconfirmed || cpareceipt.ValidDigest(params.CPAReceiptDigest)) {
 		ledger := *other
 		ledger.adminInfo = maps.Clone(other.adminInfo)
-		ledger.SetAdmin(cpareceipt.LogField, params.CPAReceiptDigest)
+		if params.CPASettlementUnconfirmed {
+			ledger.SetAdmin("cpa_devin_settlement_unconfirmed", true)
+		} else {
+			ledger.SetAdmin(cpareceipt.LogField, params.CPAReceiptDigest)
+		}
 		other = &ledger
 	}
 	content := other.setContent(params.Content)

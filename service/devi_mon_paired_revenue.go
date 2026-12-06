@@ -79,11 +79,18 @@ func pairedDeviMonRevenue(ctx context.Context, row, previous *model.DeviMonSettl
 		}
 		var other struct {
 			Admin struct {
-				Digest string `json:"cpa_devin_credential_digest"`
+				Digest                string `json:"cpa_devin_credential_digest"`
+				SettlementUnconfirmed bool   `json:"cpa_devin_settlement_unconfirmed"`
 			} `json:"admin_info"`
 		}
-		if common.UnmarshalJsonStr(entry.Other, &other) != nil || entry.Quota < 0 {
+		if entry.Other != "" && common.UnmarshalJsonStr(entry.Other, &other) != nil {
 			return false
+		}
+		if other.Admin.SettlementUnconfirmed || entry.Quota < 0 {
+			return false
+		}
+		if entry.Quota == 0 {
+			return true
 		}
 		account, known := nextPool[other.Admin.Digest]
 		if !known {

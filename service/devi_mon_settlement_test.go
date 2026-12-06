@@ -111,6 +111,27 @@ func TestDeviMonSettlementUsesResetEvidenceAndKeepsGaps(t *testing.T) {
 	require.Nil(t, row.WeeklyUsedPoints)
 	require.Nil(t, row.CreditUsed)
 	require.Equal(t, "partial", row.Status)
+
+	for _, tc := range []struct {
+		name         string
+		priorUsed    float64
+		windowOffset int64
+		cardAttempt  int64
+	}{
+		{name: "old window only partly observed", priorUsed: 95},
+		{name: "missed weekly window", priorUsed: 100, windowOffset: deviMonWeeklySeconds},
+		{name: "unknown card outcome", priorUsed: 100, cardAttempt: end - 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prior := reading(start-6, oldWindow, tc.priorUsed)
+			next := reading(end-3+tc.windowOffset, newWindow+tc.windowOffset, 100)
+			row := model.DeviMonSettlement{StartAt: &start, EndAt: end + tc.windowOffset, PoolMatched: true}
+			settleDeviMonUsage(&row, true, []deviMonSettlementObservation{prior}, []deviMonSettlementAccount{{Closing: next, CardAttemptAt: tc.cardAttempt}})
+			require.Nil(t, row.WeeklyUsedPoints)
+			require.Zero(t, row.WeeklyComparableAccounts)
+			require.Contains(t, row.Issues, "weekly_coverage_incomplete")
+		})
+	}
 }
 
 func TestDeviMonSettlementSummaryWeightsOnlyMatchingSamples(t *testing.T) {
@@ -657,4 +678,31 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 	_, total, err = model.ListDeviMonSettlements(ctx, 0, 10)
 	require.NoError(t, err)
 	require.EqualValues(t, 7, total)
+
+	anchor := day.Add(8 * time.Hour)
+	used, windowEnd = 100, anchor.Add(90*time.Minute).Unix()
+	schedule(anchor)
+	run(model.SystemTaskStatusSucceeded)
+	schedule(anchor.Add(time.Hour))
+	run(model.SystemTaskStatusSucceeded)
+	sameWindow := latest()
+	require.Equal(t, ptrFloat(0), sameWindow.WeeklyUsedPoints)
+	require.Equal(t, 1, sameWindow.WeeklyComparableAccounts)
+
+	windowEnd += deviMonWeeklySeconds
+	schedule(anchor.Add(2 * time.Hour))
+	run(model.SystemTaskStatusSucceeded)
+	naturalRollover := latest()
+	require.Equal(t, ptrFloat(100), naturalRollover.WeeklyUsedPoints)
+	require.Equal(t, 1, naturalRollover.WeeklyComparableAccounts)
+	require.Contains(t, naturalRollover.Issues, "weekly_reset_in_interval")
+	require.Nil(t, naturalRollover.USDPerWeeklyPoint)
+
+	windowEnd++
+	schedule(anchor.Add(3 * time.Hour))
+	run(model.SystemTaskStatusSucceeded)
+	unverifiedRollover := latest()
+	require.Nil(t, unverifiedRollover.WeeklyUsedPoints)
+	require.Zero(t, unverifiedRollover.WeeklyComparableAccounts)
+	require.Contains(t, unverifiedRollover.Issues, "weekly_coverage_incomplete")
 }

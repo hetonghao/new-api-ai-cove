@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/ojson"
+	"github.com/QuantumNous/new-api/common"
 )
 
 const (
@@ -126,10 +126,10 @@ func SanitizeJSON(body []byte, challenge *Challenge) []byte {
 	})
 	if count != 1 || doc.Delete(Field) != nil || doc.Get(Field).Exists() {
 		challenge.Invalidate()
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(body, &fields) == nil && fields != nil {
+		var fields map[string]common.RawMessage
+		if common.Unmarshal(body, &fields) == nil && fields != nil {
 			delete(fields, Field)
-			if clean, err := json.Marshal(fields); err == nil {
+			if clean, err := common.Marshal(fields); err == nil {
 				return clean
 			}
 		}
