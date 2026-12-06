@@ -129,12 +129,18 @@ func TestDeviMonRevenueUsesSeparateLogDatabaseAndHalfOpenInterval(t *testing.T) 
 			require.NoError(t, err)
 			require.EqualValues(t, 5500, quota)
 			require.EqualValues(t, 2, charges)
-			found, err := HasDeviMonNonzeroRevenueEntries(t.Context(), start+10, start+11)
+			var entries []DeviMonBilledEntry
+			covered, err := ScanDeviMonBilledEntries(t.Context(), start, end, func(entry DeviMonBilledEntry) bool {
+				entries = append(entries, entry)
+				return true
+			})
 			require.NoError(t, err)
-			require.True(t, found, "the refund still contributes a nonzero entry")
-			found, err = HasDeviMonNonzeroRevenueEntries(t.Context(), end-2, end-1)
-			require.NoError(t, err)
-			require.False(t, found)
+			require.True(t, covered)
+			require.Len(t, entries, 3)
+			for _, entry := range entries {
+				require.GreaterOrEqual(t, entry.CreatedAt, start)
+				require.Less(t, entry.CreatedAt, end)
+			}
 		})
 	}
 }

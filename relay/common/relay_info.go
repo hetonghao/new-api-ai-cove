@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/common/cpareceipt"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/requestpatch"
@@ -114,6 +115,7 @@ type RelayInfo struct {
 	ShouldIncludeUsage   bool
 	DisablePing          bool // 是否禁止向下游发送自定义 Ping
 	IsResponsesWebSocket bool // 非语音 Responses WebSocket；与 Realtime 音频模式分离
+	CPAReceipt           *cpareceipt.Challenge
 	ClientWs             *websocket.Conn
 	TargetWs             *websocket.Conn
 	InputAudioFormat     string

@@ -63,7 +63,15 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 		row.Issues = append(row.Issues, "collection_failed")
 	} else {
 		row.EndAt, row.PoolMatched = snapshot.CollectedAt, snapshot.settlementPoolComplete
+		row.ReceiptScope = snapshot.settlementScope
 		accounts = snapshot.settlementAccounts
+		if len(snapshot.settlementCredentials) > 0 {
+			var err error
+			row.CredentialSnapshot, err = common.Marshal(snapshot.settlementCredentials)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	previous, err := model.GetLatestDeviMonSettlement(ctx)
 	if err != nil {
@@ -133,12 +141,14 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 			}
 		}
 	}
-	settleDeviMonUsage(&row, previous != nil && previous.PoolMatched, baseline, accounts)
-	if (row.USDPerWeeklyPoint != nil || row.CreditUSDPerUnit != nil) && !deviMonRevenueCoversObservations(ctx, &row, baseline, readings) {
-		row.USDPerWeeklyPoint, row.CreditUSDPerUnit = nil, nil
-		row.WeeklyPriceSource, row.CreditPriceSource = deviMonUnavailablePrice, deviMonUnavailablePrice
-		row.Issues = append(row.Issues, deviMonUnverifiedRevenue)
+	if previous != nil && row.RevenueUSD != nil {
+		var issue string
+		row.PairedRevenueUSD, issue = pairedDeviMonRevenue(ctx, &row, previous, baseline, readings)
+		if issue != "" {
+			row.Issues = append(row.Issues, issue)
+		}
 	}
+	settleDeviMonUsage(&row, previous != nil && previous.PoolMatched, baseline, accounts)
 	return model.FinishDeviMonCollection(ctx, task.TaskID, runnerID, snapshot, &row, collectionErr)
 }
 
@@ -170,34 +180,6 @@ func loadDeviMonManualCards(ctx context.Context, previous []deviMonSettlementObs
 		accounts[i].ManualCards = byAccount[accounts[i].Closing.Key]
 	}
 	return nil
-}
-
-func deviMonRevenueCoversObservations(ctx context.Context, row *model.DeviMonSettlement, previous, current []deviMonSettlementObservation) bool {
-	outerStart, safeStart := *row.StartAt, *row.StartAt
-	safeEnd, outerEnd := row.EndAt, row.EndAt
-	for _, reading := range previous {
-		outerStart = min(outerStart, reading.ObservedAtUS/1e6)
-		safeStart = max(safeStart, (reading.ObservedAtUS+999999)/1e6)
-	}
-	for _, reading := range current {
-		safeEnd = min(safeEnd, reading.ObservedAtUS/1e6)
-		outerEnd = max(outerEnd, (reading.ObservedAtUS+999999)/1e6)
-	}
-	if safeStart >= safeEnd || outerEnd > time.Now().Unix() || outerEnd-outerStart > int64(model.DeviMonMaxRevenueWindow/time.Second) {
-		return false
-	}
-	logCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	for _, edge := range [][2]int64{{outerStart, safeStart}, {safeEnd, outerEnd}} {
-		if edge[0] >= edge[1] {
-			continue
-		}
-		hasEntries, err := model.HasDeviMonNonzeroRevenueEntries(logCtx, edge[0], edge[1])
-		if err != nil || hasEntries {
-			return false
-		}
-	}
-	return true
 }
 
 func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, previous []deviMonSettlementObservation, current []deviMonSettlementAccount) {
@@ -346,24 +328,24 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 		row.Issues = append(row.Issues, "attribution_pool_unverified")
 		return
 	}
-	if row.RevenueUSD == nil || !weeklyComplete || !creditComplete || resetSeen || creditIncrease {
+	if row.PairedRevenueUSD == nil || !weeklyComplete || !creditComplete || resetSeen || creditIncrease {
 		return
 	}
-	if *row.RevenueUSD < 0 {
+	if *row.PairedRevenueUSD < 0 {
 		row.Issues = append(row.Issues, "negative_net_revenue")
 		return
 	}
-	if row.RevenueChargeEntries != nil && *row.RevenueChargeEntries == 0 && (weeklySpent > 0 || creditSpent.IsPositive()) {
+	if *row.PairedRevenueUSD == 0 && (weeklySpent > 0 || creditSpent.IsPositive()) {
 		row.Issues = append(row.Issues, "channel_activity_missing")
 		return
 	}
 	switch {
 	case weeklySpent > 0 && creditSpent.IsZero():
-		if price := *row.RevenueUSD / weeklySpent; !math.IsInf(price, 0) {
+		if price := *row.PairedRevenueUSD / weeklySpent; !math.IsInf(price, 0) {
 			row.USDPerWeeklyPoint, row.WeeklyPriceSource = &price, deviMonChannelObservedPrice
 		}
 	case weeklySpent == 0 && creditSpent.IsPositive():
-		if price := *row.RevenueUSD / *row.CreditUsed; !math.IsInf(price, 0) {
+		if price := *row.PairedRevenueUSD / *row.CreditUsed; !math.IsInf(price, 0) {
 			row.CreditUSDPerUnit, row.CreditPriceSource = &price, deviMonChannelObservedPrice
 		}
 	case weeklySpent > 0 && creditSpent.IsPositive():

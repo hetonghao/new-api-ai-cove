@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/common/cpareceipt"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -38,7 +39,7 @@ var (
 // The account gap is deliberately wide: every probe costs a real upstream call.
 var (
 	deviMonCodexBase     = "http://cpa-pro:8318"
-	deviMonDevinBase     = "http://cpa-pro-1:8319"
+	deviMonDevinBase     = cpareceipt.TrustedOrigin
 	deviMonAccountGapMin = 10 * time.Second
 	deviMonAccountGapMax = 60 * time.Second
 )
@@ -107,6 +108,8 @@ type DeviMonSnapshot struct {
 	Errors                 []string         `json:"errors"`
 	settlementPoolComplete bool
 	settlementAccounts     []deviMonSettlementAccount
+	settlementCredentials  []deviMonSettlementCredential
+	settlementScope        string
 }
 
 // DeviMonKey returns the management key shared by both CPA instances.
@@ -310,8 +313,9 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		}
 	}
 	settle := autoUseCard && task != nil
+	pairedKeys := make(map[string]string)
 	if settle {
-		snapshot.settlementPoolComplete = completeDevinPool && len(snapshot.UnpairedDevin) == 0
+		snapshot.settlementPoolComplete = completeDevinPool
 		snapshot.settlementAccounts = make([]deviMonSettlementAccount, 0, len(codexAccounts))
 	}
 	for i, file := range codexAccounts {
@@ -364,6 +368,9 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		}
 		if settle {
 			settlement.Closing = account.settlementObservation(accountKey, devinCredential)
+			if devinCredential != "" && accountKey != "" {
+				pairedKeys[email] = accountKey
+			}
 			settlement.CardAttemptAt = policy.AttemptedAt
 			snapshot.settlementAccounts = append(snapshot.settlementAccounts, settlement)
 		}
@@ -385,6 +392,18 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		return nil, err
 	}
 	sortDeviMonAccounts(snapshot.Accounts)
+	if meterKey := cpareceipt.Key(); settle && meterKey != "" {
+		snapshot.settlementScope = cpareceipt.Scope(meterKey)
+		for email, devin := range devinByEmail {
+			digest := cpareceipt.CredentialDigest(meterKey, devin.authIndex)
+			accountKey := pairedKeys[email]
+			if digest == "" || (paired[email] != 0 && accountKey == "") {
+				snapshot.settlementPoolComplete = false
+				continue
+			}
+			snapshot.settlementCredentials = append(snapshot.settlementCredentials, deviMonSettlementCredential{Digest: digest, AccountKey: accountKey})
+		}
+	}
 
 	snapshot.DurationMS = time.Since(started).Milliseconds()
 	snapshot.CollectedAt = time.Now().Unix()

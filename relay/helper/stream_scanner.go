@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/common/cpareceipt"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -288,6 +289,8 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			wg.Done()
 		}()
 
+		pendingReceipt := ""
+		pendingEvidence := false
 		for scanner.Scan() {
 			// 检查是否需要停止
 			select {
@@ -300,8 +303,17 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 
 			ticker.Reset(streamingTimeout)
 			data := scanner.Text()
-			logger.LogDebug(c, "stream scanner data: %s", data)
-
+			if pendingEvidence && strings.TrimSpace(data) == "" {
+				info.CPAReceipt.Invalidate()
+				pendingReceipt, pendingEvidence = "", false
+			}
+			if receipt, private := strings.CutPrefix(strings.TrimLeft(data, " \t"), cpareceipt.SSEPrefix); private {
+				if pendingEvidence {
+					info.CPAReceipt.Invalidate()
+				}
+				pendingReceipt, pendingEvidence = strings.TrimSpace(receipt), true
+				continue
+			}
 			data, hasDataPrefix := strings.CutPrefix(data, "data:")
 			data = strings.TrimSpace(data)
 			if !hasDataPrefix && data != "[DONE]" {
@@ -309,6 +321,20 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			}
 			if data == "" {
 				continue
+			}
+			if strings.Contains(data, cpareceipt.Field) || strings.Contains(data, "\\u") {
+				data = string(cpareceipt.SanitizeJSON([]byte(data), nil))
+			}
+			logger.LogDebug(c, "stream scanner data: %s", data)
+			if pendingEvidence {
+				var event struct{ Type string }
+				if data == "[DONE]" || (common.UnmarshalJsonStr(data, &event) == nil && event.Type == "response.completed") {
+					info.CPAReceipt.Observe(pendingReceipt)
+				} else {
+					info.CPAReceipt.Invalidate()
+				}
+				pendingReceipt = ""
+				pendingEvidence = false
 			}
 			if data != "[DONE]" {
 				info.SetFirstResponseTime()

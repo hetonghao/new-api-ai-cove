@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/QuantumNous/new-api/common/cpareceipt"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -111,6 +112,12 @@ func GetDeviMonSettlementSummary(ctx context.Context, window string, now time.Ti
 		if err != nil {
 			return DeviMonSettlementSummary{}, err
 		}
+		activeScope := cpareceipt.Scope(cpareceipt.Key())
+		for i := range rows {
+			if activeScope == "" || rows[i].ReceiptScope != activeScope {
+				rows[i].USDPerWeeklyPoint, rows[i].CreditUSDPerUnit = nil, nil
+			}
+		}
 	}
 	summary := summarizeDeviMonSettlements(window, from, to, latest, rows)
 	if latest != nil && latest.BalanceObservedAt == 0 {
@@ -167,7 +174,7 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	}
 	var revenue, weekly, credit, weeklySample, creditSample deviMonWindowCoverage
 	weeklySampleRevenue, creditSampleRevenue := 0.0, 0.0
-	clipped, missingReadings, weeklyPartial, creditPartial, unverifiedRevenue := false, false, false, false, false
+	clipped, missingReadings, weeklyPartial, creditPartial, unverifiedRevenue, incompleteAttribution := false, false, false, false, false, false
 	for _, row := range rows {
 		if row.EndAt <= from || row.EndAt > to {
 			continue
@@ -195,6 +202,7 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 			revenue.add(start, row.EndAt, *row.RevenueUSD)
 		}
 		unverifiedRevenue = unverifiedRevenue || slices.Contains(row.Issues, deviMonUnverifiedRevenue)
+		incompleteAttribution = incompleteAttribution || slices.Contains(row.Issues, deviMonIncompleteAttribution)
 		if row.WeeklyUsedPoints != nil {
 			weekly.add(start, row.EndAt, *row.WeeklyUsedPoints)
 		}
@@ -203,17 +211,17 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 		}
 		weeklyPartial = weeklyPartial || row.WeeklyUsedPoints == nil || slices.Contains(row.Issues, "weekly_coverage_incomplete")
 		creditPartial = creditPartial || row.CreditUsed == nil || slices.Contains(row.Issues, "credit_coverage_incomplete")
-		if row.RevenueUSD == nil {
+		if row.PairedRevenueUSD == nil {
 			continue
 		}
 		switch {
 		case row.USDPerWeeklyPoint != nil && row.WeeklyUsedPoints != nil && row.WeeklyPriceSource == deviMonChannelObservedPrice:
 			weeklySample.add(start, row.EndAt, *row.WeeklyUsedPoints)
-			weeklySampleRevenue += *row.RevenueUSD
+			weeklySampleRevenue += *row.PairedRevenueUSD
 			summary.ValuatableIntervalCount++
 		case row.CreditUSDPerUnit != nil && row.CreditUsed != nil && row.CreditPriceSource == deviMonChannelObservedPrice:
 			creditSample.add(start, row.EndAt, *row.CreditUsed)
-			creditSampleRevenue += *row.RevenueUSD
+			creditSampleRevenue += *row.PairedRevenueUSD
 			summary.ValuatableIntervalCount++
 		}
 	}
@@ -268,6 +276,9 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	}
 	if unverifiedRevenue {
 		summary.Issues = append(summary.Issues, deviMonUnverifiedRevenue)
+	}
+	if incompleteAttribution {
+		summary.Issues = append(summary.Issues, deviMonIncompleteAttribution)
 	}
 	if weeklyPartial {
 		summary.Issues = append(summary.Issues, "weekly_coverage_incomplete")

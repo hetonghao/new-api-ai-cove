@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	DeviMonRevenueChannel   = 37
-	DeviMonMaxRevenueWindow = 8 * 24 * time.Hour
+	DeviMonRevenueChannel        = 37
+	DeviMonMaxRevenueWindow      = 8 * 24 * time.Hour
+	DeviMonIncompleteAttribution = "billing_attribution_incomplete"
 )
 
 type DeviMonSettlement struct {
@@ -22,6 +23,7 @@ type DeviMonSettlement struct {
 	WeeklyUsedPoints             *float64 `json:"weekly_used_points"`
 	CreditUsed                   *float64 `json:"credit_used"`
 	RevenueUSD                   *float64 `json:"revenue_usd"`
+	PairedRevenueUSD             *float64 `json:"paired_revenue_usd"`
 	RevenueQuota                 *int64   `json:"revenue_quota"`
 	RevenueChargeEntries         *int64   `json:"revenue_charge_entries"`
 	QuotaPerUSD                  *float64 `json:"quota_per_usd"`
@@ -40,6 +42,17 @@ type DeviMonSettlement struct {
 	PoolMatched                  bool     `json:"-"`
 	ConsumeLogEnabled            bool     `json:"-"`
 	Observations                 []byte   `json:"-"`
+	CredentialSnapshot           []byte   `json:"-"`
+	ReceiptScope                 string   `json:"-" gorm:"type:varchar(64)"`
+}
+
+func (row *DeviMonSettlement) AfterFind(_ *gorm.DB) error {
+	if row.PairedRevenueUSD == nil && (row.USDPerWeeklyPoint != nil || row.CreditUSDPerUnit != nil) {
+		row.USDPerWeeklyPoint, row.CreditUSDPerUnit = nil, nil
+		row.WeeklyPriceSource, row.CreditPriceSource = "unavailable", "unavailable"
+		row.Issues = append(row.Issues, DeviMonIncompleteAttribution)
+	}
+	return nil
 }
 
 func GetLatestDeviMonSettlement(ctx context.Context) (*DeviMonSettlement, error) {
@@ -68,13 +81,13 @@ func ListDeviMonSettlements(ctx context.Context, offset, limit int) ([]DeviMonSe
 		return nil, 0, err
 	}
 	rows := []DeviMonSettlement{}
-	err := query.Omit("observations").Order("end_at DESC").Offset(max(0, offset)).Limit(min(100, max(1, limit))).Find(&rows).Error
+	err := query.Omit("observations", "credential_snapshot").Order("end_at DESC").Offset(max(0, offset)).Limit(min(100, max(1, limit))).Find(&rows).Error
 	return rows, total, err
 }
 
 func GetDeviMonSettlementWindow(ctx context.Context, from, to int64) ([]DeviMonSettlement, error) {
 	var rows []DeviMonSettlement
-	err := DB.WithContext(ctx).Omit("observations").Where("end_at > ? AND end_at <= ?", from, to).
+	err := DB.WithContext(ctx).Omit("observations", "credential_snapshot").Where("end_at > ? AND end_at <= ?", from, to).
 		Order("end_at").Find(&rows).Error
 	return rows, err
 }
@@ -105,14 +118,33 @@ func GetDeviMonRevenueQuota(ctx context.Context, start, end int64) (quota, charg
 	return quota, charges, err
 }
 
-func HasDeviMonNonzeroRevenueEntries(ctx context.Context, start, end int64) (bool, error) {
+type DeviMonBilledEntry struct {
+	CreatedAt int64
+	Quota     int64
+	Type      int
+	Other     string
+}
+
+func ScanDeviMonBilledEntries(ctx context.Context, start, end int64, visit func(DeviMonBilledEntry) bool) (bool, error) {
 	query, err := deviMonRevenueQuery(ctx, start, end)
 	if err != nil {
 		return false, err
 	}
-	var entries []int
-	err = query.Where("quota <> 0").Limit(1).Pluck("quota", &entries).Error
-	return len(entries) > 0, err
+	rows, err := query.Select("created_at", "quota", "type", "other").Rows()
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var entry DeviMonBilledEntry
+		if err := rows.Scan(&entry.CreatedAt, &entry.Quota, &entry.Type, &entry.Other); err != nil {
+			return false, err
+		}
+		if !visit(entry) {
+			return false, nil
+		}
+	}
+	return rows.Err() == nil, rows.Err()
 }
 
 func deviMonRevenueQuery(ctx context.Context, start, end int64) (*gorm.DB, error) {
