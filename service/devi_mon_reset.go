@@ -112,7 +112,7 @@ func SetDeviMonAccountPolicy(ctx context.Context, change DeviMonPolicyChange) (*
 	if key == "" {
 		return nil, errors.New("CPA_MANAGEMENT_KEY is not configured")
 	}
-	files, devins, err := deviMonInventory(ctx, key)
+	files, devins, _, err := deviMonInventory(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func ConfirmDeviMonAccountReset(ctx context.Context, email, offerID string) (*De
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, deviMonRequestTimeout)
 	defer cancel()
-	files, devins, err := deviMonInventory(checkCtx, key)
+	files, devins, _, err := deviMonInventory(checkCtx, key)
 	if err != nil {
 		return nil, err
 	}

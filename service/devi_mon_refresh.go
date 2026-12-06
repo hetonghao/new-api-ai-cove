@@ -32,7 +32,7 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 	defer cancel()
 	started := time.Now().UnixMicro()
 	email = strings.ToLower(strings.TrimSpace(email))
-	files, devins, err := deviMonInventory(ctx, key)
+	files, devins, _, err := deviMonInventory(ctx, key)
 	if err != nil {
 		return err
 	}

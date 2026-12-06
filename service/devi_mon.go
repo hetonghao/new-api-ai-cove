@@ -73,6 +73,7 @@ type DeviMonAccount struct {
 	AutoEnableAfterReset bool                          `json:"auto_enable_after_reset"`
 	WaitingForQuotaReset bool                          `json:"waiting_for_quota_reset,omitempty"`
 	verifiedWeekly       bool
+	quotaObservedAtUS    int64
 	ResetOffer           *DeviMonResetOffer  `json:"reset_offer,omitempty"`
 	ResetOutcome         DeviMonResetOutcome `json:"reset_outcome,omitempty"`
 }
@@ -97,13 +98,15 @@ type DeviMonDevin struct {
 
 // DeviMonSnapshot is the last completed collection.
 type DeviMonSnapshot struct {
-	StartedAtUS     int64            `json:"started_at_us,omitempty"`
-	CollectedAt     int64            `json:"collected_at"`
-	DurationMS      int64            `json:"duration_ms"`
-	IntervalMinutes int              `json:"interval_minutes"`
-	Accounts        []DeviMonAccount `json:"accounts"`
-	UnpairedDevin   []DeviMonDevin   `json:"unpaired_devin"`
-	Errors          []string         `json:"errors"`
+	StartedAtUS            int64            `json:"started_at_us,omitempty"`
+	CollectedAt            int64            `json:"collected_at"`
+	DurationMS             int64            `json:"duration_ms"`
+	IntervalMinutes        int              `json:"interval_minutes"`
+	Accounts               []DeviMonAccount `json:"accounts"`
+	UnpairedDevin          []DeviMonDevin   `json:"unpaired_devin"`
+	Errors                 []string         `json:"errors"`
+	settlementPoolComplete bool
+	settlementAccounts     []deviMonSettlementAccount
 }
 
 // DeviMonKey returns the management key shared by both CPA instances.
@@ -175,7 +178,12 @@ func (deviMonTask) Run(ctx context.Context, task *model.SystemTask, runnerID str
 		failSystemTask(task, runnerID, err)
 		return
 	}
-	if err := model.FinishSystemTask(task.TaskID, runnerID, model.SystemTaskStatusSucceeded, snapshot, ""); err != nil {
+	if payload.AutoReset {
+		if err := finishScheduledDeviMon(ctx, task, runnerID, snapshot); err != nil {
+			failSystemTask(task, runnerID, err)
+			return
+		}
+	} else if err := model.FinishSystemTask(task.TaskID, runnerID, model.SystemTaskStatusSucceeded, snapshot, ""); err != nil {
 		logSystemTaskLockError(ctx, task, err)
 		return
 	}
@@ -262,7 +270,7 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		Errors:          []string{},
 	}
 
-	codexAccounts, devinByEmail, err := deviMonInventory(ctx, key)
+	codexAccounts, devinByEmail, completeDevinPool, err := deviMonInventory(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -275,6 +283,11 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		if paired[email] == 0 {
 			snapshot.UnpairedDevin = append(snapshot.UnpairedDevin, devin)
 		}
+	}
+	settle := autoUseCard && task != nil
+	if settle {
+		snapshot.settlementPoolComplete = completeDevinPool && len(snapshot.UnpairedDevin) == 0
+		snapshot.settlementAccounts = make([]deviMonSettlementAccount, 0, len(codexAccounts))
 	}
 	for i, file := range codexAccounts {
 		if i > 0 {
@@ -291,6 +304,12 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 			devin = DeviMonDevin{}
 		}
 		account, candidate := collectDeviMonAccount(ctx, key, file, devin)
+		accountKey := account.ResetKey
+		var settlement deviMonSettlementAccount
+		var devinCredential string
+		if settle && devin.name != "" && devin.authIndex != "" {
+			devinCredential = devin.pauseID()
+		}
 		if paired[email] != 1 {
 			account.ResetKey = ""
 		}
@@ -299,8 +318,14 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 			return nil, err
 		}
 		if candidate != nil && policy.AllowsCardUse(candidate.WindowEnd, account.ObservedAtUS) {
-			if autoUseCard && task != nil {
-				if _, err := redeemDeviMonCard(ctx, key, file, &account, candidate, devin, task); err != nil {
+			if settle {
+				before := account.settlementObservation(accountKey, devinCredential)
+				attempted, err := redeemDeviMonCard(ctx, key, file, &account, candidate, devin, task)
+				if attempted && account.ResetOutcome != deviMonResetRejected {
+					settlement.BeforeReset = &before
+					settlement.CardApplied = account.ResetOutcome == deviMonResetApplied
+				}
+				if err != nil {
 					logger.LogWarn(ctx, common.LogText("devin monitor: could not record reset for %s: %v", account.Email, err))
 				}
 			} else {
@@ -311,6 +336,11 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 			if err := reconcileDeviMonAvailability(ctx, key, &account, devin, policy, task); err != nil {
 				snapshot.Errors = append(snapshot.Errors, account.Email+": "+errDeviMonDevinStatusFailed.Error())
 			}
+		}
+		if settle {
+			settlement.Closing = account.settlementObservation(accountKey, devinCredential)
+			settlement.CardAttemptAt = policy.AttemptedAt
+			snapshot.settlementAccounts = append(snapshot.settlementAccounts, settlement)
 		}
 		snapshot.Accounts = append(snapshot.Accounts, account)
 	}
@@ -336,14 +366,14 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 	return snapshot, nil
 }
 
-func deviMonInventory(ctx context.Context, key string) ([]map[string]any, map[string]DeviMonDevin, error) {
+func deviMonInventory(ctx context.Context, key string) ([]map[string]any, map[string]DeviMonDevin, bool, error) {
 	codexFiles, err := deviMonAuthFiles(ctx, key, deviMonCodexBase)
 	if err != nil {
-		return nil, nil, fmt.Errorf("cpa-pro-2: %w", err)
+		return nil, nil, false, fmt.Errorf("cpa-pro-2: %w", err)
 	}
 	devinFiles, err := deviMonAuthFiles(ctx, key, deviMonDevinBase)
 	if err != nil {
-		return nil, nil, fmt.Errorf("cpa-pro-1: %w", err)
+		return nil, nil, false, fmt.Errorf("cpa-pro-1: %w", err)
 	}
 
 	// Accounts stored on the gateway join the CPA inventory and are read
@@ -351,10 +381,11 @@ func deviMonInventory(ctx context.Context, key string) ([]map[string]any, map[st
 	// shadowed so the switch never shows the same mailbox twice.
 	owned, err := model.GetDeviMonChatGPTAccounts(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	codexAccounts := deviMonMergeOwnedAccounts(filterDeviMonProvider(codexFiles, "codex"), owned)
-	return codexAccounts, deviMonDevinInventory(devinFiles), nil
+	devins := deviMonDevinInventory(devinFiles)
+	return codexAccounts, devins, len(devinFiles) == len(devins), nil
 }
 
 // deviMonNextGap returns the pause before the next account, in [min, max).
@@ -526,6 +557,7 @@ func readDeviMonAllowance(ctx context.Context, key string, file map[string]any, 
 func readDeviMonUsage(ctx context.Context, key string, file map[string]any, headers map[string]string, account *DeviMonAccount) {
 	account.UsedPercent, account.ResetAt = nil, nil
 	account.verifiedWeekly = false
+	account.quotaObservedAtUS = 0
 	account.Error = ""
 	usage, err := deviMonCredentialCall(ctx, key, file, deviMonUsageURL, headers)
 	if err != nil {
@@ -538,6 +570,7 @@ func readDeviMonUsage(ctx context.Context, key string, file map[string]any, head
 		return
 	}
 	account.verifiedWeekly = applyDeviMonUsage(account, usage)
+	account.quotaObservedAtUS = time.Now().UnixMicro()
 }
 
 func applyDeviMonUsage(account *DeviMonAccount, usage map[string]any) bool {

@@ -385,6 +385,7 @@ func migrateDB() error {
 		&SystemTask{},
 		&SystemTaskLock{},
 		&DeviMonAccountRefresh{},
+		&DeviMonSettlement{},
 		&DeviMonResetPolicy{},
 		&DeviMonChatGPTAccount{},
 		&CasbinRule{},

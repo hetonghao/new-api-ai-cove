@@ -4,8 +4,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -28,6 +30,37 @@ func GetDeviMonSnapshot(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, state)
+}
+
+func GetDeviMonSettlementSummary(c *gin.Context) {
+	summary, err := service.GetDeviMonSettlementSummary(c.Request.Context(), c.Query("window"), time.Now())
+	if errors.Is(err, service.ErrDeviMonSettlementWindow) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("failed to load Devin settlement summary: %v", err))
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to query statistics"))
+		return
+	}
+	common.ApiSuccess(c, summary)
+}
+
+func GetDeviMonSettlementHistory(c *gin.Context) {
+	page := common.GetPageQuery(c)
+	if page.Page < 1 || page.PageSize < 1 || page.Page > math.MaxInt/page.PageSize {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	rows, total, err := model.ListDeviMonSettlements(c.Request.Context(), page.GetStartIdx(), page.GetPageSize())
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("failed to load Devin settlement history: %v", err))
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to query statistics"))
+		return
+	}
+	page.SetTotal(int(total))
+	page.SetItems(rows)
+	common.ApiSuccess(c, page)
 }
 
 // A manual request only queues work. Closing the page cannot cancel the job.

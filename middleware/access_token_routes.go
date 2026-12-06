@@ -47,6 +47,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/image-compression-cache/stats":                       accessTokenSessionRule,
 	"POST /api/image-compression-cache/clear":                      accessTokenSessionRule,
 	"GET /api/devin-monitor":                                       accessTokenSessionRule,
+	"GET /api/devin-monitor/settlements/summary":                   accessTokenSessionRule,
+	"GET /api/devin-monitor/settlements/history":                   accessTokenSessionRule,
 	"POST /api/devin-monitor/collect":                              accessTokenSessionRule,
 	"GET /api/devin-monitor/accounts":                              accessTokenSessionRule,
 	"GET /api/devin-monitor/accounts/devin":                        accessTokenSessionRule,
