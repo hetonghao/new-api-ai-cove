@@ -129,6 +129,42 @@ func TestDeviMonRevenueUsesSeparateLogDatabaseAndHalfOpenInterval(t *testing.T) 
 			require.NoError(t, err)
 			require.EqualValues(t, 5500, quota)
 			require.EqualValues(t, 2, charges)
+			found, err := HasDeviMonNonzeroRevenueEntries(t.Context(), start+10, start+11)
+			require.NoError(t, err)
+			require.True(t, found, "the refund still contributes a nonzero entry")
+			found, err = HasDeviMonNonzeroRevenueEntries(t.Context(), end-2, end-1)
+			require.NoError(t, err)
+			require.False(t, found)
+		})
+	}
+}
+
+func TestDeviMonManualCardObservationDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := useSystemTaskMatrixDB(t, dialect)
+			ctx := t.Context()
+			require.NoError(t, db.AutoMigrate(&DeviMonResetPolicy{}))
+			t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(&DeviMonCardObservation{}, &DeviMonResetPolicy{})) })
+			require.NoError(t, SetDeviMonResetPolicy(ctx, "fixture-card-account", DeviMonUseCardOnExhaustion,
+				&DeviMonCardQuota{ObservedAtUS: 1790 * 1e6, UsedPercent: 10}))
+			for range 2 {
+				require.NoError(t, db.AutoMigrate(&DeviMonCardObservation{}))
+			}
+			before, after := 100.0, 0.0
+			row := DeviMonCardObservation{AccountKey: "fixture-card-account", AttemptedAtUS: 1800 * 1e6,
+				BeforeObservedAtUS: 1799 * 1e6, BeforeWindowEnd: 2000, BeforeUsedPercent: &before}
+			claimed, err := ClaimObservedDeviMonReset(ctx, &row, row.BeforeObservedAtUS)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			claimed, err = ClaimObservedDeviMonReset(ctx, &row, row.BeforeObservedAtUS)
+			require.NoError(t, err)
+			require.False(t, claimed)
+			row.AfterObservedAtUS, row.AfterWindowEnd, row.AfterUsedPercent = 1801*1e6, 3000, &after
+			require.NoError(t, FinishDeviMonCardObservation(ctx, &row))
+			observed, err := GetDeviMonCardObservations(ctx, 1799*1e6, 1802*1e6)
+			require.NoError(t, err)
+			require.Equal(t, []DeviMonCardObservation{row}, observed)
 		})
 	}
 }

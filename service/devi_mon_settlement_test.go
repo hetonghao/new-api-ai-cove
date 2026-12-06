@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestDeviMonSettlementUsesPerAccountDeltas(t *testing.T) {
@@ -153,6 +155,42 @@ func TestDeviMonSettlementSummaryWeightsOnlyMatchingSamples(t *testing.T) {
 	require.InDelta(t, 250*(38.0/70), *week.WeeklyCapacityUSD, 1e-9)
 	require.Equal(t, day.BalanceObservedAt, week.BalanceObservedAt)
 	require.Equal(t, day.CreditCapacityUSD, week.CreditCapacityUSD)
+	require.Len(t, day.Trend, 5)
+	require.Equal(t, cross.EndAt, day.Trend[0].EndAt)
+	require.Nil(t, day.Trend[0].USDPerWeeklyPoint)
+	require.Equal(t, latest.EndAt, day.Trend[4].EndAt)
+}
+
+func TestDeviMonBalanceExpiresWhenScheduledCollectionIsMissing(t *testing.T) {
+	truncate(t)
+	ctx := t.Context()
+	settings := operation_setting.GetDeviMonSettings()
+	t.Cleanup(func() { require.NoError(t, operation_setting.SetDeviMonSettings(settings)) })
+	require.NoError(t, operation_setting.SetDeviMonSettings(operation_setting.DeviMonSettings{IntervalMinutes: 60}))
+	end := time.Date(2026, 12, 7, 10, 2, 0, 0, time.UTC)
+	start := end.Add(-time.Hour).Unix()
+	row := model.DeviMonSettlement{TaskID: "balance-freshness", StartAt: &start, EndAt: end.Unix(), Status: "complete",
+		PoolMatched: true, BalanceObservedAt: end.Unix(), WeeklyRemainingPoints: ptrFloat(55),
+		WeeklyUsedPoints: ptrFloat(5), USDPerWeeklyPoint: ptrFloat(1), WeeklyPriceSource: deviMonChannelObservedPrice, RevenueUSD: ptrFloat(5)}
+	require.NoError(t, model.DB.Create(&row).Error)
+	fresh, err := GetDeviMonSettlementSummary(ctx, "24h", end.Add(30*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 55.0, *fresh.WeeklyCapacityUSD)
+	require.NoError(t, model.DB.Create(&model.SystemTask{TaskID: "next-scheduled", Type: model.SystemTaskTypeDevinMonitor,
+		Status: model.SystemTaskStatusRunning, LockedBy: "runner", UpdatedAt: end.Truncate(time.Hour).Add(time.Hour).Unix(), Payload: "{\"auto_reset\":true}"}).Error)
+	later := end.Add(70 * time.Minute)
+	require.NoError(t, model.DB.Create(&model.SystemTaskLock{Type: model.SystemTaskTypeDevinMonitor, TaskID: "next-scheduled",
+		LockedBy: "runner", LockedUntil: later.Unix() + 10}).Error)
+	stillRunning, err := GetDeviMonSettlementSummary(ctx, "24h", later)
+	require.NoError(t, err)
+	require.Equal(t, 55.0, *stillRunning.WeeklyCapacityUSD)
+	expired, err := GetDeviMonSettlementSummary(ctx, "24h", later.Add(time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, fresh.BalanceObservedAt, expired.BalanceObservedAt)
+	require.Equal(t, fresh.WeeklyRemainingPoints, expired.WeeklyRemainingPoints)
+	require.Nil(t, expired.WeeklyCapacityUSD)
+	require.Contains(t, expired.Issues, "balance_stale")
+	require.Equal(t, fresh.Trend, expired.Trend)
 }
 
 func TestDeviMonInitialMissingCollectionCountsWithoutInventingAnInterval(t *testing.T) {
@@ -177,6 +215,166 @@ func (transport deviMonSettlementTransport) RoundTrip(request *http.Request) (*h
 
 func TestDeviMonScheduledSettlementKeepsMissingRoundsAndFencesRetries(t *testing.T) {
 	synctest.Test(t, testDeviMonScheduledSettlementTimeline)
+}
+
+func TestDeviMonManualCardBoundariesSurviveUntilScheduledSettlement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		truncate(t)
+		ctx := t.Context()
+		h := deviMonTask{}
+		withSystemTaskRegistry(t, h)
+		settings, local := operation_setting.GetDeviMonSettings(), time.Local
+		t.Cleanup(func() { time.Local = local; require.NoError(t, operation_setting.SetDeviMonSettings(settings)) })
+		time.Local = time.UTC
+		require.NoError(t, operation_setting.SetDeviMonSettings(operation_setting.DeviMonSettings{IntervalMinutes: 60}))
+		t.Cleanup(deviMonReplaceBase(t, "http://card-observation.test"))
+		originalTransport := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = originalTransport })
+		day := time.Now().UTC().Truncate(24 * time.Hour)
+		windowEnd := day.Add(36 * time.Hour).Unix()
+		used, cards := 90, 0
+		const email = "card@example.test"
+		http.DefaultTransport = deviMonSettlementTransport(func(req *http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			if req.URL.Path == "/v0/management/auth-files" {
+				_, _ = fmt.Fprint(w, `{"files":[{"provider":"codex","email":"card@example.test","auth_index":"codex-idx","id_token":{"chatgpt_account_id":"codex-account"}}]}`)
+				return w.Result(), nil
+			}
+			var call struct{ URL string }
+			if err := common.DecodeJson(req.Body, &call); err != nil {
+				return nil, err
+			}
+			body := "{}"
+			switch call.URL {
+			case deviMonUsageURL:
+				body = fmt.Sprintf(`{"account_id":"codex-account","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_at":%d}},"credits":{"balance":"30"}}`, used, windowEnd)
+			case deviMonCardsURL:
+				body = fmt.Sprintf(`{"credits":[{"id":"fixture-card-%d","status":"available","expires_at":%q}]}`, cards, day.Add(48*time.Hour).Format(time.RFC3339))
+			case deviMonCardsURL + "/consume":
+				cards++
+				used = 0
+				windowEnd += deviMonWeeklySeconds
+				time.Sleep(time.Millisecond)
+				body = `{"code":"reset"}`
+			}
+			_, _ = fmt.Fprintf(w, `{"status_code":200,"body":%q}`, body)
+			return w.Result(), nil
+		})
+		at := func(hour, minute int) {
+			t.Helper()
+			time.Sleep(time.Until(day.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)))
+		}
+		collect := func(hour int) *model.DeviMonSettlement {
+			t.Helper()
+			at(hour, 0)
+			runSystemTaskScheduler(time.Now().Unix())
+			pending, err := model.GetActiveSystemTask(h.Type())
+			require.NoError(t, err)
+			require.NotNil(t, pending)
+			claimed, ok, err := model.ClaimSystemTask(pending.ID, pending.Type, "fixture", time.Now().Unix()+60)
+			require.NoError(t, err)
+			require.True(t, ok)
+			h.Run(ctx, claimed, "fixture")
+			row, err := model.GetLatestDeviMonSettlement(ctx)
+			require.NoError(t, err)
+			require.Equal(t, pending.TaskID, row.TaskID)
+			return row
+		}
+		card := func(hour, minute int) {
+			t.Helper()
+			at(hour, minute)
+			used = 100
+			require.NoError(t, RefreshDeviMonAccount(ctx, email))
+			state, err := GetDeviMonState()
+			require.NoError(t, err)
+			require.NotNil(t, state.Snapshot.Accounts[0].ResetOffer)
+			offer := state.Snapshot.Accounts[0].ResetOffer.ID
+			updated, err := ConfirmDeviMonAccountReset(ctx, email, offer)
+			require.NoError(t, err)
+			require.Equal(t, deviMonResetApplied, updated.ResetOutcome)
+			require.Equal(t, 0.0, *updated.UsedPercent)
+			_, err = ConfirmDeviMonAccountReset(ctx, email, offer)
+			require.ErrorIs(t, err, ErrDeviMonResetOfferChanged)
+		}
+		baseline := collect(10)
+		state, err := GetDeviMonState()
+		require.NoError(t, err)
+		saveDeviMonTestPolicy(t, email, state.Snapshot.Accounts[0].ResetKey, model.DeviMonUseCardOnExhaustion, nil)
+		card(10, 20)
+		used = 10
+		first := collect(11)
+		require.Equal(t, baseline.EndAt, *first.StartAt)
+		require.Equal(t, 20.0, *first.WeeklyUsedPoints)
+		require.Equal(t, 1, first.WeeklyComparableAccounts)
+		require.Nil(t, first.USDPerWeeklyPoint)
+		card(11, 15)
+		card(11, 35)
+		used = 10
+		second := collect(12)
+		require.Equal(t, first.EndAt, *second.StartAt)
+		require.Equal(t, 200.0, *second.WeeklyUsedPoints)
+		require.Equal(t, 1, second.WeeklyComparableAccounts)
+		_, total, err := model.ListDeviMonSettlements(ctx, 0, 10)
+		require.NoError(t, err)
+		require.EqualValues(t, 3, total)
+		require.Equal(t, 3, cards)
+		t.Logf("one manual reset=%.0f points; two manual resets=%.0f points; three scheduled rows", *first.WeeklyUsedPoints, *second.WeeklyUsedPoints)
+	})
+}
+
+func TestDeviMonManualCardLeavesAnUnverifiedGapAndDoesNotRepeatAlreadyObservedUsage(t *testing.T) {
+	const firstWindow, newWindow = 2000, 3000
+	prior := deviMonSettlementObservation{ObservedAtUS: 1000 * 1e6, WindowEnd: firstWindow, UsedPercent: ptrFloat(90)}
+	next := deviMonSettlementObservation{ObservedAtUS: 1300 * 1e6, WindowEnd: newWindow, UsedPercent: ptrFloat(5)}
+	card := model.DeviMonCardObservation{AttemptedAtUS: 1102 * 1e6, BeforeObservedAtUS: 1100 * 1e6,
+		BeforeWindowEnd: firstWindow, BeforeUsedPercent: ptrFloat(100)}
+	points, complete, reset := deviMonWeeklyWithManualCards(prior, next, 1102, []model.DeviMonCardObservation{card})
+	require.Equal(t, 10.0, points)
+	require.False(t, complete)
+	require.True(t, reset)
+	prior.ObservedAtUS, prior.WindowEnd, prior.UsedPercent = 1110*1e6, newWindow, ptrFloat(2)
+	card.AfterObservedAtUS, card.AfterWindowEnd, card.AfterUsedPercent = 1120*1e6, newWindow, ptrFloat(3)
+	points, complete, reset = deviMonWeeklyWithManualCards(prior, next, 1102, []model.DeviMonCardObservation{card})
+	require.Equal(t, 3.0, points)
+	require.True(t, complete)
+	require.False(t, reset)
+}
+
+func TestDeviMonSettlementKeepsBilledRevenueWhenObservationWindowDiffers(t *testing.T) {
+	truncate(t)
+	ctx := t.Context()
+	base := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
+	previousEnd := base.Add(2 * time.Minute).Unix()
+	currentEnd := base.Add(time.Hour + 2*time.Minute).Unix()
+	windowEnd := base.Add(24 * time.Hour).Unix()
+	previous := deviMonSettlementObservation{Key: "account", DevinCredential: "paired", ObservedAtUS: base.UnixMicro(), UsedPercent: ptrFloat(10), WindowEnd: windowEnd, CreditBalance: "30"}
+	closing := previous
+	closing.ObservedAtUS, closing.UsedPercent = base.Add(time.Hour).UnixMicro(), ptrFloat(12)
+	encoded, err := common.Marshal([]deviMonSettlementObservation{previous})
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Create(&model.DeviMonSettlement{TaskID: "observation-baseline", EndAt: previousEnd,
+		BalanceObservedAt: base.Unix(), Status: "baseline", Observations: encoded, PoolMatched: true, ConsumeLogEnabled: true,
+		QuotaPerUSD: ptrFloat(common.QuotaPerUnit)}).Error)
+	target := deviMonDevinBase
+	require.NoError(t, model.DB.Create(&model.Channel{Id: model.DeviMonRevenueChannel, BaseURL: &target}).Error)
+	for _, offset := range []time.Duration{time.Minute, 30 * time.Minute} {
+		require.NoError(t, model.LOG_DB.Create(&model.Log{ChannelId: model.DeviMonRevenueChannel, Type: model.LogTypeConsume,
+			Quota: 500000, CreatedAt: base.Add(offset).Unix()}).Error)
+	}
+	task, err := model.CreateSystemTask(model.SystemTaskTypeDevinMonitor, (deviMonTask{}).NewPayload(), nil)
+	require.NoError(t, err)
+	claimed, ok, err := model.ClaimSystemTask(task.ID, task.Type, "fixture", time.Now().Unix()+60)
+	require.NoError(t, err)
+	require.True(t, ok)
+	snapshot := &DeviMonSnapshot{CollectedAt: currentEnd, settlementPoolComplete: true,
+		settlementAccounts: []deviMonSettlementAccount{{Closing: closing}}}
+	require.NoError(t, finishScheduledDeviMon(ctx, claimed, "fixture", snapshot, nil, currentEnd))
+	row, err := model.GetLatestDeviMonSettlement(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2.0, *row.WeeklyUsedPoints)
+	require.EqualValues(t, 500000, *row.RevenueQuota)
+	require.Nil(t, row.USDPerWeeklyPoint)
+	require.Contains(t, row.Issues, "revenue_observation_window_unverified")
 }
 
 func testDeviMonScheduledSettlementTimeline(t *testing.T) {
@@ -311,8 +509,18 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 
 	charge(one, 500000)
 	used = 25
+	failedWrites, keepFailing := 0, false
+	callback := model.DB.Callback().Create()
+	require.NoError(t, callback.Before("gorm:create").Register("test_devin_transient_settlement_write", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "DeviMonSettlement" && (failedWrites == 0 || keepFailing) {
+			failedWrites++
+			_ = tx.AddError(errors.New("fixture transient settlement write failure"))
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, callback.Remove("test_devin_transient_settlement_write")) })
 	schedule(two)
 	second := run(model.SystemTaskStatusSucceeded)
+	require.Equal(t, 1, failedWrites)
 	valid := latest()
 	require.Equal(t, second.TaskID, valid.TaskID)
 	require.Equal(t, 15.0, *valid.WeeklyUsedPoints)
@@ -418,4 +626,25 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 		[]string{rows[0].TaskID, rows[1].TaskID, rows[2].TaskID, rows[3].TaskID, rows[4].TaskID, rows[5].TaskID})
 	t.Logf("02:00 usage=15, 03:00 missing and billed quota=%d, 04:00 re-established observations and billed quota=%d, 05:00 retry reports zero usage, 06:00 inventory failure and zero bill, intervals=%d, valuation samples=%d",
 		*missing.RevenueQuota, *resumed.RevenueQuota, summary.IntervalCount, summary.ValuatableIntervalCount)
+	keepFailing, inventoryFailure = true, false
+	seven := six.Add(time.Hour)
+	schedule(seven)
+	unwritten := claim("cannot-persist", time.Minute)
+	handler.Run(ctx, unwritten, "cannot-persist")
+	require.Equal(t, 4, failedWrites)
+	stillRunning, err := model.GetSystemTaskByTaskID(unwritten.TaskID)
+	require.NoError(t, err)
+	require.Equal(t, model.SystemTaskStatusRunning, stillRunning.Status)
+	require.Equal(t, failed.TaskID, latest().TaskID)
+	keepFailing = false
+	advance(seven.Add(time.Minute + time.Second))
+	require.NoError(t, model.ExpireStaleSystemTaskLocks(time.Now().Unix()))
+	schedule(time.Now().Add(deviMonInterruptedRetryDelay))
+	recovered := run(model.SystemTaskStatusSucceeded)
+	require.NoError(t, recovered.DecodePayload(&payload))
+	require.Equal(t, unwritten.TaskID, payload.RetryOf)
+	require.Equal(t, recovered.TaskID, latest().TaskID)
+	_, total, err = model.ListDeviMonSettlements(ctx, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 7, total)
 }

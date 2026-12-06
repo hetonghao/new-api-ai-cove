@@ -17,6 +17,7 @@ const (
 	deviMonChannelObservedPrice = "channel_observed"
 	deviMonUnavailablePrice     = "unavailable"
 	deviMonNoReadings           = "collection_no_readings"
+	deviMonUnverifiedRevenue    = "revenue_observation_window_unverified"
 )
 
 type deviMonSettlementObservation struct {
@@ -33,6 +34,7 @@ type deviMonSettlementAccount struct {
 	BeforeReset   *deviMonSettlementObservation
 	CardApplied   bool
 	CardAttemptAt int64
+	ManualCards   []model.DeviMonCardObservation
 }
 
 func (account DeviMonAccount) settlementObservation(key, credential string) deviMonSettlementObservation {
@@ -53,11 +55,11 @@ func (account DeviMonAccount) settlementObservation(key, credential string) devi
 	return reading
 }
 
-func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot, collectionErr error) error {
+func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot, collectionErr error, finishedAt int64) error {
 	row := model.DeviMonSettlement{TaskID: task.TaskID, Issues: []string{}}
 	var accounts []deviMonSettlementAccount
 	if collectionErr != nil {
-		row.EndAt = time.Now().Unix()
+		row.EndAt = finishedAt
 		row.Issues = append(row.Issues, "collection_failed")
 	} else {
 		row.EndAt, row.PoolMatched = snapshot.CollectedAt, snapshot.settlementPoolComplete
@@ -105,6 +107,9 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 		if err := common.Unmarshal(previous.Observations, &baseline); err != nil {
 			return err
 		}
+		if err := loadDeviMonManualCards(ctx, baseline, accounts); err != nil {
+			return err
+		}
 		switch {
 		case row.EndAt-previous.EndAt > int64(model.DeviMonMaxRevenueWindow/time.Second):
 			row.Issues = append(row.Issues, "revenue_window_too_wide")
@@ -129,7 +134,70 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 		}
 	}
 	settleDeviMonUsage(&row, previous != nil && previous.PoolMatched, baseline, accounts)
+	if (row.USDPerWeeklyPoint != nil || row.CreditUSDPerUnit != nil) && !deviMonRevenueCoversObservations(ctx, &row, baseline, readings) {
+		row.USDPerWeeklyPoint, row.CreditUSDPerUnit = nil, nil
+		row.WeeklyPriceSource, row.CreditPriceSource = deviMonUnavailablePrice, deviMonUnavailablePrice
+		row.Issues = append(row.Issues, deviMonUnverifiedRevenue)
+	}
 	return model.FinishDeviMonCollection(ctx, task.TaskID, runnerID, snapshot, &row, collectionErr)
+}
+
+func loadDeviMonManualCards(ctx context.Context, previous []deviMonSettlementObservation, accounts []deviMonSettlementAccount) error {
+	fromUS, toUS := int64(math.MaxInt64), int64(0)
+	for _, reading := range previous {
+		if reading.ObservedAtUS > 0 {
+			fromUS = min(fromUS, reading.ObservedAtUS)
+		}
+	}
+	for _, account := range accounts {
+		toUS = max(toUS, account.Closing.ObservedAtUS)
+		if account.BeforeReset != nil {
+			toUS = max(toUS, account.BeforeReset.ObservedAtUS)
+		}
+	}
+	if fromUS >= toUS || toUS-fromUS > model.DeviMonMaxRevenueWindow.Microseconds() {
+		return nil
+	}
+	rows, err := model.GetDeviMonCardObservations(ctx, fromUS-(4*deviMonRequestTimeout).Microseconds(), toUS)
+	if err != nil {
+		return err
+	}
+	byAccount := make(map[string][]model.DeviMonCardObservation)
+	for _, observation := range rows {
+		byAccount[observation.AccountKey] = append(byAccount[observation.AccountKey], observation)
+	}
+	for i := range accounts {
+		accounts[i].ManualCards = byAccount[accounts[i].Closing.Key]
+	}
+	return nil
+}
+
+func deviMonRevenueCoversObservations(ctx context.Context, row *model.DeviMonSettlement, previous, current []deviMonSettlementObservation) bool {
+	outerStart, safeStart := *row.StartAt, *row.StartAt
+	safeEnd, outerEnd := row.EndAt, row.EndAt
+	for _, reading := range previous {
+		outerStart = min(outerStart, reading.ObservedAtUS/1e6)
+		safeStart = max(safeStart, (reading.ObservedAtUS+999999)/1e6)
+	}
+	for _, reading := range current {
+		safeEnd = min(safeEnd, reading.ObservedAtUS/1e6)
+		outerEnd = max(outerEnd, (reading.ObservedAtUS+999999)/1e6)
+	}
+	if safeStart >= safeEnd || outerEnd > time.Now().Unix() || outerEnd-outerStart > int64(model.DeviMonMaxRevenueWindow/time.Second) {
+		return false
+	}
+	logCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, edge := range [][2]int64{{outerStart, safeStart}, {safeEnd, outerEnd}} {
+		if edge[0] >= edge[1] {
+			continue
+		}
+		hasEntries, err := model.HasDeviMonNonzeroRevenueEntries(logCtx, edge[0], edge[1])
+		if err != nil || hasEntries {
+			return false
+		}
+	}
+	return true
 }
 
 func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, previous []deviMonSettlementObservation, current []deviMonSettlementAccount) {
@@ -188,8 +256,7 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 		if account.BeforeReset != nil {
 			before = *account.BeforeReset
 		}
-		manualReset := account.CardAttemptAt > prior.ObservedAtUS/1e6 && account.CardAttemptAt <= before.ObservedAtUS/1e6
-		delta, complete, reset := deviMonWeeklyChange(prior, before, manualReset)
+		delta, complete, reset := deviMonWeeklyWithManualCards(prior, before, account.CardAttemptAt, account.ManualCards)
 		if account.BeforeReset != nil {
 			reset = true
 			if account.CardApplied && before.UsedPercent != nil && reading.UsedPercent != nil &&
@@ -304,6 +371,47 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 	default:
 		row.Issues = append(row.Issues, "no_observed_usage")
 	}
+}
+
+func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, lastAttempt int64, cards []model.DeviMonCardObservation) (float64, bool, bool) {
+	if prior.ObservedAtUS <= 0 || next.ObservedAtUS <= prior.ObservedAtUS {
+		return 0, false, false
+	}
+	anchor := prior
+	points, complete, reset := 0.0, true, false
+	matchedLastAttempt := false
+	for _, card := range cards {
+		if card.AttemptedAtUS > next.ObservedAtUS {
+			break
+		}
+		if card.AttemptedAtUS/1e6 == lastAttempt {
+			matchedLastAttempt = true
+		}
+		if card.Rejected || (card.AfterObservedAtUS > 0 && card.AfterObservedAtUS <= prior.ObservedAtUS) {
+			continue
+		}
+		beganBeforeBaseline := card.AttemptedAtUS <= prior.ObservedAtUS
+		if beganBeforeBaseline && card.AfterUsedPercent != nil && card.AfterWindowEnd != card.BeforeWindowEnd && prior.WindowEnd == card.AfterWindowEnd {
+			continue
+		}
+		reset = true
+		before := deviMonSettlementObservation{ObservedAtUS: card.BeforeObservedAtUS, WindowEnd: card.BeforeWindowEnd, UsedPercent: card.BeforeUsedPercent}
+		increment, comparable, _ := deviMonWeeklyChange(anchor, before, false)
+		points += increment
+		complete = complete && comparable
+		anchor = deviMonSettlementObservation{}
+		if card.AfterUsedPercent == nil || card.AfterObservedAtUS > next.ObservedAtUS {
+			complete = false
+			continue
+		}
+		anchor = deviMonSettlementObservation{ObservedAtUS: card.AfterObservedAtUS, WindowEnd: card.AfterWindowEnd, UsedPercent: card.AfterUsedPercent}
+		if !beganBeforeBaseline {
+			points += *card.AfterUsedPercent
+		}
+	}
+	unknownReset := !matchedLastAttempt && lastAttempt > prior.ObservedAtUS/1e6 && lastAttempt <= next.ObservedAtUS/1e6
+	delta, comparable, finalReset := deviMonWeeklyChange(anchor, next, unknownReset)
+	return points + delta, complete && comparable, reset || finalReset
 }
 
 func deviMonWeeklyChange(prior, next deviMonSettlementObservation, cardAttempt bool) (points float64, complete, reset bool) {

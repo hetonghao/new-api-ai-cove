@@ -231,7 +231,16 @@ func redeemDeviMonCard(ctx context.Context, key string, file map[string]any, acc
 	if err != nil {
 		return false, err
 	}
-	claimed, err := model.ClaimDeviMonReset(ctx, account.ResetKey, candidate.WindowEnd, account.ObservedAtUS, now.Unix(), task)
+	var claimed bool
+	var observation *model.DeviMonCardObservation
+	if task == nil {
+		before := account.settlementObservation(account.ResetKey, "")
+		observation = &model.DeviMonCardObservation{AccountKey: account.ResetKey, AttemptedAtUS: now.UnixMicro(),
+			BeforeObservedAtUS: before.ObservedAtUS, BeforeWindowEnd: candidate.WindowEnd, BeforeUsedPercent: before.UsedPercent}
+		claimed, err = model.ClaimObservedDeviMonReset(ctx, observation, account.ObservedAtUS)
+	} else {
+		claimed, err = model.ClaimDeviMonReset(ctx, account.ResetKey, candidate.WindowEnd, account.ObservedAtUS, now.Unix(), task)
+	}
 	if err != nil || !claimed {
 		return false, err
 	}
@@ -278,6 +287,19 @@ func redeemDeviMonCard(ctx context.Context, key string, file map[string]any, acc
 	// overlay must not restore the pre-reset status after the full task finishes.
 	saveCtx, cancelSave := context.WithTimeout(operationCtx, 5*time.Second)
 	defer cancelSave()
+	if observation != nil {
+		observation.Rejected = rejected
+		if outcome == deviMonResetApplied {
+			after := account.settlementObservation(account.ResetKey, "")
+			if after.UsedPercent != nil && observation.BeforeUsedPercent != nil && *after.UsedPercent < *observation.BeforeUsedPercent &&
+				after.ObservedAtUS >= observation.AttemptedAtUS && after.WindowEnd > after.ObservedAtUS/1e6 {
+				observation.AfterObservedAtUS, observation.AfterWindowEnd, observation.AfterUsedPercent = after.ObservedAtUS, after.WindowEnd, after.UsedPercent
+			}
+		}
+		if err := model.FinishDeviMonCardObservation(saveCtx, observation); err != nil {
+			logger.LogWarn(ctx, common.LogText("devin monitor: could not save reset observation: %v", err))
+		}
+	}
 	if err := saveDeviMonReading(saveCtx, account.Email, account.ObservedAtUS, deviMonReading{Account: account}); err != nil {
 		return true, errors.Join(policyErr, err)
 	}

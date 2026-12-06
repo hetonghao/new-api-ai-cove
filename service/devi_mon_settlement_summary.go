@@ -13,6 +13,7 @@ import (
 var ErrDeviMonSettlementWindow = errors.New("settlement window must be 24h or 7d")
 
 type DeviMonSettlementSummary struct {
+	Trend                        []DeviMonPricePoint      `json:"trend"`
 	Window                       string                   `json:"window"`
 	WindowStartAt                int64                    `json:"window_start_at"`
 	WindowEndAt                  int64                    `json:"window_end_at"`
@@ -57,6 +58,12 @@ type DeviMonSettlementSummary struct {
 	CreditRemaining              *float64                 `json:"credit_remaining"`
 	CreditCapacityUSD            *float64                 `json:"credit_capacity_usd"`
 	Issues                       []string                 `json:"issues"`
+}
+
+type DeviMonPricePoint struct {
+	EndAt             int64    `json:"end_at"`
+	USDPerWeeklyPoint *float64 `json:"usd_per_weekly_point"`
+	CreditUSDPerUnit  *float64 `json:"credit_usd_per_unit"`
 }
 
 type deviMonWindowCoverage struct {
@@ -117,11 +124,38 @@ func GetDeviMonSettlementSummary(ctx context.Context, window string, now time.Ti
 			summary.Issues = append(summary.Issues, "balance_stale")
 		}
 	}
+	if latest != nil && latest.BalanceObservedAt > 0 {
+		stale, err := deviMonBalanceExpired(ctx, latest.EndAt, now)
+		if err != nil {
+			return DeviMonSettlementSummary{}, err
+		}
+		if stale {
+			summary.WeeklyCapacityUSD, summary.CreditCapacityUSD = nil, nil
+			summary.Issues = append(summary.Issues, "balance_stale")
+		}
+	}
 	return summary, nil
 }
 
+func deviMonBalanceExpired(ctx context.Context, lastCollection int64, now time.Time) (bool, error) {
+	deadline := nextDeviMonCollection(time.Unix(lastCollection, 0).In(now.Location()), (deviMonTask{}).Interval()).Add(systemTaskLockTTL)
+	if !now.After(deadline) {
+		return false, nil
+	}
+	task, err := model.GetLatestSystemTask(model.SystemTaskTypeDevinMonitor)
+	if err != nil || task == nil || task.Status != model.SystemTaskStatusRunning || task.UpdatedAt <= lastCollection || task.UpdatedAt > deadline.Unix() {
+		return true, err
+	}
+	var payload deviMonTaskPayload
+	if task.DecodePayload(&payload) != nil || !payload.AutoReset {
+		return true, nil
+	}
+	live, err := model.HasLiveSystemTaskLease(ctx, task, now.Unix())
+	return !live, err
+}
+
 func summarizeDeviMonSettlements(window string, from, to int64, latest *model.DeviMonSettlement, rows []model.DeviMonSettlement) DeviMonSettlementSummary {
-	summary := DeviMonSettlementSummary{Window: window, WindowStartAt: from, WindowEndAt: to, Latest: latest,
+	summary := DeviMonSettlementSummary{Window: window, WindowStartAt: from, WindowEndAt: to, Latest: latest, Trend: []DeviMonPricePoint{},
 		WeeklyPriceSource: deviMonUnavailablePrice, CreditPriceSource: deviMonUnavailablePrice, Issues: []string{}}
 	if latest == nil {
 		summary.Issues = append(summary.Issues, "no_history")
@@ -133,9 +167,17 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	}
 	var revenue, weekly, credit, weeklySample, creditSample deviMonWindowCoverage
 	weeklySampleRevenue, creditSampleRevenue := 0.0, 0.0
-	clipped, missingReadings, weeklyPartial, creditPartial := false, false, false, false
+	clipped, missingReadings, weeklyPartial, creditPartial, unverifiedRevenue := false, false, false, false, false
 	for _, row := range rows {
-		if row.Status == "baseline" || row.EndAt <= from || row.EndAt > to {
+		if row.EndAt <= from || row.EndAt > to {
+			continue
+		}
+		point := DeviMonPricePoint{EndAt: row.EndAt}
+		if row.Status != "baseline" && row.StartAt != nil && *row.StartAt >= from {
+			point.USDPerWeeklyPoint, point.CreditUSDPerUnit = row.USDPerWeeklyPoint, row.CreditUSDPerUnit
+		}
+		summary.Trend = append(summary.Trend, point)
+		if row.Status == "baseline" {
 			continue
 		}
 		summary.IntervalCount++
@@ -152,6 +194,7 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 		if row.RevenueUSD != nil {
 			revenue.add(start, row.EndAt, *row.RevenueUSD)
 		}
+		unverifiedRevenue = unverifiedRevenue || slices.Contains(row.Issues, deviMonUnverifiedRevenue)
 		if row.WeeklyUsedPoints != nil {
 			weekly.add(start, row.EndAt, *row.WeeklyUsedPoints)
 		}
@@ -222,6 +265,9 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	}
 	if revenue.seconds < to-from {
 		summary.Issues = append(summary.Issues, "revenue_window_partial")
+	}
+	if unverifiedRevenue {
+		summary.Issues = append(summary.Issues, deviMonUnverifiedRevenue)
 	}
 	if weeklyPartial {
 		summary.Issues = append(summary.Issues, "weekly_coverage_incomplete")

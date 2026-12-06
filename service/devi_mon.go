@@ -174,17 +174,18 @@ func (deviMonTask) Run(ctx context.Context, task *model.SystemTask, runnerID str
 		return
 	}
 	snapshot, collectionErr := collectDeviMon(ctx, task, payload.AutoReset)
-	if collectionErr != nil && (!payload.AutoReset || ctx.Err() != nil) {
+	if collectionErr != nil && !payload.AutoReset {
 		failSystemTask(task, runnerID, collectionErr)
 		return
 	}
 	if payload.AutoReset {
-		if err := finishScheduledDeviMon(ctx, task, runnerID, snapshot, collectionErr); err != nil {
-			if errors.Is(err, model.ErrSystemTaskLockLost) {
-				logSystemTaskLockError(ctx, task, err)
-			} else {
-				failSystemTask(task, runnerID, errors.Join(collectionErr, err))
-			}
+		if ctx.Err() != nil {
+			logSystemTaskLockError(ctx, task, ctx.Err())
+			return
+		}
+		finishedAt := time.Now().Unix()
+		if err := persistScheduledDeviMon(ctx, task, runnerID, snapshot, collectionErr, finishedAt); err != nil {
+			logSystemTaskLockError(ctx, task, err)
 			return
 		}
 		if collectionErr != nil {
@@ -197,6 +198,22 @@ func (deviMonTask) Run(ctx context.Context, task *model.SystemTask, runnerID str
 	}
 	if err := model.DeleteDeviMonRefreshesBefore(snapshot.StartedAtUS); err != nil {
 		logger.LogWarn(ctx, common.LogText("devin monitor: could not prune old account refreshes: %v", err))
+	}
+}
+
+func persistScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot, collectionErr error, finishedAt int64) error {
+	for attempt := 0; ; attempt++ {
+		err := finishScheduledDeviMon(ctx, task, runnerID, snapshot, collectionErr, finishedAt)
+		if err == nil || errors.Is(err, model.ErrSystemTaskLockLost) || attempt == 2 {
+			return err
+		}
+		pause := time.NewTimer(time.Duration(attempt+1) * 100 * time.Millisecond)
+		select {
+		case <-pause.C:
+		case <-ctx.Done():
+			pause.Stop()
+			return ctx.Err()
+		}
 	}
 }
 

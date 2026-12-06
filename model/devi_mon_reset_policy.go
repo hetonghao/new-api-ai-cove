@@ -216,7 +216,10 @@ func ForgetDeviMonQuotaPause(ctx context.Context, credential string) error {
 // The claim is durable before the POST: another node must not spend a second
 // card from the same reading even if the first response was lost.
 func ClaimDeviMonReset(ctx context.Context, accountKey string, windowEnd, observedAtUS, now int64, task *SystemTask) (bool, error) {
-	db := DB.WithContext(ctx)
+	return claimDeviMonReset(DB.WithContext(ctx), accountKey, windowEnd, observedAtUS, now, task)
+}
+
+func claimDeviMonReset(db *gorm.DB, accountKey string, windowEnd, observedAtUS, now int64, task *SystemTask) (bool, error) {
 	claim := db.Model(&DeviMonResetPolicy{}).
 		Where("account_key = ? AND enabled = ? AND silent_on_exhaustion = ? AND attempted_window_end < ? AND attempted_at <= ?", accountKey, true, false, windowEnd, now-deviMonResetAttemptGapSeconds).
 		Where("waiting_for_quota_reset = ? AND card_quota_observed_at_us <= ?", false, observedAtUS)

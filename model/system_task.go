@@ -567,6 +567,13 @@ func ReleaseSystemTaskLock(taskID string, lockedBy string) error {
 	return result.Error
 }
 
+func HasLiveSystemTaskLease(ctx context.Context, task *SystemTask, at int64) (bool, error) {
+	var count int64
+	err := DB.WithContext(ctx).Model(&SystemTaskLock{}).Where("type = ? AND task_id = ? AND locked_by = ? AND locked_until >= ?",
+		task.Type, task.TaskID, task.LockedBy, at).Count(&count).Error
+	return count == 1, err
+}
+
 func FinishSystemTask(taskID string, lockedBy string, status SystemTaskStatus, resultPayload any, errorMessage string) error {
 	return finishSystemTask(DB, taskID, lockedBy, status, resultPayload, errorMessage)
 }

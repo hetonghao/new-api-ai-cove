@@ -96,22 +96,38 @@ func FinishDeviMonCollection(ctx context.Context, taskID, runnerID string, snaps
 }
 
 func GetDeviMonRevenueQuota(ctx context.Context, start, end int64) (quota, charges int64, err error) {
+	query, err := deviMonRevenueQuery(ctx, start, end)
+	if err != nil {
+		return 0, 0, err
+	}
+	err = query.Select("COALESCE(SUM(CASE WHEN type = ? THEN -quota ELSE quota END), 0) AS net_quota, "+
+		"COALESCE(SUM(CASE WHEN type = ? THEN 1 ELSE 0 END), 0) AS charge_entries", LogTypeRefund, LogTypeConsume).Row().Scan(&quota, &charges)
+	return quota, charges, err
+}
+
+func HasDeviMonNonzeroRevenueEntries(ctx context.Context, start, end int64) (bool, error) {
+	query, err := deviMonRevenueQuery(ctx, start, end)
+	if err != nil {
+		return false, err
+	}
+	var entries []int
+	err = query.Where("quota <> 0").Limit(1).Pluck("quota", &entries).Error
+	return len(entries) > 0, err
+}
+
+func deviMonRevenueQuery(ctx context.Context, start, end int64) (*gorm.DB, error) {
 	if start <= 0 || end <= start || end-start > int64(DeviMonMaxRevenueWindow/time.Second) {
-		return 0, 0, errors.New("invalid Devin revenue interval")
+		return nil, errors.New("invalid Devin revenue interval")
 	}
 	if LOG_DB == nil {
-		return 0, 0, errors.New("log database unavailable")
+		return nil, errors.New("log database unavailable")
 	}
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		if days := clickHouseLogTTLDays(); days > 0 && start < time.Now().UTC().AddDate(0, 0, -days).Unix() {
-			return 0, 0, errors.New("Devin revenue interval precedes log retention")
+			return nil, errors.New("Devin revenue interval precedes log retention")
 		}
 	}
-	var total struct{ NetQuota, ChargeEntries int64 }
-	err = LOG_DB.WithContext(ctx).Model(&Log{}).
-		Select("COALESCE(SUM(CASE WHEN type = ? THEN -quota ELSE quota END), 0) AS net_quota, "+
-			"COALESCE(SUM(CASE WHEN type = ? THEN 1 ELSE 0 END), 0) AS charge_entries", LogTypeRefund, LogTypeConsume).
+	return LOG_DB.WithContext(ctx).Model(&Log{}).
 		Where("created_at >= ? AND created_at < ? AND channel_id = ? AND type IN ?",
-			start, end, DeviMonRevenueChannel, []int{LogTypeConsume, LogTypeRefund}).Scan(&total).Error
-	return total.NetQuota, total.ChargeEntries, err
+			start, end, DeviMonRevenueChannel, []int{LogTypeConsume, LogTypeRefund}), nil
 }

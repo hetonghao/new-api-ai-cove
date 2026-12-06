@@ -64,6 +64,7 @@ func TestMain(m *testing.M) {
 		&model.SystemTask{},
 		&model.SystemTaskLock{},
 		&model.DeviMonAccountRefresh{},
+		&model.DeviMonCardObservation{},
 		&model.DeviMonSettlement{},
 		&model.DeviMonResetPolicy{},
 		&model.DeviMonChatGPTAccount{},
@@ -90,6 +91,7 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM top_ups")
 		model.DB.Exec("DELETE FROM user_subscriptions")
 		model.DB.Exec("DELETE FROM devi_mon_account_refreshes")
+		model.DB.Exec("DELETE FROM devi_mon_card_observations")
 		model.DB.Exec("DELETE FROM devi_mon_settlements")
 		model.DB.Exec("DELETE FROM devi_mon_reset_policies")
 		model.DB.Exec("DELETE FROM system_task_locks")
