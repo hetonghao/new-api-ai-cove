@@ -404,10 +404,11 @@ func deviMonWeeklyChange(prior, next deviMonSettlementObservation, cardAttempt b
 	if prior.WindowEnd == next.WindowEnd && !cardAttempt && *next.UsedPercent >= *prior.UsedPercent {
 		return *next.UsedPercent - *prior.UsedPercent, true, false
 	}
+	oldWindowStart := prior.WindowEnd - deviMonWeeklySeconds
 	newWindowStart := next.WindowEnd - deviMonWeeklySeconds
 	if newWindowStart >= prior.WindowEnd && newWindowStart <= next.ObservedAtUS/1e6 {
 		completeRollover := !cardAttempt && newWindowStart == prior.WindowEnd && *prior.UsedPercent == 100 &&
-			next.ObservedAtUS-prior.ObservedAtUS < int64(deviMonWeeklySeconds)*1e6
+			prior.ObservedAtUS/1e6 >= oldWindowStart
 		if *next.UsedPercent < *prior.UsedPercent || (completeRollover && *next.UsedPercent == 100) {
 			return *next.UsedPercent, completeRollover, true
 		}

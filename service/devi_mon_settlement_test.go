@@ -113,23 +113,39 @@ func TestDeviMonSettlementUsesResetEvidenceAndKeepsGaps(t *testing.T) {
 	require.Equal(t, "partial", row.Status)
 
 	for _, tc := range []struct {
-		name         string
-		priorUsed    float64
-		windowOffset int64
-		cardAttempt  int64
+		name          string
+		priorUsed     float64
+		windowOffset  int64
+		priorOffset   int64
+		closingOffset int64
+		cardAttempt   int64
+		want          *float64
 	}{
+		{name: "full consecutive windows exactly 10080 minutes apart", priorUsed: 100, want: ptrFloat(100)},
+		{name: "full consecutive windows with a slightly later read", priorUsed: 100, closingOffset: 43, want: ptrFloat(100)},
+		{name: "full consecutive windows with a slightly earlier read", priorUsed: 100, closingOffset: -43, want: ptrFloat(100)},
 		{name: "old window only partly observed", priorUsed: 95},
 		{name: "missed weekly window", priorUsed: 100, windowOffset: deviMonWeeklySeconds},
-		{name: "unknown card outcome", priorUsed: 100, cardAttempt: end - 20},
+		{name: "overlapping reported windows", priorUsed: 100, windowOffset: -1},
+		{name: "baseline before its reported window", priorUsed: 100, priorOffset: -deviMonWeeklySeconds},
+		{name: "closing read before its reported window", priorUsed: 100, closingOffset: 3600 - deviMonWeeklySeconds - 1},
+		{name: "unknown card outcome", priorUsed: 100, cardAttempt: oldWindow + 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prior := reading(start-6, oldWindow, tc.priorUsed)
-			next := reading(end-3+tc.windowOffset, newWindow+tc.windowOffset, 100)
-			row := model.DeviMonSettlement{StartAt: &start, EndAt: end + tc.windowOffset, PoolMatched: true}
+			start, end := oldWindow-3600+tc.priorOffset, newWindow-3600+tc.windowOffset+tc.closingOffset
+			prior := reading(start, oldWindow, tc.priorUsed)
+			next := reading(end, newWindow+tc.windowOffset, 100)
+			row := model.DeviMonSettlement{StartAt: &start, EndAt: end, PoolMatched: true}
 			settleDeviMonUsage(&row, true, []deviMonSettlementObservation{prior}, []deviMonSettlementAccount{{Closing: next, CardAttemptAt: tc.cardAttempt}})
-			require.Nil(t, row.WeeklyUsedPoints)
-			require.Zero(t, row.WeeklyComparableAccounts)
-			require.Contains(t, row.Issues, "weekly_coverage_incomplete")
+			require.Equal(t, tc.want, row.WeeklyUsedPoints)
+			if tc.want == nil {
+				require.Zero(t, row.WeeklyComparableAccounts)
+				require.Contains(t, row.Issues, "weekly_coverage_incomplete")
+			} else {
+				require.Equal(t, 1, row.WeeklyComparableAccounts)
+				require.Contains(t, row.Issues, "weekly_reset_in_interval")
+				require.Nil(t, row.USDPerWeeklyPoint)
+			}
 		})
 	}
 }

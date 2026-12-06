@@ -1,12 +1,16 @@
 package service
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -18,12 +22,14 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
 
 func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 	const userID, tokenID, wallet, reserved = 47, 49, 10_000_000, 1_000_000
+	const tokenKey = "settlement-fixture"
 	t.Setenv("CPA_DEVIN_ATTRIBUTION_KEY", strings.Repeat("61", 32))
 	key := cpareceipt.Key()
 	digest := cpareceipt.CredentialDigest(key, "0011223344556677")
@@ -37,10 +43,34 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 		{name: "final debit succeeded", quota: 3_500_000, wantPairedUSD: 7},
 		{name: "only pre-consume succeeded", quota: 3_500_000, fundFailed: true},
 		{name: "zero log quota with failed refund", fundFailed: true},
-		{name: "wallet adjustment only queued", quota: 3_500_000, batch: true},
-		{name: "fully prepaid with batch enabled", quota: reserved, batch: true, wantPairedUSD: 2},
+		{name: "Redis batch accepts a wallet adjustment", quota: 3_500_000, batch: true, wantPairedUSD: 7},
+		{name: "Redis batch accepts an exact reservation", quota: reserved, batch: true, wantPairedUSD: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.batch {
+				addr := os.Getenv("TEST_DEVIN_REDIS_ADDR")
+				if addr == "" {
+					t.Skip("TEST_DEVIN_REDIS_ADDR must point to a disposable local Redis server")
+				}
+				host, _, err := net.SplitHostPort(addr)
+				require.NoError(t, err)
+				require.True(t, net.ParseIP(host).IsLoopback())
+				client := redis.NewClient(&redis.Options{Addr: addr, DB: 15})
+				t.Cleanup(func() { require.NoError(t, client.Close()) })
+				require.NoError(t, client.Ping(t.Context()).Err())
+				keys := []string{fmt.Sprintf("user:%d", userID), "token:" + common.GenerateHMAC(tokenKey)}
+				count, err := client.Exists(t.Context(), keys...).Result()
+				require.NoError(t, err)
+				require.Zero(t, count, "Redis fixture keys must be empty")
+				oldEnabled, oldClient := common.RedisEnabled, common.RDB
+				common.RedisEnabled, common.RDB = true, client
+				t.Cleanup(func() {
+					common.RedisEnabled, common.RDB = oldEnabled, oldClient
+					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+					defer cancel()
+					require.NoError(t, client.Del(ctx, keys...).Err())
+				})
+			}
 			oldBatch := common.BatchUpdateEnabled
 			common.BatchUpdateEnabled = tc.batch
 			t.Cleanup(func() { common.BatchUpdateEnabled = oldBatch })
@@ -52,7 +82,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 				require.NoError(t, modelDB.Unscoped().Delete(&model.Channel{}, model.DeviMonRevenueChannel).Error)
 			})
 			seedUser(t, userID, wallet)
-			seedToken(t, tokenID, userID, "settlement-fixture", wallet)
+			seedToken(t, tokenID, userID, tokenKey, wallet)
 			seedChannel(t, model.DeviMonRevenueChannel)
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
@@ -66,13 +96,18 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			challenge.Observe(parts[0] + "." + digest + "." + hex.EncodeToString(mac.Sum(nil)))
 			require.Equal(t, digest, challenge.Digest())
 			info := &relaycommon.RelayInfo{
-				UserId: userID, TokenId: tokenID, TokenKey: "settlement-fixture", ForcePreConsume: true,
+				UserId: userID, TokenId: tokenID, TokenKey: tokenKey, ForcePreConsume: true,
 				UserSetting: dto.UserSetting{BillingPreference: "wallet_only"}, OriginModelName: "settlement-fixture",
 				ChannelMeta: &relaycommon.ChannelMeta{ChannelId: model.DeviMonRevenueChannel}, CPAReceipt: challenge,
 				StartTime: time.Now(), PriceData: types.PriceData{ModelRatio: 1, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1}},
 			}
 			require.Nil(t, PreConsumeBilling(ctx, reserved, info))
 			require.Equal(t, reserved, info.Billing.GetPreConsumedQuota())
+			if tc.batch {
+				quota, err := model.GetUserQuota(userID, false)
+				require.NoError(t, err)
+				require.Equal(t, wallet-reserved, quota)
+			}
 			if tc.fundFailed {
 				updates := model.DB.Callback().Update()
 				const failure = "test_devin_wallet_adjustment_failure"
@@ -85,6 +120,13 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 				t.Cleanup(func() { require.NoError(t, updates.Remove(failure)) })
 			}
 			PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: tc.quota, TotalTokens: tc.quota}, nil)
+			if tc.batch {
+				require.Eventually(t, func() bool {
+					quota, err := model.GetUserQuota(userID, false)
+					token, tokenErr := model.GetTokenByKey(tokenKey, false)
+					return err == nil && quota == wallet-tc.quota && tokenErr == nil && token.RemainQuota == wallet-tc.quota
+				}, 3*time.Second, 10*time.Millisecond)
+			}
 			var logs []model.Log
 			require.NoError(t, logDB.Where("user_id = ?", userID).Find(&logs).Error)
 			require.Len(t, logs, 1)
@@ -93,21 +135,23 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			require.Equal(t, tc.quota, log.Quota)
 			remaining, err := model.GetUserQuota(userID, true)
 			require.NoError(t, err)
-			charged := tc.quota
-			unconfirmed := tc.wantPairedUSD == 0
-			if unconfirmed {
-				charged = reserved
+			wantWallet := wallet - tc.quota
+			if tc.batch {
+				wantWallet = wallet
+			} else if tc.fundFailed {
+				wantWallet = wallet - reserved
 			}
-			require.Equal(t, wallet-charged, remaining)
+			require.Equal(t, wantWallet, remaining)
 			var metadata struct {
 				Admin map[string]any `json:"admin_info"`
 			}
 			require.NoError(t, common.UnmarshalJsonStr(log.Other, &metadata))
-			if unconfirmed {
+			if tc.fundFailed {
 				require.NotContains(t, metadata.Admin, cpareceipt.LogField)
 				require.Equal(t, true, metadata.Admin["cpa_devin_settlement_unconfirmed"])
 			} else {
 				require.Equal(t, digest, metadata.Admin[cpareceipt.LogField])
+				require.NotContains(t, metadata.Admin, "cpa_devin_settlement_unconfirmed")
 			}
 
 			start, end := log.CreatedAt-60, log.CreatedAt+1
@@ -127,7 +171,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			paired, issue := pairedDeviMonRevenue(t.Context(), &row, &previous, oldReads, []deviMonSettlementObservation{next})
 			row.PairedRevenueUSD = paired
 			settleDeviMonUsage(&row, true, oldReads, []deviMonSettlementAccount{{Closing: next}})
-			if unconfirmed {
+			if tc.fundFailed {
 				require.Equal(t, model.DeviMonIncompleteAttribution, issue)
 				require.Nil(t, paired)
 				require.Nil(t, row.USDPerWeeklyPoint)
