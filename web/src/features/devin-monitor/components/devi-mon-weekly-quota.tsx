@@ -62,6 +62,13 @@ export function DeviMonWeeklyQuota(props: {
     retry: false,
     staleTime: 60_000,
   })
+  // Opening the summary revalidates a stale view, so a page left open for hours
+  // cannot keep showing a capacity the backend already expired. A fresh view is
+  // left alone so hovering repeatedly does not refetch.
+  const openSummary = (next: boolean) => {
+    setOpen(next)
+    if (next && summary.isStale) void summary.refetch()
+  }
 
   let totalUsed = 0
   let count = 0
@@ -81,7 +88,9 @@ export function DeviMonWeeklyQuota(props: {
     }
   }
 
-  const data = summary.data
+  // While the revalidation is in flight the stored capacity may already be
+  // expired, so it reads pending instead of flashing the old amount.
+  const data = summary.isFetching ? undefined : summary.data
   const weeklyPrice = data
     ? observedPrice(data.weekly_price_source, data.usd_per_weekly_point)
     : null
@@ -103,7 +112,7 @@ export function DeviMonWeeklyQuota(props: {
   return (
     <Popover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={openSummary}
       triggerId={triggerId}
       modal={false}
     >
@@ -113,7 +122,7 @@ export function DeviMonWeeklyQuota(props: {
         delay={120}
         closeDelay={120}
         onFocus={(event) => {
-          if (event.currentTarget.matches(':focus-visible')) setOpen(true)
+          if (event.currentTarget.matches(':focus-visible')) openSummary(true)
         }}
         onClick={() => {
           if (props.onOpenHistory) props.onOpenHistory()

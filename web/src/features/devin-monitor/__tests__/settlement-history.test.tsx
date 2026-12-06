@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosAdapter } from 'axios'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -388,6 +388,92 @@ describe('settlement history panel', () => {
     expect(
       popover.getByText('Activate the icon to open the collection history.')
     ).toBeVisible()
+  })
+
+  it('revalidates an expired hover summary and shows the stale balance as pending', async () => {
+    const reads: string[] = []
+    let expired = false
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.defaults.adapter = (async (config) => {
+      const url = config.url ?? ''
+      if (url.endsWith('/settlements/summary')) {
+        reads.push('summary')
+        // The second read is the one taken after the view went stale.
+        data = expired
+          ? summary({
+              weekly_capacity_usd: null,
+              credit_capacity_usd: null,
+              issues: ['balance_stale'],
+            })
+          : summary()
+      } else if (url.endsWith('/settlements/history')) {
+        data = { page: 1, page_size: 20, total: 0, items: [] }
+      } else {
+        data = {
+          snapshot: null,
+          collecting: false,
+          next_run_at: 0,
+          configured: true,
+        }
+      }
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }) as AxiosAdapter
+    let data: unknown
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DeviMonPage sort={DEFAULT_DEVIN_SORT} onSortChange={() => {}} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.hover(trigger)
+    const popover = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    expect(popover.getByText('$50.00')).toBeVisible()
+    const firstReads = reads.length
+
+    // The page stays open past the stale window, then the balance expires.
+    expired = true
+    // Advance past the 60s stale window so the next open must revalidate.
+    await act(async () => {
+      vi.advanceTimersByTime(120_000)
+    })
+    await user.unhover(trigger)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Overall weekly allowance' })
+      ).toBeNull()
+    )
+    await user.hover(trigger)
+
+    // Hovering again refetches instead of keeping the expired capacity.
+    await waitFor(() => expect(reads.length).toBeGreaterThan(firstReads))
+    const reopened = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    await waitFor(() =>
+      expect(reopened.queryByText('$50.00')).toBeNull()
+    )
+    // The expired capacity reads pending while the rest of the summary stays.
+    expect(reopened.getAllByText('Pending estimate')).toHaveLength(2)
+    expect(
+      reopened.getByText('USD per weekly point (24h, estimate)')
+    ).toBeVisible()
+    expect(reopened.getByText('Account average')).toBeVisible()
+    vi.useRealTimers()
   })
 
   it('opens the summary from the keyboard', async () => {

@@ -9026,9 +9026,9 @@
     "The first interval in this window starts before the window.": "本視窗首個區間起點早於視窗。",
     "Billed revenue does not cover the whole window.": "計費收入未覆蓋整個視窗。",
     "Last valid balance at": "上次有效餘額時間",
-    "{{shown}} of {{total}} records on this page fall inside the selected range.": "本頁 {{total}} 條記錄中有 {{shown}} 條落在所選範圍內。"
-  },
-  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "計費落在帳號觀察視窗之外，單價待估，帳單與用量照常顯示。",
-  "The bill cannot be paired to the accounts yet, so the amount is pending.": "帳單暫時無法與帳號配對，金額待估。",
-  "Paired": "配對"
+    "{{shown}} of {{total}} records on this page fall inside the selected range.": "本頁 {{total}} 條記錄中有 {{shown}} 條落在所選範圍內。",
+    "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "計費落在帳號觀察視窗之外，單價待估，帳單與用量照常顯示。",
+    "The bill cannot be paired to the accounts yet, so the amount is pending.": "帳單暫時無法與帳號配對，金額待估。",
+    "Paired": "配對"
+  }
 }
