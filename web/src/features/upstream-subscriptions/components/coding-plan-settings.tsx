@@ -159,11 +159,11 @@ export function CodingPlanSettings() {
           <Field orientation='horizontal'>
             <FieldContent>
               <FieldLabel id={`${id}-scope-label`} htmlFor={`${id}-scope`}>
-                {t('Calculate top-up within group and model')}
+                {t('Limit top-up comparisons by group, model and priority')}
               </FieldLabel>
               <FieldDescription id={`${id}-scope-help`}>
                 {t(
-                  'When enabled, compare subscriptions in the same group, model and priority. Otherwise compare all enabled subscription channels.'
+                  'When off, comparisons are not limited by group, model or priority.'
                 )}
               </FieldDescription>
             </FieldContent>

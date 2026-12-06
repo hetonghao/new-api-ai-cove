@@ -88,7 +88,7 @@ it('previews a reset top-up while off and persists the switch only on save', asy
   })
   const save = screen.getByRole('button', { name: 'Save changes' })
   const scope = screen.getByRole('switch', {
-    name: 'Calculate top-up within group and model',
+    name: 'Limit top-up comparisons by group, model and priority',
   })
   expect(toggle).not.toBeChecked()
   expect(scope).not.toBeChecked()
@@ -138,7 +138,7 @@ it('reports a save failure when an older server ignores the scope setting', asyn
   )
   try {
     const scope = await screen.findByRole('switch', {
-      name: 'Calculate top-up within group and model',
+      name: 'Limit top-up comparisons by group, model and priority',
     })
     expect(scope).toBeChecked()
     await userEvent.click(scope)
