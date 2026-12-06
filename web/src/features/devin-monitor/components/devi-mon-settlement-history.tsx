@@ -17,11 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { ColumnDef } from '@tanstack/react-table'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { DataTablePagination, useDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
@@ -34,37 +35,54 @@ import {
   getDeviMonSettlementHistory,
   getDeviMonSettlementSummary,
 } from '../api'
-import type { DeviMonSettlementWindow } from '../types'
+import type {
+  DeviMonSettlement,
+  DeviMonSettlementWindow,
+} from '../types'
 import { DeviMonSettlementMetrics } from './devi-mon-settlement-metrics'
 import { DeviMonSettlementTable } from './devi-mon-settlement-table'
 import { DeviMonSettlementTrend } from './devi-mon-settlement-trend'
 
 const PAGE_SIZE = 20
+const PAGINATION_COLUMNS: ColumnDef<DeviMonSettlement>[] = []
 
 export function DeviMonSettlementHistoryPanel(props: {
   readonly onClose: () => void
 }) {
   const { t } = useTranslation()
   const [window, setWindow] = useState<DeviMonSettlementWindow>('24h')
-  const [page, setPage] = useState(1)
+  const [pageIndex, setPageIndex] = useState(0)
   const summary = useQuery({
     queryKey: deviMonSettlementSummaryKey(window),
     queryFn: ({ signal }) => getDeviMonSettlementSummary(window, signal),
     retry: false,
   })
   const history = useQuery({
-    queryKey: deviMonSettlementHistoryKey(page, PAGE_SIZE),
+    queryKey: deviMonSettlementHistoryKey(pageIndex + 1, PAGE_SIZE),
     queryFn: ({ signal }) =>
-      getDeviMonSettlementHistory(page, PAGE_SIZE, signal),
+      getDeviMonSettlementHistory(pageIndex + 1, PAGE_SIZE, signal),
     retry: false,
     // A collection can land while the panel is open, so a cached page would
     // keep showing records the metric blocks already replaced.
     staleTime: 0,
     refetchOnMount: 'always',
   })
-  const total = history.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const rows = history.data?.items ?? []
+  // The table instance exists only to drive the shared compact pagination;
+  // the rows themselves stay server-paged.
+  const { table } = useDataTable<DeviMonSettlement>({
+    data: rows,
+    columns: PAGINATION_COLUMNS,
+    manualPagination: true,
+    totalCount: history.data?.total ?? 0,
+    pagination: { pageIndex, pageSize: PAGE_SIZE },
+    onPaginationChange: (updater) => {
+      const current = { pageIndex, pageSize: PAGE_SIZE }
+      setPageIndex(
+        (typeof updater === 'function' ? updater(current) : updater).pageIndex
+      )
+    },
+  })
 
   return (
     <TitledCard
@@ -112,14 +130,10 @@ export function DeviMonSettlementHistoryPanel(props: {
           <h3 className='text-sm font-medium'>
             {t('USD per weekly point trend')}
           </h3>
-          {history.isPending || summary.isPending ? (
+          {summary.isPending ? (
             <Skeleton className='h-56 w-full' />
           ) : (
-            <DeviMonSettlementTrend
-              rows={rows}
-              windowStartAt={summary.data?.window_start_at ?? 0}
-              windowEndAt={summary.data?.window_end_at ?? 0}
-            />
+            <DeviMonSettlementTrend points={summary.data?.trend ?? []} />
           )}
         </section>
 
@@ -145,39 +159,7 @@ export function DeviMonSettlementHistoryPanel(props: {
           {history.data && rows.length > 0 && (
             <>
               <DeviMonSettlementTable rows={rows} />
-              <nav
-                aria-label={t('Page')}
-                className='flex flex-wrap items-center justify-between gap-2 text-sm'
-              >
-                <span className='text-muted-foreground'>
-                  {t('Total:')} {total}
-                </span>
-                <div className='flex items-center gap-2'>
-                  <Button
-                    variant='outline'
-                    size='icon'
-                    aria-label={t('Go to previous page')}
-                    disabled={page <= 1}
-                    onClick={() => setPage((current) => Math.max(1, current - 1))}
-                  >
-                    <ChevronLeft />
-                  </Button>
-                  <span className='tabular-nums' aria-live='polite'>
-                    {page} / {pageCount}
-                  </span>
-                  <Button
-                    variant='outline'
-                    size='icon'
-                    aria-label={t('Go to next page')}
-                    disabled={page >= pageCount}
-                    onClick={() =>
-                      setPage((current) => Math.min(pageCount, current + 1))
-                    }
-                  >
-                    <ChevronRight />
-                  </Button>
-                </div>
-              </nav>
+              <DataTablePagination table={table} compact />
             </>
           )}
         </section>

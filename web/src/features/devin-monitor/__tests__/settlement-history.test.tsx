@@ -32,8 +32,22 @@ import { DEFAULT_DEVIN_SORT } from '../sort'
 vi.mock('recharts', () => ({
   CartesianGrid: () => null,
   Line: () => null,
-  LineChart: ({ children }: { children?: React.ReactNode }) => (
-    <div data-testid='trend-chart'>{children}</div>
+  // The chart data is rendered as text so a test can read the plotted points.
+  LineChart: ({
+    children,
+    data,
+  }: {
+    children?: React.ReactNode
+    data?: readonly { endAt: number; price: number | null }[]
+  }) => (
+    <div data-testid='trend-chart'>
+      {children}
+      <ul data-testid='trend-points'>
+        {(data ?? []).map((point) => (
+          <li key={point.endAt}>{`${point.endAt}:${point.price ?? 'null'}`}</li>
+        ))}
+      </ul>
+    </div>
   ),
   ResponsiveContainer: ({ children }: { children?: React.ReactNode }) => (
     <div>{children}</div>
@@ -85,6 +99,10 @@ function summary(overrides: Record<string, unknown> = {}) {
     window: '24h',
     window_start_at: WINDOW_START,
     window_end_at: WINDOW_END,
+    trend: [
+      { end_at: WINDOW_END - 14_400, usd_per_weekly_point: 0.3, credit_usd_per_unit: null },
+      { end_at: WINDOW_END - 7_200, usd_per_weekly_point: 0.2, credit_usd_per_unit: null },
+    ],
     latest: settlement(),
     interval_count: 2,
     valuatable_interval_count: 2,
@@ -130,9 +148,28 @@ function summary(overrides: Record<string, unknown> = {}) {
   }
 }
 
+// 21 window-wide points spanning both history pages, plus one missing sample.
+function wholeWindowTrend(count = 21) {
+  return Array.from({ length: count }, (_, index) => ({
+    end_at: WINDOW_END - (count - index) * 3_600,
+    usd_per_weekly_point: index === 4 ? null : 0.1 + index / 100,
+    credit_usd_per_unit: null,
+  }))
+}
+
+function twoPagesOfRecords() {
+  return [
+    Array.from({ length: 20 }, (_, index) =>
+      settlement({ task_id: `page1-${index}`, end_at: WINDOW_END - index * 3_600 })
+    ),
+    [settlement({ task_id: 'page2-0', end_at: WINDOW_END - 72_000 })],
+  ]
+}
+
 type Server = {
   readonly summary?: Record<string, unknown>
   readonly items?: readonly Record<string, unknown>[]
+  readonly pages?: readonly (readonly Record<string, unknown>[])[]
   readonly total?: number
   readonly reads?: string[]
 }
@@ -145,11 +182,15 @@ function serve(server: Server = {}) {
     if (url.endsWith('/settlements/summary')) {
       data = summary(server.summary)
     } else if (url.endsWith('/settlements/history')) {
+      const requestedPage = Number(config.params?.p ?? 1)
+      const pages = server.pages
       data = {
-        page: 1,
+        page: requestedPage,
         page_size: 20,
         total: server.total ?? (server.items ?? [settlement()]).length,
-        items: server.items ?? [settlement()],
+        items: pages
+          ? (pages[requestedPage - 1] ?? [])
+          : (server.items ?? [settlement()]),
       }
     } else {
       data = {
@@ -243,7 +284,12 @@ describe('settlement history panel', () => {
 
   it('explains an empty history instead of rendering an empty chart', async () => {
     serve({
-      summary: { latest: null, interval_count: 0, issues: ['no_history'] },
+      summary: {
+        latest: null,
+        interval_count: 0,
+        trend: [],
+        issues: ['no_history'],
+      },
       items: [],
       total: 0,
     })
@@ -398,9 +444,14 @@ describe('settlement history panel', () => {
           task_id: 'resumed',
           status: 'partial',
           revenue_usd: 3,
-          weekly_used_points: null,
-          credit_used: null,
-          issues: ['previous_collection_no_readings'],
+          weekly_used_points: 8,
+          credit_used: 2.5,
+          usd_per_weekly_point: null,
+          weekly_price_source: 'unavailable',
+          issues: [
+            'previous_collection_no_readings',
+            'revenue_observation_window_unverified',
+          ],
         }),
         settlement({ task_id: 'clean', revenue_usd: 0, weekly_used_points: 0 }),
       ],
@@ -431,5 +482,94 @@ describe('settlement history panel', () => {
         /The previous collection had no readings, so this interval cannot be compared\./
       )
     ).toBeVisible()
+    // Billing outside the observed window keeps the bill and usage but no price.
+    expect(
+      table.getByText(
+        /Billing falls outside the observed account window, so the price is pending/
+      )
+    ).toBeVisible()
+  })
+  it('keeps the whole-window trend while paging through older records', async () => {
+    const reads: string[] = []
+    serve({
+      reads,
+      summary: { window: '7d', trend: wholeWindowTrend() },
+      pages: twoPagesOfRecords(),
+      total: 21,
+    })
+    renderPanel()
+    const user = userEvent.setup()
+
+    await screen.findByRole('heading', { name: 'Data quality' })
+    const plottedPoints = () =>
+      within(screen.getByTestId('trend-points')).getAllByRole('listitem')
+
+    // All 21 window points are plotted even though page one holds 20 records.
+    expect(plottedPoints()).toHaveLength(21)
+    // A missing sample stays null so the line breaks instead of reading zero.
+    expect(
+      within(screen.getByTestId('trend-points')).getByText(/:null$/)
+    ).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+    const pager = within(await screen.findByRole('navigation', { name: 'Page' }))
+    expect(pager.getByText('2 / 2')).toBeVisible()
+    // Paging the history table must not change the curve or refetch the summary.
+    expect(plottedPoints()).toHaveLength(21)
+    expect(
+      reads.filter((read) => read.endsWith('/settlements/summary')).length
+    ).toBe(1)
+  })
+
+  it('redraws the trend from the selected window instead of the history page', async () => {
+    serve({
+      summary: { window: '24h', trend: wholeWindowTrend(3) },
+      pages: twoPagesOfRecords(),
+      total: 21,
+    })
+    renderPanel()
+    const user = userEvent.setup()
+
+    await screen.findByRole('heading', { name: 'Data quality' })
+    expect(
+      within(screen.getByTestId('trend-points')).getAllByRole('listitem')
+    ).toHaveLength(3)
+
+    // The 7-day summary carries more window points than the 24-hour one.
+    api.defaults.adapter = (async (config) => {
+      const url = config.url ?? ''
+      const data = url.endsWith('/settlements/summary')
+        ? summary({ window: '7d', trend: wholeWindowTrend() })
+        : {
+            page: Number(config.params?.p ?? 1),
+            page_size: 20,
+            total: 21,
+            items: twoPagesOfRecords()[Number(config.params?.p ?? 1) - 1] ?? [],
+          }
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }) as AxiosAdapter
+
+    await user.click(screen.getByRole('button', { name: 'Last 7 days' }))
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('trend-points')).getAllByRole('listitem')
+      ).toHaveLength(21)
+    )
+  })
+
+  it('treats a rolling backend without trend as no window points', async () => {
+    serve({ summary: { trend: undefined }, items: [settlement()], total: 1 })
+    renderPanel()
+
+    expect(
+      await screen.findByText('No collection interval in this window.')
+    ).toBeVisible()
+    expect(screen.queryByTestId('trend-chart')).toBeNull()
   })
 })

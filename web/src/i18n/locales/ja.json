@@ -9027,5 +9027,6 @@
     "Billed revenue does not cover the whole window.": "請求収益が期間全体をカバーしていません。",
     "Last valid balance at": "直近の有効残高時刻",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "このページの {{total}} 件中 {{shown}} 件が選択期間内にあります。"
-  }
+  },
+  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "請求がアカウントの観測期間外にあるため、単価は推定待ちで、請求額と使用量はそのまま表示されます。"
 }

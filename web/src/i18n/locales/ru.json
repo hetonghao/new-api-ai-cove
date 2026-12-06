@@ -9027,5 +9027,6 @@
     "Billed revenue does not cover the whole window.": "Выручка не покрывает весь период.",
     "Last valid balance at": "Последний действительный баланс",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} из {{total}} записей страницы попадают в выбранный период."
-  }
+  },
+  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "Выставление счёта выходит за окно наблюдения аккаунта, поэтому цена ожидает оценки, а счёт и расход остаются видимыми."
 }

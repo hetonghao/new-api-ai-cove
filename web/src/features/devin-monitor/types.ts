@@ -199,12 +199,25 @@ export const deviMonSettlementPageSchema = z.object({
 })
 export type DeviMonSettlementPage = z.infer<typeof deviMonSettlementPageSchema>
 
+// One window-wide trend point. The backend sends every interval of the
+// selected window in ascending order, so history paging cannot change it.
+export const deviMonSettlementPricePointSchema = z.object({
+  end_at: z.number().int(),
+  usd_per_weekly_point: z.number().nullable(),
+  credit_usd_per_unit: z.number().nullable(),
+})
+export type DeviMonSettlementPricePoint = z.infer<
+  typeof deviMonSettlementPricePointSchema
+>
+
 // A nullable number keeps a real zero apart from a missing sample.
 const nullableNumber = z.number().nullable()
 const nullableTimestamp = z.number().int().nullable()
 
 export const deviMonSettlementSummarySchema = z.object({
   window: z.enum(['24h', '7d']),
+  // A rolling backend may omit the array while versions differ.
+  trend: z.array(deviMonSettlementPricePointSchema).optional(),
   window_start_at: z.number().int(),
   window_end_at: z.number().int(),
   latest: deviMonSettlementSchema.nullable(),

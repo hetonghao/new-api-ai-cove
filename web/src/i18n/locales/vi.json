@@ -9027,5 +9027,6 @@
     "Billed revenue does not cover the whole window.": "Doanh thu không bao phủ toàn bộ khoảng thời gian.",
     "Last valid balance at": "Số dư hợp lệ gần nhất lúc",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} trong {{total}} bản ghi của trang này nằm trong phạm vi đã chọn."
-  }
+  },
+  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "Hoá đơn nằm ngoài cửa sổ quan sát của tài khoản nên đơn giá chờ ước tính, còn hoá đơn và mức dùng vẫn hiển thị."
 }

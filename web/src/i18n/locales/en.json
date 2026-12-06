@@ -9027,5 +9027,6 @@
     "Billed revenue does not cover the whole window.": "Billed revenue does not cover the whole window.",
     "Last valid balance at": "Last valid balance at",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} of {{total}} records on this page fall inside the selected range."
-  }
+  },
+  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible."
 }

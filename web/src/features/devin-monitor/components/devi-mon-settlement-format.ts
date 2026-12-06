@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { formatTimestampToDate } from '@/lib/format'
+import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
 // A missing sample must never read as a real zero, so every amount takes its
 // own "pending" text instead of falling back to a formatted number.
@@ -53,15 +53,15 @@ export function formatUnitPrice(
   }).format(value as number)
 }
 
+// Plain quantities reuse the shared number formatter, which keeps the same two
+// decimals and adds the thousands separators this panel already showed.
 export function formatAmount(
   value: number | null | undefined,
   locale: string,
   missing: string | undefined
 ): string {
   if (isMissing(value)) return missing ?? ''
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(
-    value as number
-  )
+  return formatNumber(value, locale)
 }
 
 export function formatUnixSeconds(seconds: number | null | undefined): string {
@@ -102,6 +102,8 @@ const ISSUE_TEXT: Record<string, string> = {
     'The revenue window is wider than the supported maximum.',
   consume_log_unavailable: 'The consume log was unavailable for this interval.',
   revenue_unavailable: 'Channel 37 revenue could not be read for this interval.',
+  revenue_observation_window_unverified:
+    'Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.',
   quota_per_usd_unavailable_or_changed:
     'The quota per USD was unavailable or changed during this interval.',
   weekly_balance_incomplete:

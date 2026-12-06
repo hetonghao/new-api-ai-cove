@@ -9027,5 +9027,6 @@
     "Billed revenue does not cover the whole window.": "计费收入未覆盖整个窗口。",
     "Last valid balance at": "上次有效余额时间",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "本页 {{total}} 条记录中有 {{shown}} 条落在所选范围内。"
-  }
+  },
+  "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "计费落在账号观察窗口之外，单价待估，账单与用量照常显示。"
 }
