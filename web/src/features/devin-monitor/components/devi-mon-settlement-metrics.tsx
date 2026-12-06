@@ -85,6 +85,12 @@ export function DeviMonSettlementMetrics(props: {
     summary.credit_usd_per_unit
   )
 
+  // The ledger figure is a usage log net of refunds, used for estimation only,
+  // so the wording must not read as confirmed cash.
+  const ledgerNote = t(
+    'Channel 37 usage log net of refunds, used for estimation.'
+  )
+
   let revenueNote: string | undefined
   if (summary.revenue_interval_count === 0) {
     revenueNote = t('No billed revenue interval in this window.')
@@ -121,13 +127,14 @@ export function DeviMonSettlementMetrics(props: {
     <div className='grid min-w-0 gap-3 @2xl/history:grid-cols-2 @5xl/history:grid-cols-3'>
       <MetricBlock title={t('Channel 37 billed revenue')}>
         <MetricRow
-          label={t('Actual billed revenue')}
+          label={t('Billed log net')}
           value={formatUSD(summary.revenue_usd, locale, noData)}
-          note={revenueNote}
+          note={ledgerNote}
         />
         <MetricRow
           label={t('Intervals with revenue')}
           value={`${summary.revenue_interval_count} / ${summary.interval_count}`}
+          note={revenueNote}
         />
       </MetricBlock>
 

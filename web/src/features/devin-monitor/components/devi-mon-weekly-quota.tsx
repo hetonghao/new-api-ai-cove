@@ -89,8 +89,12 @@ export function DeviMonWeeklyQuota(props: {
   }
 
   // While the revalidation is in flight the stored capacity may already be
-  // expired, so it reads pending instead of flashing the old amount.
-  const data = summary.isFetching ? undefined : summary.data
+  // expired, so it reads pending instead of flashing the old amount. A failed
+  // revalidation of a stale view cannot prove the amount is still valid either,
+  // so it stays pending until a later open succeeds.
+  const unproven =
+    summary.isFetching || (summary.isError && summary.isStale)
+  const data = unproven ? undefined : summary.data
   const weeklyPrice = data
     ? observedPrice(data.weekly_price_source, data.usd_per_weekly_point)
     : null

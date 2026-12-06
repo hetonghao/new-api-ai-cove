@@ -67,7 +67,7 @@ export function DeviMonSettlementTable(props: {
         <TableRow>
           <TableHead>{t('Interval')}</TableHead>
           <TableHead>{t('Status')}</TableHead>
-          <TableHead className='text-right'>{t('Channel 37 revenue')}</TableHead>
+          <TableHead className='text-right'>{t('Billed log net')}</TableHead>
           <TableHead className='text-right'>{t('Weekly points')}</TableHead>
           <TableHead className='text-right'>{t('Credit used')}</TableHead>
           <TableHead className='text-right'>

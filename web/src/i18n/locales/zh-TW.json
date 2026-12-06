@@ -9029,6 +9029,8 @@
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "本頁 {{total}} 條記錄中有 {{shown}} 條落在所選範圍內。",
     "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "計費落在帳號觀察視窗之外，單價待估，帳單與用量照常顯示。",
     "The bill cannot be paired to the accounts yet, so the amount is pending.": "帳單暫時無法與帳號配對，金額待估。",
-    "Paired": "配對"
+    "Paired": "配對",
+    "Billed log net": "計費日誌淨額",
+    "Channel 37 usage log net of refunds, used for estimation.": "渠道 37 消費日誌扣除退款，用於估算。"
   }
 }

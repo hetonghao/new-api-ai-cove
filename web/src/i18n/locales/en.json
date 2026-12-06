@@ -9029,6 +9029,8 @@
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} of {{total}} records on this page fall inside the selected range.",
     "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.": "Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.",
     "The bill cannot be paired to the accounts yet, so the amount is pending.": "The bill cannot be paired to the accounts yet, so the amount is pending.",
-    "Paired": "Paired"
+    "Paired": "Paired",
+    "Billed log net": "Billed log net",
+    "Channel 37 usage log net of refunds, used for estimation.": "Channel 37 usage log net of refunds, used for estimation."
   }
 }

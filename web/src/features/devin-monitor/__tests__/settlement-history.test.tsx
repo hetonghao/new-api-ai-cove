@@ -238,6 +238,24 @@ describe('settlement history panel', () => {
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeVisible()
     }
+    // The ledger row reads as a usage log net, never as confirmed cash.
+    const revenueBlock = within(
+      (await screen.findByRole('heading', {
+        name: 'Channel 37 billed revenue',
+      })).closest('section') as HTMLElement
+    )
+    expect(revenueBlock.getByText('Billed log net')).toBeVisible()
+    expect(
+      revenueBlock.getByText(
+        'Channel 37 usage log net of refunds, used for estimation.'
+      )
+    ).toBeVisible()
+    // The table header shares the same ledger wording.
+    expect(
+      within(screen.getByRole('table')).getByRole('columnheader', {
+        name: 'Billed log net',
+      })
+    ).toBeVisible()
     // 8 USD of revenue over 40 points is 0.2 USD per point.
     expect(screen.getAllByText('$0.20')).toHaveLength(2)
     // 250 remaining points at 0.2 USD each is 50 USD of weekly capacity.
@@ -473,6 +491,93 @@ describe('settlement history panel', () => {
       reopened.getByText('USD per weekly point (24h, estimate)')
     ).toBeVisible()
     expect(reopened.getByText('Account average')).toBeVisible()
+    vi.useRealTimers()
+  })
+
+  it('keeps the amount pending when a stale revalidation fails', async () => {
+    let failNext = false
+    api.defaults.adapter = (async (config) => {
+      const url = config.url ?? ''
+      if (url.endsWith('/settlements/summary')) {
+        if (failNext) {
+          throw new Error('summary unavailable')
+        }
+        data = summary()
+      } else if (url.endsWith('/settlements/history')) {
+        data = { page: 1, page_size: 20, total: 0, items: [] }
+      } else {
+        data = {
+          snapshot: null,
+          collecting: false,
+          next_run_at: 0,
+          configured: true,
+        }
+      }
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }) as AxiosAdapter
+    let data: unknown
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DeviMonPage sort={DEFAULT_DEVIN_SORT} onSortChange={() => {}} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.hover(trigger)
+    expect(
+      within(
+        await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+      ).getByText('$50.00')
+    ).toBeVisible()
+
+    // The view goes stale and the next revalidation fails.
+    failNext = true
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await act(async () => {
+      vi.advanceTimersByTime(120_000)
+    })
+    await user.unhover(trigger)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Overall weekly allowance' })
+      ).toBeNull()
+    )
+    await user.hover(trigger)
+
+    // A failed revalidation cannot prove the old amount, so it stays pending
+    // while the raw balance and its sampling time remain readable.
+    const reopened = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    await waitFor(() => expect(reopened.queryByText('$50.00')).toBeNull())
+    expect(reopened.getAllByText('Pending estimate')).toHaveLength(3)
+    expect(reopened.getByText('Account average')).toBeVisible()
+
+    // Reopening after the failure recovers once the backend answers again.
+    failNext = false
+    await user.unhover(trigger)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Overall weekly allowance' })
+      ).toBeNull()
+    )
+    await user.hover(trigger)
+    const recovered = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    await waitFor(() => expect(recovered.getByText('$50.00')).toBeVisible())
     vi.useRealTimers()
   })
 
