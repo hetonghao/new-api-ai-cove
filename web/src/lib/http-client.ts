@@ -27,6 +27,7 @@ import {
 } from '@/lib/auth-session'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
+  createServerError,
   getServerErrorMessage,
   safeServerErrorMessage,
 } from '@/lib/server-error-message'
@@ -41,6 +42,7 @@ declare module 'axios' {
     authRetry?: boolean
     acceptAuthRotation?: boolean
     singleUseAuthorization?: boolean
+    expectedAuthSession?: string
   }
 }
 
@@ -145,11 +147,21 @@ api.interceptors.response.use(
 )
 
 api.interceptors.request.use(async (config) => {
+  const requireExpectedSession = () => {
+    if (
+      config.expectedAuthSession &&
+      useAuthStore.getState().auth.session?.sid !== config.expectedAuthSession
+    ) {
+      throw createServerError(undefined, 'Session expired!')
+    }
+  }
+  requireExpectedSession()
   if (config.singleUseAuthorization || config.headers.has('X-Security-Proof')) {
     // Refresh before spending a proof/flow, never by replaying its request.
     config.skipAuthRefresh = true
     try {
       const headers = await getFreshAuthHeaders()
+      requireExpectedSession()
       for (const [name, value] of Object.entries(headers)) {
         config.headers.set(name, value)
       }

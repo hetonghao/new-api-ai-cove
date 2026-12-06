@@ -57,7 +57,9 @@ export function LanguageSwitcher() {
         useAuthStore.getState().auth.session?.sid === session
       ) {
         void updateUserLanguage(code).catch((error: unknown) => {
-          handleServerError(error, t('Failed to update settings'))
+          if (useAuthStore.getState().auth.session?.sid === session) {
+            handleServerError(error, t('Failed to update settings'))
+          }
         })
       }
     },

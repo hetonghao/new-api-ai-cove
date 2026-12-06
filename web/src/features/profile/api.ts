@@ -106,10 +106,18 @@ let lastLanguageUpdate = Promise.resolve()
 export function updateUserLanguage(language: string): Promise<ApiResponse> {
   const session = useAuthStore.getState().auth.session?.sid
   const update = lastLanguageUpdate.then(async () => {
-    if (useAuthStore.getState().auth.session?.sid !== session) {
+    if (!session || useAuthStore.getState().auth.session?.sid !== session) {
       throw createServerError(undefined, 'Session expired!')
     }
-    const res = await api.put<ApiResponse>('/api/user/self', { language })
+    const res = await api.put<ApiResponse>(
+      '/api/user/self',
+      { language },
+      {
+        singleUseAuthorization: true,
+        expectedAuthSession: session,
+        skipErrorHandler: true,
+      }
+    )
     return requireServerSuccess(res.data)
   })
   lastLanguageUpdate = update.then(

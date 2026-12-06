@@ -107,7 +107,9 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
         setCurrentLanguage(previousLanguage)
         await setInterfaceLanguage(previousLanguage, isCurrentSession)
       }
-      handleServerError(error, t('Failed to update settings'))
+      if (isCurrentSession()) {
+        handleServerError(error, t('Failed to update settings'))
+      }
     } finally {
       setSaving(false)
     }
