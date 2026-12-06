@@ -1,0 +1,435 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { AxiosAdapter } from 'axios'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { api } from '@/lib/api'
+
+import { DeviMonSettlementHistoryPanel } from '../components/devi-mon-settlement-history'
+import { DeviMonPage } from '../index'
+import { DEFAULT_DEVIN_SORT } from '../sort'
+
+vi.mock('recharts', () => ({
+  CartesianGrid: () => null,
+  Line: () => null,
+  LineChart: ({ children }: { children?: React.ReactNode }) => (
+    <div data-testid='trend-chart'>{children}</div>
+  ),
+  ResponsiveContainer: ({ children }: { children?: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+  Tooltip: () => null,
+  XAxis: () => null,
+  YAxis: () => null,
+}))
+
+const originalAdapter = api.defaults.adapter
+
+afterEach(() => {
+  api.defaults.adapter = originalAdapter
+  vi.restoreAllMocks()
+})
+
+const WINDOW_END = 1_795_000_000
+const WINDOW_START = WINDOW_END - 86_400
+
+function settlement(overrides: Record<string, unknown> = {}) {
+  return {
+    task_id: 'task-1',
+    start_at: WINDOW_END - 10_800,
+    end_at: WINDOW_END - 7_200,
+    status: 'complete',
+    weekly_used_points: 10,
+    credit_used: 0,
+    revenue_usd: 3,
+    revenue_quota: 3_000_000,
+    quota_per_usd: 1_000_000,
+    attributable_weekly_revenue_usd: 3,
+    usd_per_weekly_point: 0.3,
+    credit_usd_per_unit: null,
+    weekly_price_source: 'channel_observed',
+    credit_price_source: 'unavailable',
+    eligible_accounts: 3,
+    weekly_comparable_accounts: 3,
+    credit_comparable_accounts: 3,
+    weekly_remaining_points: 250,
+    credit_remaining: 300,
+    balance_observed_at: WINDOW_END - 7_200,
+    issues: [],
+    ...overrides,
+  }
+}
+
+function summary(overrides: Record<string, unknown> = {}) {
+  return {
+    window: '24h',
+    window_start_at: WINDOW_START,
+    window_end_at: WINDOW_END,
+    latest: settlement(),
+    interval_count: 2,
+    valuatable_interval_count: 2,
+    revenue_usd: 8,
+    revenue_interval_count: 2,
+    revenue_coverage_start_at: WINDOW_START,
+    revenue_coverage_end_at: WINDOW_END,
+    revenue_covered_seconds: 86_400,
+    weekly_used_points: 40,
+    weekly_usage_interval_count: 2,
+    weekly_usage_coverage_start_at: WINDOW_START,
+    weekly_usage_coverage_end_at: WINDOW_END,
+    weekly_usage_covered_seconds: 86_400,
+    credit_used: 20,
+    credit_usage_interval_count: 2,
+    credit_usage_coverage_start_at: WINDOW_START,
+    credit_usage_coverage_end_at: WINDOW_END,
+    credit_usage_covered_seconds: 86_400,
+    attributable_weekly_revenue_usd: 8,
+    usd_per_weekly_point: 0.2,
+    weekly_price_source: 'channel_observed',
+    weekly_sample_count: 2,
+    weekly_sample_revenue_usd: 8,
+    weekly_sample_used_points: 40,
+    weekly_coverage_start_at: WINDOW_START,
+    weekly_coverage_end_at: WINDOW_END,
+    weekly_covered_seconds: 86_400,
+    credit_usd_per_unit: 0.2,
+    credit_price_source: 'channel_observed',
+    credit_sample_count: 1,
+    credit_sample_revenue_usd: 4,
+    credit_sample_used: 20,
+    credit_coverage_start_at: WINDOW_START,
+    credit_coverage_end_at: WINDOW_END,
+    credit_covered_seconds: 10_800,
+    balance_observed_at: WINDOW_END - 7_200,
+    weekly_remaining_points: 250,
+    weekly_capacity_usd: 50,
+    credit_remaining: 300,
+    credit_capacity_usd: 60,
+    issues: [],
+    ...overrides,
+  }
+}
+
+type Server = {
+  readonly summary?: Record<string, unknown>
+  readonly items?: readonly Record<string, unknown>[]
+  readonly total?: number
+  readonly reads?: string[]
+}
+
+function serve(server: Server = {}) {
+  api.defaults.adapter = (async (config) => {
+    const url = config.url ?? ''
+    server.reads?.push(`${config.method ?? 'get'} ${url}`)
+    let data: unknown
+    if (url.endsWith('/settlements/summary')) {
+      data = summary(server.summary)
+    } else if (url.endsWith('/settlements/history')) {
+      data = {
+        page: 1,
+        page_size: 20,
+        total: server.total ?? (server.items ?? [settlement()]).length,
+        items: server.items ?? [settlement()],
+      }
+    } else {
+      data = {
+        snapshot: null,
+        collecting: false,
+        next_run_at: 0,
+        configured: true,
+      }
+    }
+    return {
+      config,
+      data: { success: true, data },
+      headers: {},
+      status: 200,
+      statusText: 'OK',
+    }
+  }) as AxiosAdapter
+}
+
+function renderPanel(onClose = () => {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <DeviMonSettlementHistoryPanel onClose={onClose} />
+    </QueryClientProvider>
+  )
+}
+
+describe('settlement history panel', () => {
+  it('shows the five metric blocks and the per-interval records', async () => {
+    serve()
+    renderPanel()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Channel 37 billed revenue' })
+    ).toBeVisible()
+    for (const title of [
+      'Weekly allowance efficiency',
+      'Credit usage',
+      'Current capacity',
+      'Data quality',
+    ]) {
+      expect(screen.getByRole('heading', { name: title })).toBeVisible()
+    }
+    // 8 USD of revenue over 40 points is 0.2 USD per point.
+    expect(screen.getAllByText('$0.20')).toHaveLength(2)
+    // 250 remaining points at 0.2 USD each is 50 USD of weekly capacity.
+    expect(screen.getByText('$50.00')).toBeVisible()
+    expect(screen.getByText('$60.00')).toBeVisible()
+    expect(screen.getByTestId('trend-chart')).toBeVisible()
+    const table = within(screen.getByRole('table'))
+    expect(table.getByRole('columnheader', { name: 'Interval' })).toBeVisible()
+    expect(table.getByText('Complete')).toBeVisible()
+    expect(table.getAllByText('3 / 3')).toHaveLength(2)
+    expect(table.getByText('2026-11-18 16:06:40 → 2026-11-18 17:06:40')).toBeVisible()
+  })
+
+  it('keeps a real zero apart from a missing sample', async () => {
+    serve({
+      summary: {
+        revenue_usd: 0,
+        weekly_used_points: 0,
+        credit_used: null,
+        usd_per_weekly_point: null,
+        weekly_price_source: 'unavailable',
+        weekly_capacity_usd: null,
+        credit_capacity_usd: null,
+        issues: ['no_weekly_price_sample'],
+      },
+    })
+    renderPanel()
+
+    const revenue = await screen.findByRole('heading', {
+      name: 'Channel 37 billed revenue',
+    })
+    const revenueBlock = revenue.closest('section')
+    expect(revenueBlock).not.toBeNull()
+    expect(
+      within(revenueBlock as HTMLElement).getByText('$0.00')
+    ).toBeVisible()
+    expect(
+      screen.getAllByText('No weekly price sample in this window.').length
+    ).toBeGreaterThan(0)
+    expect(screen.getAllByText('Pending estimate').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText('No weekly price sample in this window.').length
+    ).toBeGreaterThan(0)
+  })
+
+  it('explains an empty history instead of rendering an empty chart', async () => {
+    serve({
+      summary: { latest: null, interval_count: 0, issues: ['no_history'] },
+      items: [],
+      total: 0,
+    })
+    renderPanel()
+
+    expect(await screen.findByText('No collection record yet')).toBeVisible()
+    expect(
+      screen.getByText('No collection interval in this window.')
+    ).toBeVisible()
+    expect(screen.queryByTestId('trend-chart')).toBeNull()
+  })
+
+  it('requests the 7-day window on demand and pages through older records', async () => {
+    const reads: string[] = []
+    serve({ reads, total: 40 })
+    renderPanel()
+    const user = userEvent.setup()
+
+    await screen.findByRole('heading', { name: 'Data quality' })
+    expect(reads).toContain('get /api/devin-monitor/settlements/summary')
+    await user.click(screen.getByRole('button', { name: 'Last 7 days' }))
+    await waitFor(() =>
+      expect(
+        reads.filter((read) => read.endsWith('/settlements/summary')).length
+      ).toBe(2)
+    )
+    expect(screen.getByRole('button', { name: 'Last 7 days' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Go to previous page' })
+    ).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+    const pager = within(
+      await screen.findByRole('navigation', { name: 'Page' })
+    )
+    expect(pager.getByText('2 / 2')).toBeVisible()
+    expect(pager.getByRole('button', { name: 'Go to next page' })).toBeDisabled()
+  })
+
+  it('opens from the weekly icon and returns to the monitor', async () => {
+    serve()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DeviMonPage sort={DEFAULT_DEVIN_SORT} onSortChange={() => {}} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.click(trigger)
+    expect(await screen.findByText('Collection history')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Back to monitor' }))
+    expect(
+      await screen.findByRole('button', { name: 'Overall weekly allowance' })
+    ).toBeVisible()
+  })
+  it('shows the 24-hour estimate on hover and keeps the missing price pending', async () => {
+    serve({
+      summary: {
+        usd_per_weekly_point: null,
+        weekly_price_source: 'unavailable',
+        weekly_capacity_usd: null,
+        credit_capacity_usd: null,
+      },
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DeviMonPage sort={DEFAULT_DEVIN_SORT} onSortChange={() => {}} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.hover(trigger)
+    const popover = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    expect(
+      popover.getByText('USD per weekly point (24h, estimate)')
+    ).toBeVisible()
+    expect(popover.getAllByText('Pending estimate')).toHaveLength(3)
+    expect(
+      popover.getByText('Activate the icon to open the collection history.')
+    ).toBeVisible()
+  })
+
+  it('opens the summary from the keyboard', async () => {
+    serve()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DeviMonPage sort={DEFAULT_DEVIN_SORT} onSortChange={() => {}} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.tab()
+    expect(trigger).toHaveFocus()
+    const popover = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    expect(popover.getByText('Account average')).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    )
+    expect(trigger).toHaveFocus()
+  })
+  it('keeps a failed collection readable and flags the last valid balance', async () => {
+    serve({
+      summary: {
+        revenue_usd: 0,
+        revenue_interval_count: 1,
+        weekly_used_points: null,
+        credit_used: null,
+        usd_per_weekly_point: null,
+        weekly_price_source: 'unavailable',
+        credit_price_source: 'unavailable',
+        weekly_capacity_usd: 50,
+        credit_capacity_usd: 60,
+        issues: ['collection_no_readings', 'balance_stale'],
+      },
+      items: [
+        settlement({
+          task_id: 'failed',
+          status: 'unavailable',
+          revenue_usd: 0,
+          weekly_used_points: null,
+          credit_used: null,
+          usd_per_weekly_point: null,
+          issues: ['collection_failed', 'collection_no_readings'],
+        }),
+        settlement({
+          task_id: 'resumed',
+          status: 'partial',
+          revenue_usd: 3,
+          weekly_used_points: null,
+          credit_used: null,
+          issues: ['previous_collection_no_readings'],
+        }),
+        settlement({ task_id: 'clean', revenue_usd: 0, weekly_used_points: 0 }),
+      ],
+      total: 3,
+    })
+    renderPanel()
+
+    // A known bill of zero stays zero; an unknown usage stays unknown.
+    expect(await screen.findByText('Channel 37 billed revenue')).toBeVisible()
+    expect(screen.getAllByText('$0.00').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('No data').length).toBeGreaterThan(0)
+
+    // The last valid balance is shown with its own timestamp, capacity pending.
+    expect(screen.getByText('Last valid balance at')).toBeVisible()
+    expect(
+      screen.getAllByText(
+        'The latest collection has no readings, so the balance below is the last valid one.'
+      ).length
+    ).toBeGreaterThan(0)
+    expect(screen.getAllByText('Pending estimate').length).toBeGreaterThan(0)
+
+    const table = within(screen.getByRole('table'))
+    expect(table.getByText('Unavailable')).toBeVisible()
+    expect(table.getByText('Partial coverage')).toBeVisible()
+    expect(table.getByText(/This collection failed\./)).toBeVisible()
+    expect(
+      table.getByText(
+        /The previous collection had no readings, so this interval cannot be compared\./
+      )
+    ).toBeVisible()
+  })
+})

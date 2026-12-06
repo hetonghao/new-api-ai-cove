@@ -21,6 +21,7 @@ import { useState } from 'react'
 
 import { DeviMonMonitor } from './components/devi-mon-monitor'
 import { DeviMonSettingsPanel } from './components/devi-mon-settings'
+import { DeviMonSettlementHistoryPanel } from './components/devi-mon-settlement-history'
 import type { DevinSort } from './sort'
 
 export function DeviMonPage(props: {
@@ -28,9 +29,17 @@ export function DeviMonPage(props: {
   readonly onSortChange: (sort: DevinSort) => void
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  if (historyOpen) {
+    return <DeviMonSettlementHistoryPanel onClose={() => setHistoryOpen(false)} />
+  }
   return settingsOpen ? (
     <DeviMonSettingsPanel onClose={() => setSettingsOpen(false)} />
   ) : (
-    <DeviMonMonitor {...props} onOpenSettings={() => setSettingsOpen(true)} />
+    <DeviMonMonitor
+      {...props}
+      onOpenSettings={() => setSettingsOpen(true)}
+      onOpenHistory={() => setHistoryOpen(true)}
+    />
   )
 }

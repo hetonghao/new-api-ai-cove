@@ -120,6 +120,7 @@ export function DeviMonMonitor(props: {
   readonly sort: DevinSort
   readonly onSortChange: (sort: DevinSort) => void
   readonly onOpenSettings?: () => void
+  readonly onOpenHistory?: () => void
 }) {
   const { t } = useTranslation()
   const modeId = useId()
@@ -270,7 +271,11 @@ export function DeviMonMonitor(props: {
         <div className='bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 sm:px-4'>
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs'>
             <div className='flex min-w-0 items-center gap-1'>
-              <DeviMonWeeklyQuota accounts={accounts} now={now} />
+              <DeviMonWeeklyQuota
+                accounts={accounts}
+                now={now}
+                onOpenHistory={props.onOpenHistory}
+              />
               <span>
                 {t('Last collected')}:{' '}
                 <span className='text-foreground tabular-nums'>

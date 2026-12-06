@@ -164,3 +164,92 @@ export type DeviMonResetOffer = z.infer<typeof deviMonResetOfferSchema>
 export type DeviMonAccount = z.infer<typeof deviMonAccountSchema>
 export type DeviMonState = z.infer<typeof deviMonStateSchema>
 export type DeviMonSettings = z.infer<typeof deviMonSettingsSchema>
+
+// One scheduled collection interval, as persisted by the backend settlement.
+export const deviMonSettlementSchema = z.object({
+  task_id: z.string(),
+  start_at: z.number().int().nullable(),
+  end_at: z.number().int(),
+  status: z.enum(['baseline', 'complete', 'partial', 'unavailable']),
+  weekly_used_points: z.number().nullable(),
+  credit_used: z.number().nullable(),
+  revenue_usd: z.number().nullable(),
+  revenue_quota: z.number().int().nullable(),
+  quota_per_usd: z.number().nullable(),
+  attributable_weekly_revenue_usd: z.number().nullable(),
+  usd_per_weekly_point: z.number().nullable(),
+  credit_usd_per_unit: z.number().nullable(),
+  weekly_price_source: z.enum(['direct', 'channel_observed', 'unavailable']),
+  credit_price_source: z.enum(['direct', 'channel_observed', 'unavailable']),
+  eligible_accounts: z.number().int().nonnegative(),
+  weekly_comparable_accounts: z.number().int().nonnegative(),
+  credit_comparable_accounts: z.number().int().nonnegative(),
+  weekly_remaining_points: z.number().nullable(),
+  credit_remaining: z.number().nullable(),
+  balance_observed_at: z.number().int(),
+  issues: z.array(z.string()),
+})
+export type DeviMonSettlement = z.infer<typeof deviMonSettlementSchema>
+
+export const deviMonSettlementPageSchema = z.object({
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+  items: z.array(deviMonSettlementSchema),
+})
+export type DeviMonSettlementPage = z.infer<typeof deviMonSettlementPageSchema>
+
+// A nullable number keeps a real zero apart from a missing sample.
+const nullableNumber = z.number().nullable()
+const nullableTimestamp = z.number().int().nullable()
+
+export const deviMonSettlementSummarySchema = z.object({
+  window: z.enum(['24h', '7d']),
+  window_start_at: z.number().int(),
+  window_end_at: z.number().int(),
+  latest: deviMonSettlementSchema.nullable(),
+  interval_count: z.number().int().nonnegative(),
+  valuatable_interval_count: z.number().int().nonnegative(),
+  revenue_usd: nullableNumber,
+  revenue_interval_count: z.number().int().nonnegative(),
+  revenue_coverage_start_at: nullableTimestamp,
+  revenue_coverage_end_at: nullableTimestamp,
+  revenue_covered_seconds: z.number().int().nonnegative(),
+  weekly_used_points: nullableNumber,
+  weekly_usage_interval_count: z.number().int().nonnegative(),
+  weekly_usage_coverage_start_at: nullableTimestamp,
+  weekly_usage_coverage_end_at: nullableTimestamp,
+  weekly_usage_covered_seconds: z.number().int().nonnegative(),
+  credit_used: nullableNumber,
+  credit_usage_interval_count: z.number().int().nonnegative(),
+  credit_usage_coverage_start_at: nullableTimestamp,
+  credit_usage_coverage_end_at: nullableTimestamp,
+  credit_usage_covered_seconds: z.number().int().nonnegative(),
+  attributable_weekly_revenue_usd: nullableNumber,
+  usd_per_weekly_point: nullableNumber,
+  weekly_price_source: z.enum(['direct', 'channel_observed', 'unavailable']),
+  weekly_sample_count: z.number().int().nonnegative(),
+  weekly_sample_revenue_usd: nullableNumber,
+  weekly_sample_used_points: nullableNumber,
+  weekly_coverage_start_at: nullableTimestamp,
+  weekly_coverage_end_at: nullableTimestamp,
+  weekly_covered_seconds: z.number().int().nonnegative(),
+  credit_usd_per_unit: nullableNumber,
+  credit_price_source: z.enum(['direct', 'channel_observed', 'unavailable']),
+  credit_sample_count: z.number().int().nonnegative(),
+  credit_sample_revenue_usd: nullableNumber,
+  credit_sample_used: nullableNumber,
+  credit_coverage_start_at: nullableTimestamp,
+  credit_coverage_end_at: nullableTimestamp,
+  credit_covered_seconds: z.number().int().nonnegative(),
+  balance_observed_at: nullableTimestamp,
+  weekly_remaining_points: nullableNumber,
+  weekly_capacity_usd: nullableNumber,
+  credit_remaining: nullableNumber,
+  credit_capacity_usd: nullableNumber,
+  issues: z.array(z.string()),
+})
+export type DeviMonSettlementSummary = z.infer<
+  typeof deviMonSettlementSummarySchema
+>
+export type DeviMonSettlementWindow = '24h' | '7d'

@@ -17,21 +17,52 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { useQuery } from '@tanstack/react-query'
 import { ChartNoAxesColumn } from 'lucide-react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { QuotaDetailsPopover } from '@/components/quota-details-popover'
+import { Button } from '@/components/ui/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { QuotaWindow } from '@/features/upstream-subscriptions/components/quota-window'
+import { toIntlLocale } from '@/i18n/languages'
 import { unixSecondsToIso } from '@/lib/format'
 
+import {
+  deviMonSettlementSummaryKey,
+  getDeviMonSettlementSummary,
+} from '../api'
 import type { DeviMonAccount } from '../types'
+import {
+  formatUnitPrice,
+  formatUSD,
+  observedPrice,
+} from './devi-mon-settlement-format'
 
 export function DeviMonWeeklyQuota(props: {
   readonly accounts: readonly DeviMonAccount[]
   readonly now: number
+  readonly onOpenHistory?: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language) ?? 'en'
+  const triggerId = useId()
+  const [open, setOpen] = useState(false)
   const title = t('Overall weekly allowance')
+  const pending = t('Pending estimate') ?? ''
+  // Hover always describes the last 24 hours, independent of the panel range.
+  const summary = useQuery({
+    queryKey: deviMonSettlementSummaryKey('24h'),
+    queryFn: ({ signal }) => getDeviMonSettlementSummary('24h', signal),
+    retry: false,
+    staleTime: 60_000,
+  })
+
   let totalUsed = 0
   let count = 0
   let nextReset:
@@ -50,16 +81,60 @@ export function DeviMonWeeklyQuota(props: {
     }
   }
 
+  const data = summary.data
+  const weeklyPrice = data
+    ? observedPrice(data.weekly_price_source, data.usd_per_weekly_point)
+    : null
+  const details = [
+    {
+      label: t('USD per weekly point (24h, estimate)'),
+      value: formatUnitPrice(weeklyPrice, locale, pending),
+    },
+    {
+      label: t('Weekly capacity (estimate)'),
+      value: formatUSD(data?.weekly_capacity_usd, locale, pending),
+    },
+    {
+      label: t('Credit capacity (estimate)'),
+      value: formatUSD(data?.credit_capacity_usd, locale, pending),
+    },
+  ]
+
   return (
-    <QuotaDetailsPopover
-      openOnHover
-      title={title}
-      triggerLabel={title}
-      details={[]}
-      className='w-auto shrink-0'
-      triggerClassName='text-muted-foreground hover:text-foreground hover:bg-muted aria-expanded:bg-muted relative size-6 justify-center rounded-md p-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-2'
-      contentClassName='w-84'
-      summary={
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      triggerId={triggerId}
+      modal={false}
+    >
+      <PopoverTrigger
+        id={triggerId}
+        openOnHover
+        delay={120}
+        closeDelay={120}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(':focus-visible')) setOpen(true)
+        }}
+        onClick={() => {
+          if (props.onOpenHistory) props.onOpenHistory()
+        }}
+        render={
+          <Button
+            variant='ghost'
+            aria-label={title}
+            className='text-muted-foreground hover:text-foreground hover:bg-muted aria-expanded:bg-muted relative size-6 justify-center rounded-md p-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-2'
+          />
+        }
+      >
+        <ChartNoAxesColumn className='size-3.5' aria-hidden='true' />
+      </PopoverTrigger>
+      <PopoverContent
+        align='start'
+        initialFocus={false}
+        finalFocus={false}
+        className='w-84 max-w-[min(var(--available-width),calc(100vw-2rem))] gap-3 p-3'
+      >
+        <PopoverTitle>{title}</PopoverTitle>
         <QuotaWindow
           label={t('Account average')}
           subscriptionName={title}
@@ -71,9 +146,23 @@ export function DeviMonWeeklyQuota(props: {
             resets_at: unixSecondsToIso(nextReset?.seconds),
           }}
         />
-      }
-    >
-      <ChartNoAxesColumn className='size-3.5' aria-hidden='true' />
-    </QuotaDetailsPopover>
+        <dl className='space-y-2 text-sm tabular-nums'>
+          {details.map((detail) => (
+            <div
+              key={detail.label}
+              className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5'
+            >
+              <dt className='text-muted-foreground'>{detail.label}</dt>
+              <dd className='min-w-0 text-right break-all'>{detail.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {props.onOpenHistory && (
+          <p className='text-muted-foreground text-xs leading-relaxed'>
+            {t('Activate the icon to open the collection history.')}
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
   )
 }

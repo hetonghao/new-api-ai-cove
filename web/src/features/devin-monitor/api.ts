@@ -28,9 +28,12 @@ import {
   deviMonInventorySchema,
   deviMonChannelAccountSchema,
   deviMonSettingsSchema,
+  deviMonSettlementPageSchema,
+  deviMonSettlementSummarySchema,
   deviMonStateSchema,
   type DeviMonSettings,
   type DeviMonPolicyUpdate,
+  type DeviMonSettlementWindow,
 } from './types'
 
 const BASE_PATH = '/api/devin-monitor'
@@ -46,6 +49,10 @@ export const deviMonQueryKey = ['devin-monitor'] as const
 export const deviMonSettingsKey = ['devin-monitor', 'config'] as const
 export const deviMonAccountsKey = ['devin-monitor', 'accounts'] as const
 export const deviMonInventoryKey = ['devin-monitor', 'devin'] as const
+export const deviMonSettlementSummaryKey = (window: DeviMonSettlementWindow) =>
+  ['devin-monitor', 'settlements', 'summary', window] as const
+export const deviMonSettlementHistoryKey = (page: number, pageSize: number) =>
+  ['devin-monitor', 'settlements', 'history', page, pageSize] as const
 
 export async function getDeviMonInventory(signal?: AbortSignal) {
   const response = await api.get<unknown>(`${BASE_PATH}/accounts/devin`, {
@@ -204,4 +211,35 @@ export async function getDeviMonSettings(signal?: AbortSignal) {
 export async function saveDeviMonSettings(settings: DeviMonSettings) {
   const response = await api.put<unknown>(`${BASE_PATH}/config`, settings)
   return deviMonData(response.data, deviMonSettingsSchema)
+}
+
+export async function getDeviMonSettlementSummary(
+  window: DeviMonSettlementWindow,
+  signal?: AbortSignal
+) {
+  const response = await api.get<unknown>(
+    `${BASE_PATH}/settlements/summary`,
+    {
+      params: { window },
+      signal,
+      disableDuplicate: true,
+    }
+  )
+  return deviMonData(response.data, deviMonSettlementSummarySchema)
+}
+
+export async function getDeviMonSettlementHistory(
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal
+) {
+  const response = await api.get<unknown>(
+    `${BASE_PATH}/settlements/history`,
+    {
+      params: { p: page, page_size: pageSize },
+      signal,
+      disableDuplicate: true,
+    }
+  )
+  return deviMonData(response.data, deviMonSettlementPageSchema)
 }
