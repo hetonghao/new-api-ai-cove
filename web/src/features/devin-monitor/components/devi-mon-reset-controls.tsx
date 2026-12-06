@@ -22,6 +22,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type RefObject, useContext, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -38,6 +39,7 @@ import { cn } from '@/lib/utils'
 
 import {
   confirmDeviMonAccountReset,
+  deviMonInventoryKey,
   deviMonQueryKey,
   setDeviMonAccountPolicy,
 } from '../api'
@@ -116,10 +118,53 @@ export function DeviMonResetControls(props: {
       if (!account.reset_key) {
         throw new Error(t('Refresh this account before enabling auto reset'))
       }
-      return setDeviMonAccountPolicy(account.email, account.reset_key, input)
+      const quotaWasAvailable =
+        'exhaustion_action' in input &&
+        input.exhaustion_action === 'use_card' &&
+        account.used_percent !== null &&
+        account.used_percent >= 0 &&
+        account.used_percent < 100
+      return setDeviMonAccountPolicy(
+        account.email,
+        account.reset_key,
+        input,
+        quotaWasAvailable
+      )
     },
-    onSuccess: async (_, policy) => {
+    onSuccess: async (exhausted, policy) => {
       await client.cancelQueries(query)
+      if (exhausted) {
+        updateAccount((current) =>
+          exhausted.account.observed_at_us >= current.observed_at_us
+            ? exhausted.account
+            : current
+        )
+        onOfferChange(null)
+        let outcome = t(
+          'The previous Silent policy kept the account unchanged this cycle.'
+        )
+        if (exhausted.previous_action === 'disable') {
+          outcome = exhausted.account.devin_disabled
+            ? t(
+                'The previous Disable policy disabled the Devin account for this cycle.'
+              )
+            : t(
+                'The previous Disable policy could not disable the Devin account.'
+              )
+        }
+        toast.warning(t('Weekly quota is now exhausted'), {
+          style: { color: 'var(--popover-foreground)' },
+          description: `${outcome} ${t('A card will be used when the next weekly quota runs out.')}`,
+        })
+        await Promise.all([
+          client.invalidateQueries(query),
+          client.invalidateQueries({
+            queryKey: deviMonInventoryKey,
+            exact: true,
+          }),
+        ])
+        return
+      }
       updateAccount((current) =>
         'exhaustion_action' in policy
           ? {

@@ -24,6 +24,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 
 import {
   deviMonAccountSchema,
+  deviMonExhaustionResultSchema,
   deviMonInventorySchema,
   deviMonChannelAccountSchema,
   deviMonSettingsSchema,
@@ -94,14 +95,20 @@ export async function refreshDeviMonAccount(email: string) {
 export async function setDeviMonAccountPolicy(
   email: string,
   resetKey: string,
-  policy: DeviMonPolicyUpdate
-): Promise<void> {
+  policy: DeviMonPolicyUpdate,
+  quotaWasAvailable: boolean
+) {
   const response = await api.put<unknown>(
     `${BASE_PATH}/accounts/auto-reset`,
-    { email, reset_key: resetKey, ...policy },
+    {
+      email,
+      reset_key: resetKey,
+      ...policy,
+      ...(quotaWasAvailable && { quota_was_available: true }),
+    },
     { skipErrorHandler: true, skipBusinessError: true }
   )
-  deviMonData(response.data, z.null())
+  return deviMonData(response.data, deviMonExhaustionResultSchema)
 }
 
 export async function confirmDeviMonAccountReset(

@@ -101,6 +101,13 @@ export const deviMonAccountSchema = z
     }
   })
 
+export const deviMonExhaustionResultSchema = z
+  .object({
+    account: deviMonAccountSchema,
+    previous_action: exhaustionActionSchema.exclude(['use_card']),
+  })
+  .nullable()
+
 const deviMonDevinSchema = z.object({
   email: z.string(),
   disabled: z.boolean(),

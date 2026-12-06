@@ -22,6 +22,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosAdapter } from 'axios'
 import { useState } from 'react'
+import { Toaster } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -554,8 +555,97 @@ describe('devin monitor', () => {
           email: 'busy@example.com',
           reset_key: 'tracked-account',
           exhaustion_action: 'use_card',
+          quota_was_available: true,
         },
       ])
+    }
+  )
+
+  it.each([
+    {
+      previous: 'disable',
+      disabled: true,
+      outcome: /disabled the Devin account/,
+    },
+    {
+      previous: 'silent',
+      disabled: false,
+      outcome: /kept the account unchanged/,
+    },
+  ])(
+    'shows live exhaustion and the previous $previous outcome while refreshing the list',
+    async ({ previous, disabled, outcome }) => {
+      const now = SNAPSHOT.collected_at
+      vi.spyOn(Date, 'now').mockReturnValue(now * 1_000)
+      const before = {
+        ...SNAPSHOT.accounts[0],
+        used_percent: 89,
+        reset_at: now + 6 * 86_400,
+        reset_key: 'tracked-account',
+        devin_disabled: false,
+        exhaustion_action: previous,
+      }
+      const after = {
+        ...before,
+        used_percent: 100,
+        devin_disabled: disabled,
+        exhaustion_action: 'use_card',
+        waiting_for_quota_reset: true,
+        observed_at_us: now * 1_000_000 + 1,
+      }
+      let saved = false
+      let finishRefresh = () => {}
+      const refresh = new Promise<void>((resolve) => {
+        finishRefresh = resolve
+      })
+      api.defaults.adapter = async (config) => {
+        let data: unknown = {}
+        if (config.method === 'put') {
+          expect(JSON.parse(config.data)).toMatchObject({
+            quota_was_available: true,
+          })
+          saved = true
+          data = { account: after, previous_action: previous }
+        } else if (!config.url?.endsWith('/accounts/devin')) {
+          if (saved) await refresh
+          data = {
+            configured: true,
+            collecting: false,
+            next_run_at: now + 600,
+            snapshot: { ...SNAPSHOT, accounts: [saved ? after : before] },
+          }
+        }
+        return {
+          config,
+          data: { success: true, data },
+          headers: {},
+          status: 200,
+          statusText: 'OK',
+        }
+      }
+      renderMonitor()
+      render(<Toaster />)
+      const user = userEvent.setup()
+      try {
+        expect(await screen.findByText('11% remaining')).toBeVisible()
+        await user.click(screen.getByRole('switch', { name: 'Operation mode' }))
+        const option = screen.getByRole('radio', {
+          name: 'Auto reset when quota runs out · busy@example.com',
+        })
+        await user.click(option)
+        expect(await screen.findByText('Window quota exhausted')).toBeVisible()
+        expect(option).toBeChecked()
+        expect(
+          screen.getByRole('img', {
+            name: 'Waiting for quota reset · busy@example.com',
+          })
+        ).toBeVisible()
+        const notice = screen.getByRole('region', { name: /Notifications/ })
+        expect(within(notice).getByText(outcome)).toBeVisible()
+        expect(screen.queryByRole('alertdialog')).toBeNull()
+      } finally {
+        finishRefresh()
+      }
     }
   )
 
@@ -786,6 +876,7 @@ describe('devin monitor', () => {
           email: 'busy@example.com',
           reset_key: 'tracked-0',
           exhaustion_action: 'use_card',
+          quota_was_available: true,
         },
       ],
       ['/api/devin-monitor/accounts/refresh', { email: 'busy@example.com' }],

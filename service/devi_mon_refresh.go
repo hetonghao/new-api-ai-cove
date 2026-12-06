@@ -90,11 +90,19 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 }
 
 func saveDeviMonReading(ctx context.Context, email string, started int64, reading deviMonReading) error {
-	raw, err := common.Marshal(reading)
+	row, err := encodeDeviMonReading(email, started, reading)
 	if err != nil {
 		return err
 	}
-	return model.SaveDeviMonAccountRefresh(ctx, &model.DeviMonAccountRefresh{Email: strings.ToLower(strings.TrimSpace(email)), StartedAtUS: started, Data: string(raw)})
+	return model.SaveDeviMonAccountRefresh(ctx, row)
+}
+
+func encodeDeviMonReading(email string, started int64, reading deviMonReading) (*model.DeviMonAccountRefresh, error) {
+	raw, err := common.Marshal(reading)
+	if err != nil {
+		return nil, err
+	}
+	return &model.DeviMonAccountRefresh{Email: strings.ToLower(strings.TrimSpace(email)), StartedAtUS: started, Data: string(raw)}, nil
 }
 
 // Only update members of the last complete inventory. A removed credential

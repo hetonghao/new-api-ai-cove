@@ -90,38 +90,81 @@ func (account *DeviMonAccount) observeQuotaPolicy(ctx context.Context) (model.De
 	return policy, nil
 }
 
-func SetDeviMonAccountPolicy(ctx context.Context, email, expectedKey string, action model.DeviMonExhaustionAction, resume *bool) error {
+type DeviMonPolicyChange struct {
+	Email             string
+	ResetKey          string
+	ExhaustionAction  model.DeviMonExhaustionAction
+	EnableAfterReset  *bool
+	QuotaWasAvailable bool
+}
+
+type DeviMonExhaustionResult struct {
+	Account        *DeviMonAccount               `json:"account"`
+	PreviousAction model.DeviMonExhaustionAction `json:"previous_action"`
+}
+
+func SetDeviMonAccountPolicy(ctx context.Context, change DeviMonPolicyChange) (*DeviMonExhaustionResult, error) {
+	action, resume := change.ExhaustionAction, change.EnableAfterReset
 	if (resume != nil && action != "") || (resume == nil && !action.Valid()) {
-		return model.ErrDeviMonInvalidPolicy
+		return nil, model.ErrDeviMonInvalidPolicy
 	}
 	key := DeviMonKey()
 	if key == "" {
-		return errors.New("CPA_MANAGEMENT_KEY is not configured")
+		return nil, errors.New("CPA_MANAGEMENT_KEY is not configured")
 	}
-	files, _, err := deviMonInventory(ctx, key)
+	files, devins, err := deviMonInventory(ctx, key)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	file := uniqueDeviMonCodexAccount(files, email)
+	file := uniqueDeviMonCodexAccount(files, change.Email)
 	accountID, accountKey := deviMonCodexIdentity(file)
-	if accountKey == "" || accountKey != expectedKey {
-		return ErrDeviMonAccountMissing
+	if accountKey == "" || accountKey != change.ResetKey {
+		return nil, ErrDeviMonAccountMissing
 	}
 	if resume != nil {
-		return model.SetDeviMonResumeAfterReset(ctx, accountKey, *resume)
+		return nil, model.SetDeviMonResumeAfterReset(ctx, accountKey, *resume)
 	}
-	var quota *model.DeviMonCardQuota
-	if action == model.DeviMonUseCardOnExhaustion {
-		probe, cancel := context.WithTimeout(ctx, deviMonRequestTimeout)
-		defer cancel()
-		account := DeviMonAccount{ObservedAtUS: time.Now().UnixMicro()}
+	if action != model.DeviMonUseCardOnExhaustion {
+		return nil, model.SetDeviMonResetPolicy(ctx, accountKey, action, nil)
+	}
+
+	probe, cancel := context.WithTimeout(ctx, deviMonRequestTimeout)
+	defer cancel()
+	devin := devins[strings.ToLower(strings.TrimSpace(change.Email))]
+	account := DeviMonAccount{ObservedAtUS: time.Now().UnixMicro()}
+	if change.QuotaWasAvailable {
+		account, _ = readDeviMonCodexAccount(probe, key, file, devin)
+	} else {
 		readDeviMonUsage(probe, key, file, map[string]string{"ChatGPT-Account-Id": accountID}, &account)
-		if !account.verifiedWeekly || account.UsedPercent == nil || *account.UsedPercent < 0 {
-			return ErrDeviMonWeeklyQuotaUnavailable
-		}
-		quota = &model.DeviMonCardQuota{ObservedAtUS: account.ObservedAtUS, UsedPercent: *account.UsedPercent}
 	}
-	return model.SetDeviMonResetPolicy(ctx, accountKey, action, quota)
+	if !account.verifiedWeekly || account.UsedPercent == nil || *account.UsedPercent < 0 {
+		return nil, ErrDeviMonWeeklyQuotaUnavailable
+	}
+	quota := model.DeviMonCardQuota{ObservedAtUS: account.ObservedAtUS, UsedPercent: *account.UsedPercent}
+	var result *DeviMonExhaustionResult
+	var onExhaustion func(*model.DeviMonResetPolicy) (*model.DeviMonAccountRefresh, error)
+	if change.QuotaWasAvailable {
+		onExhaustion = func(previous *model.DeviMonResetPolicy) (*model.DeviMonAccountRefresh, error) {
+			previousAction := previous.ExhaustionAction()
+			if previousAction == model.DeviMonDisableOnExhaustion {
+				op, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				if err := applyDeviMonAvailability(op, key, &account, devin, previous); err != nil {
+					return nil, err
+				}
+			}
+			result = &DeviMonExhaustionResult{Account: &account, PreviousAction: previousAction}
+			return encodeDeviMonReading(account.Email, account.ObservedAtUS, deviMonReading{Account: &account})
+		}
+	}
+	policy, err := model.EnableDeviMonUseCard(ctx, accountKey, quota, onExhaustion)
+	if err != nil {
+		return nil, err
+	}
+	if result != nil {
+		account.setQuotaPolicy(policy)
+	}
+	return result, nil
 }
 
 func uniqueDeviMonCodexAccount(files []map[string]any, email string) map[string]any {

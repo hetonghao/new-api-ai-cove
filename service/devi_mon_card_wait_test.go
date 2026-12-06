@@ -77,7 +77,7 @@ func TestDeviMonWaitsForQuotaRecoveryWhenEnablingOnExhaustion(t *testing.T) {
 	}
 	setPolicy := func(action model.DeviMonExhaustionAction) {
 		t.Helper()
-		require.NoError(t, SetDeviMonAccountPolicy(ctx, email, account().ResetKey, action, nil))
+		saveDeviMonTestPolicy(t, email, account().ResetKey, action, nil)
 	}
 	collect(false)
 	setPolicy(model.DeviMonUseCardOnExhaustion)
@@ -127,4 +127,135 @@ func TestDeviMonWaitsForQuotaRecoveryWhenEnablingOnExhaustion(t *testing.T) {
 	require.EqualValues(t, 1, redemptions.Load(), "a recovered account can auto-redeem on the next exhaustion even before the old reset time")
 	collect(true)
 	assert.EqualValues(t, 1, redemptions.Load())
+}
+
+func saveDeviMonTestPolicy(t *testing.T, email, key string, action model.DeviMonExhaustionAction, resume *bool) {
+	t.Helper()
+	_, err := SetDeviMonAccountPolicy(t.Context(), DeviMonPolicyChange{
+		Email: email, ResetKey: key, ExhaustionAction: action, EnableAfterReset: resume,
+	})
+	require.NoError(t, err)
+}
+
+func TestDeviMonSwitchFromVisibleAllowanceAppliesPreviousExhaustionPolicy(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		previous      model.DeviMonExhaustionAction
+		refuseDisable bool
+		usedPercent   int64
+	}{
+		{name: "disable", previous: model.DeviMonDisableOnExhaustion, usedPercent: 100},
+		{name: "silent", previous: model.DeviMonSilentOnExhaustion, usedPercent: 100},
+		{name: "disable refused", previous: model.DeviMonDisableOnExhaustion, refuseDisable: true, usedPercent: 100},
+		{name: "still available", previous: model.DeviMonDisableOnExhaustion, usedPercent: 89},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			truncate(t)
+			ctx := t.Context()
+			handler := deviMonTask{}
+			withSystemTaskRegistry(t, handler)
+			const email = "depleted@example.test"
+			codex := deviMonTestAccount(email, "codex-index", "codex-id", "")
+			windowEnd := time.Now().Add(4 * 24 * time.Hour).Unix()
+			var used atomic.Int64
+			var disabled atomic.Bool
+			used.Store(89)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v8/management/credentials/refresh":
+					w.WriteHeader(http.StatusBadGateway)
+				case "/v0/management/auth-files":
+					devin := map[string]any{"email": email, "provider": "devin", "name": "paired.json", "auth_index": "paired", "disabled": disabled.Load()}
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"files": []any{codex, devin}}))
+				case "/v0/management/auth-files/status":
+					var patch map[string]any
+					if !assert.NoError(t, common.DecodeJson(r.Body, &patch)) {
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					assert.Equal(t, map[string]any{"name": "paired.json", "auth_index": "paired", "disabled": true}, patch)
+					if test.refuseDisable {
+						w.WriteHeader(http.StatusBadGateway)
+						return
+					}
+					disabled.Store(true)
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"status": "ok"}))
+				case "/v0/management/api-call":
+					var call struct{ URL string }
+					if !assert.NoError(t, common.DecodeJson(r.Body, &call)) {
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					body := "{}"
+					if call.URL == deviMonUsageURL {
+						body = fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_at":%d}}}`, used.Load(), windowEnd)
+					}
+					assert.NotEqual(t, deviMonCardsURL+"/consume", call.URL)
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "body": body}))
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+			t.Cleanup(deviMonReplaceBase(t, upstream.URL))
+			_, accountKey := deviMonCodexIdentity(codex)
+			saveDeviMonTestPolicy(t, email, accountKey, test.previous, nil)
+			task, _, err := EnqueueSystemTask(handler.Type(), deviMonTaskPayload{})
+			require.NoError(t, err)
+			claimed, ok, err := model.ClaimSystemTask(task.ID, task.Type, "test", common.GetTimestamp()+60)
+			require.NoError(t, err)
+			require.True(t, ok)
+			handler.Run(ctx, claimed, "test")
+			state, err := GetDeviMonState()
+			require.NoError(t, err)
+			require.NotNil(t, state.Snapshot)
+			require.Len(t, state.Snapshot.Accounts, 1)
+			require.NotNil(t, state.Snapshot.Accounts[0].UsedPercent)
+			require.Equal(t, 89.0, *state.Snapshot.Accounts[0].UsedPercent)
+
+			used.Store(test.usedPercent)
+			change := DeviMonPolicyChange{
+				Email: email, ResetKey: accountKey, ExhaustionAction: model.DeviMonUseCardOnExhaustion, QuotaWasAvailable: true,
+			}
+			result, err := SetDeviMonAccountPolicy(ctx, change)
+			if test.refuseDisable {
+				require.Error(t, err)
+				require.Nil(t, result)
+				policy, err := model.GetDeviMonResetPolicy(ctx, accountKey)
+				require.NoError(t, err)
+				require.Equal(t, test.previous, policy.ExhaustionAction())
+				require.False(t, policy.WaitingForQuotaReset)
+				return
+			}
+			require.NoError(t, err)
+			if test.usedPercent < 100 {
+				require.Nil(t, result)
+				require.False(t, disabled.Load())
+				policy, err := model.GetDeviMonResetPolicy(ctx, accountKey)
+				require.NoError(t, err)
+				require.Equal(t, model.DeviMonUseCardOnExhaustion, policy.ExhaustionAction())
+				require.False(t, policy.WaitingForQuotaReset)
+				return
+			}
+			require.NotNil(t, result)
+			require.Equal(t, test.previous, result.PreviousAction)
+			require.True(t, result.Account.WaitingForQuotaReset)
+			require.Equal(t, test.previous == model.DeviMonDisableOnExhaustion, disabled.Load())
+			state, err = GetDeviMonState()
+			require.NoError(t, err)
+			require.NotNil(t, state.Snapshot)
+			require.Len(t, state.Snapshot.Accounts, 1)
+			account := state.Snapshot.Accounts[0]
+			require.NotNil(t, account.UsedPercent)
+			require.NotNil(t, account.DevinDisabled)
+			require.Equal(t, 100.0, *account.UsedPercent)
+			require.Equal(t, disabled.Load(), *account.DevinDisabled)
+			require.True(t, account.WaitingForQuotaReset)
+			require.Nil(t, account.ResetOffer)
+			result, err = SetDeviMonAccountPolicy(ctx, change)
+			require.NoError(t, err)
+			require.Nil(t, result)
+		})
+	}
 }

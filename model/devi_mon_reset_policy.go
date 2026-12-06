@@ -74,7 +74,8 @@ func SetDeviMonResetPolicy(ctx context.Context, accountKey string, action DeviMo
 		if quota == nil {
 			return ErrDeviMonInvalidPolicy
 		}
-		return enableDeviMonUseCard(ctx, accountKey, *quota)
+		_, err := EnableDeviMonUseCard(ctx, accountKey, *quota, nil)
+		return err
 	}
 	return DB.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "account_key"}},
@@ -82,26 +83,41 @@ func SetDeviMonResetPolicy(ctx context.Context, accountKey string, action DeviMo
 	}).Create(&DeviMonResetPolicy{AccountKey: accountKey, SilentOnExhaustion: action == DeviMonSilentOnExhaustion}).Error
 }
 
-func enableDeviMonUseCard(ctx context.Context, accountKey string, quota DeviMonCardQuota) error {
-	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func EnableDeviMonUseCard(ctx context.Context, accountKey string, quota DeviMonCardQuota, onExhaustion func(*DeviMonResetPolicy) (*DeviMonAccountRefresh, error)) (DeviMonResetPolicy, error) {
+	var policy DeviMonResetPolicy
+	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&DeviMonResetPolicy{AccountKey: accountKey}).Error; err != nil {
 			return err
 		}
-		var policy DeviMonResetPolicy
 		if err := lockForUpdate(tx).First(&policy, "account_key = ?", accountKey).Error; err != nil {
 			return err
 		}
 		waiting := quota.UsedPercent >= 100
+		var reading *DeviMonAccountRefresh
 		if policy.ExhaustionAction() == DeviMonUseCardOnExhaustion {
 			if !policy.WaitingForQuotaReset || quota.ObservedAtUS <= policy.CardQuotaObservedAtUS {
 				return nil
 			}
 			waiting = !quota.recovered()
+		} else if waiting && onExhaustion != nil {
+			var err error
+			reading, err = onExhaustion(&policy)
+			if err != nil {
+				return err
+			}
 		}
 		updates := policy.recordCardQuota(waiting, max(policy.CardQuotaObservedAtUS, quota.ObservedAtUS))
+		policy.Enabled, policy.SilentOnExhaustion = true, false
 		updates["enabled"], updates["silent_on_exhaustion"] = true, false
+		if reading != nil {
+			updates["paused_credential"], updates["paused_window_end"] = policy.PausedCredential, policy.PausedWindowEnd
+			if err := saveDeviMonAccountRefresh(tx, reading); err != nil {
+				return err
+			}
+		}
 		return tx.Model(&policy).Updates(updates).Error
 	})
+	return policy, err
 }
 
 func (p *DeviMonResetPolicy) recordCardQuota(waiting bool, observedAtUS int64) map[string]any {

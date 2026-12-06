@@ -154,55 +154,60 @@ func SetDeviMonRouting(ctx context.Context, email, field string, value int64) er
 // recovery on a verified exhausted week, including accounts already paused when
 // monitoring starts. Manual switches cancel the outstanding recovery.
 func reconcileDeviMonAvailability(ctx context.Context, key string, account *DeviMonAccount, devin DeviMonDevin, policy model.DeviMonResetPolicy, task *model.SystemTask) error {
-	if account.ResetKey == "" || devin.name == "" || !account.verifiedWeekly || account.UsedPercent == nil || account.ResetAt == nil || *account.ResetAt <= time.Now().Unix() || *account.UsedPercent < 0 {
-		return nil
-	}
-	exhausted := *account.UsedPercent >= 100
-	id, end := devin.pauseID(), *account.ResetAt
-	afterCard := account.ResetOutcome == deviMonResetApplied && !exhausted
-	eligible := func(p model.DeviMonResetPolicy) bool {
-		if exhausted {
-			if p.HoldExhaustedUsage && end <= p.AttemptedWindowEnd {
-				return false
-			}
-			if !devin.Disabled {
-				return p.ExhaustionAction() == model.DeviMonDisableOnExhaustion
-			}
-			return !p.KeepDisabledAfterReset && (p.PausedCredential != id || p.PausedWindowEnd < end)
-		}
-		return !p.KeepDisabledAfterReset && ((p.PausedCredential == id && end > p.PausedWindowEnd) || (devin.Disabled && afterCard))
-	}
-	if !eligible(policy) {
+	if !needsDeviMonAvailabilityUpdate(account, devin, policy) {
 		return nil
 	}
 	op, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return model.UpdateDeviMonQuotaPause(op, account.ResetKey, task, func(p *model.DeviMonResetPolicy) error {
-		if !eligible(*p) {
+		return applyDeviMonAvailability(op, key, account, devin, p)
+	})
+}
+
+func needsDeviMonAvailabilityUpdate(account *DeviMonAccount, devin DeviMonDevin, policy model.DeviMonResetPolicy) bool {
+	if account.ResetKey == "" || devin.name == "" || !account.verifiedWeekly || account.UsedPercent == nil || account.ResetAt == nil || *account.ResetAt <= time.Now().Unix() || *account.UsedPercent < 0 {
+		return false
+	}
+	exhausted := *account.UsedPercent >= 100
+	id, end := devin.pauseID(), *account.ResetAt
+	afterCard := account.ResetOutcome == deviMonResetApplied && !exhausted
+	if exhausted {
+		if policy.HoldExhaustedUsage && end <= policy.AttemptedWindowEnd {
+			return false
+		}
+		if !devin.Disabled {
+			return policy.ExhaustionAction() == model.DeviMonDisableOnExhaustion
+		}
+		return !policy.KeepDisabledAfterReset && (policy.PausedCredential != id || policy.PausedWindowEnd < end)
+	}
+	return !policy.KeepDisabledAfterReset && ((policy.PausedCredential == id && end > policy.PausedWindowEnd) || (devin.Disabled && afterCard))
+}
+
+func applyDeviMonAvailability(ctx context.Context, key string, account *DeviMonAccount, devin DeviMonDevin, policy *model.DeviMonResetPolicy) error {
+	if !needsDeviMonAvailabilityUpdate(account, devin, *policy) {
+		return nil
+	}
+	exhausted := *account.UsedPercent >= 100
+	current, err := resolveDeviMonDevin(ctx, account.Email)
+	if err != nil {
+		return err
+	}
+	if current.name != devin.name || current.authIndex != devin.authIndex {
+		return ErrDeviMonDevinAccountMissing
+	}
+	if current.Disabled != exhausted {
+		if exhausted && policy.ExhaustionAction() != model.DeviMonDisableOnExhaustion {
 			return nil
 		}
-		current, err := resolveDeviMonDevin(op, account.Email)
-		if err != nil {
+		if err := patchDeviMonDevin(ctx, key, "status", current, map[string]any{"disabled": exhausted}); err != nil {
 			return err
 		}
-		if current.name != devin.name || current.authIndex != devin.authIndex {
-			return ErrDeviMonDevinAccountMissing
-		}
-		if current.Disabled != exhausted {
-			// Only disable mode may pause a credential, even if its state changed mid-read.
-			if exhausted && p.ExhaustionAction() != model.DeviMonDisableOnExhaustion {
-				return nil
-			}
-			if err := patchDeviMonDevin(op, key, "status", current, map[string]any{"disabled": exhausted}); err != nil {
-				return err
-			}
-		}
-		if exhausted && !p.KeepDisabledAfterReset {
-			p.PausedCredential, p.PausedWindowEnd = id, end
-		} else {
-			p.PausedCredential, p.PausedWindowEnd = "", 0
-		}
-		account.DevinDisabled = &exhausted
-		return nil
-	})
+	}
+	if exhausted && !policy.KeepDisabledAfterReset {
+		policy.PausedCredential, policy.PausedWindowEnd = devin.pauseID(), *account.ResetAt
+	} else {
+		policy.PausedCredential, policy.PausedWindowEnd = "", 0
+	}
+	account.DevinDisabled = &exhausted
+	return nil
 }

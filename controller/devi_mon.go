@@ -82,11 +82,12 @@ func RefreshDeviMonAccount(c *gin.Context) {
 
 func SetDeviMonAccountAutoReset(c *gin.Context) {
 	var body struct {
-		Email            string                         `json:"email"`
-		ResetKey         string                         `json:"reset_key"`
-		Enabled          *bool                          `json:"enabled"`
-		ExhaustionAction *model.DeviMonExhaustionAction `json:"exhaustion_action"`
-		EnableAfterReset *bool                          `json:"enable_after_reset"`
+		Email             string                         `json:"email"`
+		ResetKey          string                         `json:"reset_key"`
+		Enabled           *bool                          `json:"enabled"`
+		ExhaustionAction  *model.DeviMonExhaustionAction `json:"exhaustion_action"`
+		EnableAfterReset  *bool                          `json:"enable_after_reset"`
+		QuotaWasAvailable bool                           `json:"quota_was_available"`
 	}
 	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonMaxRequestSize), &body); err != nil ||
 		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 || (body.Enabled != nil && body.ExhaustionAction != nil) || (body.ExhaustionAction != nil && !body.ExhaustionAction.Valid()) || len(body.ResetKey) != 64 {
@@ -106,7 +107,11 @@ func SetDeviMonAccountAutoReset(c *gin.Context) {
 			action = model.DeviMonUseCardOnExhaustion
 		}
 	}
-	if err := service.SetDeviMonAccountPolicy(c.Request.Context(), body.Email, body.ResetKey, action, body.EnableAfterReset); err != nil {
+	result, err := service.SetDeviMonAccountPolicy(c.Request.Context(), service.DeviMonPolicyChange{
+		Email: body.Email, ResetKey: body.ResetKey, ExhaustionAction: action,
+		EnableAfterReset: body.EnableAfterReset, QuotaWasAvailable: body.QuotaWasAvailable,
+	})
+	if err != nil {
 		if errors.Is(err, service.ErrDeviMonWeeklyQuotaUnavailable) {
 			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Refresh this account before enabling auto reset"))
 			return
@@ -123,7 +128,7 @@ func SetDeviMonAccountAutoReset(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Could not save monitor configuration"))
 		return
 	}
-	common.ApiSuccess(c, nil)
+	common.ApiSuccess(c, result)
 }
 
 func ConfirmDeviMonAccountReset(c *gin.Context) {

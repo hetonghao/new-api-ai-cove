@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -15,7 +16,10 @@ type DeviMonAccountRefresh struct {
 }
 
 func SaveDeviMonAccountRefresh(ctx context.Context, reading *DeviMonAccountRefresh) error {
-	db := DB.WithContext(ctx)
+	return saveDeviMonAccountRefresh(DB.WithContext(ctx), reading)
+}
+
+func saveDeviMonAccountRefresh(db *gorm.DB, reading *DeviMonAccountRefresh) error {
 	// Ignore a parallel insert, then conditionally update. This also works on
 	// MySQL, whose ON DUPLICATE KEY UPDATE has no WHERE clause.
 	result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(reading)
