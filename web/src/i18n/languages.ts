@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+export const INTERFACE_LANGUAGE_STORAGE_KEY = 'i18nextLng'
+
 export const INTERFACE_LANGUAGE_OPTIONS = [
   { code: 'zhCN', label: '简体中文' },
   { code: 'en', label: 'English' },
@@ -29,25 +31,25 @@ export const INTERFACE_LANGUAGE_OPTIONS = [
 export type InterfaceLanguageCode =
   (typeof INTERFACE_LANGUAGE_OPTIONS)[number]['code']
 
-export function normalizeInterfaceLanguage(value?: string | null): string {
-  if (!value) return 'en'
+export function normalizeInterfaceLanguage(
+  value?: string | null
+): InterfaceLanguageCode {
+  return resolveInterfaceLanguage(value) ?? 'en'
+}
 
-  let normalized = value.trim().replaceAll('_', '-').toLowerCase()
-  if (
-    value === 'zh-TW' ||
-    value === 'zh-HK' ||
-    value === 'zh-MO' ||
-    value === 'zhTW'
-  ) {
-    normalized = 'zhTW'
-  }
-  if (value === 'zh-CN' || value === 'zh-Hans' || value === 'zhCN') {
-    normalized = 'zhCN'
-  }
-
-  return INTERFACE_LANGUAGE_OPTIONS.some((lang) => lang.code === normalized)
-    ? normalized
-    : 'en'
+export function resolveInterfaceLanguage(
+  value?: string | null
+): InterfaceLanguageCode | undefined {
+  const tag = value?.trim().replaceAll('_', '-').toLowerCase()
+  if (!tag) return undefined
+  if (tag === 'zhcn') return 'zhCN'
+  if (tag === 'zhtw') return 'zhTW'
+  const locale = toIntlLocale(tag)
+  if (!locale) return undefined
+  const code = convertDetectedLanguage(tag)
+  const language = code === tag ? locale.split('-')[0] : code
+  return INTERFACE_LANGUAGE_OPTIONS.find((option) => option.code === language)
+    ?.code
 }
 
 /**
@@ -62,17 +64,23 @@ export function normalizeInterfaceLanguage(value?: string | null): string {
  */
 export function convertDetectedLanguage(value: string): string {
   const lower = value.trim().replaceAll('_', '-').toLowerCase()
-  if (!lower.startsWith('zh')) return value
   if (
-    lower === 'zhtw' ||
-    lower === 'zh-tw' ||
-    lower === 'zh-hk' ||
-    lower === 'zh-mo' ||
-    lower.startsWith('zh-hant')
+    lower !== 'zh' &&
+    lower !== 'zhcn' &&
+    lower !== 'zhtw' &&
+    !lower.startsWith('zh-')
   ) {
-    return 'zhTW'
+    return value
   }
-  return 'zhCN'
+  if (lower === 'zhtw') return 'zhTW'
+  if (lower === 'zhcn') return 'zhCN'
+  const canonical = toIntlLocale(lower)
+  if (!canonical) return value
+  const locale = new Intl.Locale(canonical)
+  const traditional = locale.script
+    ? locale.script === 'Hant'
+    : ['TW', 'HK', 'MO'].includes(locale.region ?? '')
+  return traditional ? 'zhTW' : 'zhCN'
 }
 
 /**

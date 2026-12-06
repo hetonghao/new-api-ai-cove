@@ -26,6 +26,8 @@ describe('convertDetectedLanguage', () => {
     expect(convertDetectedLanguage('zh-HK')).toBe('zhTW')
     expect(convertDetectedLanguage('zh-MO')).toBe('zhTW')
     expect(convertDetectedLanguage('zh-Hant-TW')).toBe('zhTW')
+    expect(convertDetectedLanguage('zh-TW-u-ca-chinese')).toBe('zhTW')
+    expect(convertDetectedLanguage('zh-HK-x-app')).toBe('zhTW')
     expect(convertDetectedLanguage('zh')).toBe('zhCN')
     expect(convertDetectedLanguage('zh-CN')).toBe('zhCN')
     expect(convertDetectedLanguage('zh-Hans')).toBe('zhCN')

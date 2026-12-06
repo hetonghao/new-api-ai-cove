@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { Languages, Check } from 'lucide-react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -27,30 +28,40 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { updateUserLanguage } from '@/features/profile/api'
+import { setInterfaceLanguage } from '@/i18n/config'
 import {
   INTERFACE_LANGUAGE_OPTIONS,
   normalizeInterfaceLanguage,
 } from '@/i18n/languages'
-import { api } from '@/lib/api'
+import { handleServerError } from '@/lib/handle-server-error'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 export function LanguageSwitcher() {
   const { i18n, t } = useTranslation()
-  const user = useAuthStore((s) => s.auth.user)
   const currentLanguage = normalizeInterfaceLanguage(i18n.language)
   const handleChangeLanguage = useCallback(
     async (code: string) => {
-      await i18n.changeLanguage(code)
-      if (user) {
-        try {
-          await api.put('/api/user/self', { language: code })
-        } catch {
-          // Best-effort persistence; don't block the UI on failure
-        }
+      const session = useAuthStore.getState().auth.session?.sid
+      const result = await setInterfaceLanguage(code)
+      if (result.status === 'unavailable') {
+        toast.error(t('Failed to load'), {
+          description: t('Interface Language'),
+        })
+      }
+      if (
+        result.status === 'applied' &&
+        result.isCurrent() &&
+        session &&
+        useAuthStore.getState().auth.session?.sid === session
+      ) {
+        void updateUserLanguage(code).catch((error: unknown) => {
+          handleServerError(error, t('Failed to update settings'))
+        })
       }
     },
-    [i18n, user]
+    [t]
   )
 
   return (

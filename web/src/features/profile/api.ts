@@ -19,7 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 import type { CustomOAuthBinding } from '@/lib/oauth'
 import { authRequestOptions, authResult } from '@/lib/secure-verification'
-import type { LoginSession } from '@/stores/auth-store'
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+import { useAuthStore, type LoginSession } from '@/stores/auth-store'
 
 import { normalizeUserSettings } from './lib/user-settings'
 import type {
@@ -97,11 +101,22 @@ export async function updateUserSettings(
 /**
  * Update interface language preference
  */
-export async function updateUserLanguage(
-  language: string
-): Promise<ApiResponse> {
-  const res = await api.put('/api/user/self', { language })
-  return res.data
+let lastLanguageUpdate = Promise.resolve()
+
+export function updateUserLanguage(language: string): Promise<ApiResponse> {
+  const session = useAuthStore.getState().auth.session?.sid
+  const update = lastLanguageUpdate.then(async () => {
+    if (useAuthStore.getState().auth.session?.sid !== session) {
+      throw createServerError(undefined, 'Session expired!')
+    }
+    const res = await api.put<ApiResponse>('/api/user/self', { language })
+    return requireServerSuccess(res.data)
+  })
+  lastLanguageUpdate = update.then(
+    () => undefined,
+    () => undefined
+  )
+  return update
 }
 
 /**

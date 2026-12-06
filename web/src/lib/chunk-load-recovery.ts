@@ -26,6 +26,14 @@ export type ChunkLoadRecoveryRuntime = {
 const CHUNK_RELOAD_PREFIX = 'chunk-reload'
 const FALLBACK_BUILD_ID = 'unknown'
 
+function getSessionStorage(): StorageLike | undefined {
+  try {
+    return window.sessionStorage
+  } catch {
+    return undefined
+  }
+}
+
 function getDefaultRuntime(): ChunkLoadRecoveryRuntime {
   if (typeof window === 'undefined') return {}
 
@@ -34,7 +42,7 @@ function getDefaultRuntime(): ChunkLoadRecoveryRuntime {
     document: typeof document === 'undefined' ? undefined : document,
     location: window.location,
     now: () => Date.now(),
-    storage: window.sessionStorage,
+    storage: getSessionStorage(),
   }
 }
 
@@ -75,8 +83,7 @@ function getBuildIdFromDocument(
     .filter((src): src is string => Boolean(src))
     .reverse()
     .find(
-      (src) =>
-        src.includes('/static/js/') && !src.includes('/static/js/async/')
+      (src) => src.includes('/static/js/') && !src.includes('/static/js/async/')
     )
 
   if (!entryScript) return undefined
@@ -148,6 +155,5 @@ export function clearChunkLoadRecoveryMarker(
 
   try {
     runtime.storage.removeItem(getChunkReloadKey(runtime))
-  } catch {
-  }
+  } catch {}
 }

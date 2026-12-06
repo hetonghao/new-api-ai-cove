@@ -24,11 +24,15 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { resources } from '@/i18n/config'
 import { convertDetectedLanguage } from '@/i18n/languages'
+import en from '@/i18n/locales/en.json'
+import zhTW from '@/i18n/locales/zh-TW.json'
+import zhCN from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 
 import { ImageCompressionCache } from '..'
+
+const resources = { en, zhCN, zhTW }
 
 afterEach(() => {
   cleanup()

@@ -26,6 +26,7 @@ import {
 } from '@tanstack/react-router'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18n from 'i18next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -68,6 +69,7 @@ function renderLoginVerification(
   hasChallenge = true,
   primaryResult?: LoginResult
 ) {
+  let destinationLanguage: string | undefined
   useAuthStore.getState().auth.reset('complete')
   if (hasChallenge) {
     useAuthStore.getState().auth.setPendingLoginVerification({
@@ -95,6 +97,9 @@ function renderLoginVerification(
     createRoute({
       getParentRoute: () => root,
       path: '/pricing',
+      beforeLoad: () => {
+        destinationLanguage = i18n.t('Sign in')
+      },
       component: () => <div>Pricing destination</div>,
     }),
     createRoute({
@@ -111,7 +116,7 @@ function renderLoginVerification(
     }),
   })
   const view = render(<RouterProvider router={router} />)
-  return { router, ...view }
+  return { router, getDestinationLanguage: () => destinationLanguage, ...view }
 }
 
 function pendingLoginResponse() {
@@ -130,10 +135,12 @@ beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.restoreAllMocks()
   useAuthStore.getState().auth.reset('idle')
+  localStorage.removeItem('i18nextLng')
+  await i18n.changeLanguage('en')
 })
 
 it('routes a primary-authenticated challenge into shared verification without applying authentication', async () => {
@@ -178,10 +185,28 @@ it('accepts a completed Passkey login without opening another verification dialo
   expect(post).not.toHaveBeenCalled()
 })
 
+it('applies and saves the verified account language before entering the original destination', async () => {
+  localStorage.setItem('i18nextLng', 'en')
+  const { router, getDestinationLanguage } = renderLoginVerification(false, {
+    ...bundle,
+    user: { ...bundle.user, language: 'ja-JP' },
+  })
+  const user = userEvent.setup()
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Primary authentication succeeded',
+    })
+  )
+  expect(await screen.findByText('Pricing destination')).toBeVisible()
+  expect(router.state.location.href).toBe('/pricing?view=grid')
+  expect(getDestinationLanguage()).toBe('ログイン')
+  expect(localStorage.getItem('i18nextLng')).toBe('ja')
+})
+
 it('writes authentication only after verification and preserves the original destination', async () => {
   const pending = pendingLoginResponse()
   const post = vi.spyOn(api, 'post').mockReturnValue(pending.promise)
-  const { router } = renderLoginVerification()
+  const { router, getDestinationLanguage } = renderLoginVerification()
   const user = userEvent.setup()
   await user.type(
     await screen.findByLabelText('Authenticator code or backup code'),
@@ -193,12 +218,19 @@ it('writes authentication only after verification and preserves the original des
   expect(post).toHaveBeenCalledTimes(1)
   expect(useAuthStore.getState().auth.user).toBeNull()
   await act(async () => {
-    pending.resolve({ data: { success: true, data: bundle } })
+    pending.resolve({
+      data: {
+        success: true,
+        data: { ...bundle, user: { ...bundle.user, language: 'fr-FR' } },
+      },
+    })
     await pending.promise
   })
   await waitFor(() =>
     expect(router.state.location.href).toBe('/pricing?view=grid')
   )
+  expect(getDestinationLanguage()).toBe('Se connecter')
+  expect(localStorage.getItem('i18nextLng')).toBe('fr')
   expect(useAuthStore.getState().auth.user?.id).toBe(42)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

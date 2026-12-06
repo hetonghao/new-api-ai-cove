@@ -31,7 +31,7 @@ import { readCachedStatus, statusQueryOptions } from '@/lib/status-query'
 import { DirectionProvider } from './context/direction-provider'
 import { FontProvider } from './context/font-provider'
 import { ThemeProvider } from './context/theme-provider'
-import './i18n/config'
+import { initializeInterfaceLanguage } from './i18n/config'
 // Generated Routes
 import { routeTree } from './routeTree.gen'
 
@@ -42,6 +42,7 @@ import './styles/index.css'
 // VChart theme is driven by our ThemeProvider (html.light/html.dark) via per-chart `theme` prop.
 initializeFrontendCache()
 installBuildMetadata()
+const languageReady = initializeInterfaceLanguage()
 
 const queryClient = createAppQueryClient(() => {
   void router.navigate({ to: '/500' })
@@ -50,7 +51,7 @@ const queryClient = createAppQueryClient(() => {
 // Create a new router instance
 const router = createRouter({
   routeTree,
-  context: { queryClient },
+  context: { queryClient, languageReady },
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0,
 })

@@ -23,12 +23,12 @@ import { toast } from 'sonner'
 
 import { Combobox } from '@/components/ui/combobox'
 import { TitledCard } from '@/components/ui/titled-card'
+import { setInterfaceLanguage } from '@/i18n/config'
 import {
   INTERFACE_LANGUAGE_OPTIONS,
   normalizeInterfaceLanguage,
 } from '@/i18n/languages'
 import { handleServerError } from '@/lib/handle-server-error'
-import { createServerError } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { updateUserLanguage } from '../api'
@@ -62,23 +62,37 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
     if (nextLanguage === currentLanguage) return
 
     const previousLanguage = currentLanguage
+    const session = auth.session?.sid
+    const isCurrentSession = () =>
+      useAuthStore.getState().auth.session?.sid === session
     setCurrentLanguage(nextLanguage)
     setSaving(true)
-    await i18n.changeLanguage(nextLanguage)
 
+    let isCurrentSelection: (() => boolean) | undefined
     try {
-      const response = await updateUserLanguage(nextLanguage)
-      if (!response.success) {
-        throw createServerError(response, t('Failed to update settings'))
+      const result = await setInterfaceLanguage(nextLanguage, isCurrentSession)
+      if (result.status !== 'applied') {
+        setCurrentLanguage(previousLanguage)
+        if (result.status === 'unavailable') {
+          toast.error(t('Failed to load'), {
+            description: t('Interface Language'),
+          })
+        }
+        return
       }
+      isCurrentSelection = result.isCurrent
+      if (!result.isCurrent()) return
+      await updateUserLanguage(nextLanguage)
+      if (!result.isCurrent()) return
 
-      if (auth.user) {
+      const currentAuth = useAuthStore.getState().auth
+      if (currentAuth.user) {
         const existingSetting =
-          typeof auth.user.setting === 'string'
-            ? parseUserSettings(auth.user.setting)
-            : (auth.user.setting ?? {})
-        auth.setUser({
-          ...auth.user,
+          typeof currentAuth.user.setting === 'string'
+            ? parseUserSettings(currentAuth.user.setting)
+            : (currentAuth.user.setting ?? {})
+        currentAuth.setUser({
+          ...currentAuth.user,
           setting: JSON.stringify({
             ...existingSetting,
             language: nextLanguage,
@@ -89,8 +103,10 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
       props.onProfileUpdate()
       toast.success(t('Language preference saved'))
     } catch (error) {
-      setCurrentLanguage(previousLanguage)
-      await i18n.changeLanguage(previousLanguage)
+      if (isCurrentSelection?.()) {
+        setCurrentLanguage(previousLanguage)
+        await setInterfaceLanguage(previousLanguage, isCurrentSession)
+      }
       handleServerError(error, t('Failed to update settings'))
     } finally {
       setSaving(false)

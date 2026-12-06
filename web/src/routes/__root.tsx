@@ -23,7 +23,9 @@ import {
   redirect,
   useNavigate,
 } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { use, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { NavigationProgress } from '@/components/navigation-progress'
 import { Toaster } from '@/components/ui/sonner'
@@ -48,6 +50,20 @@ const CHUNK_LOAD_RECOVERY_CLEAR_DELAY_MS = 30_000
 function RootComponent() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { languageReady } = Route.useRouteContext()
+  const languageAvailable = languageReady ? use(languageReady) : true
+  const { t } = useTranslation()
+  const warned = useRef(false)
+
+  useEffect(() => {
+    if (!languageAvailable && !warned.current) {
+      warned.current = true
+      toast.error(t('Failed to load'), {
+        id: 'interface-language',
+        description: t('Interface Language'),
+      })
+    }
+  }, [languageAvailable, t])
 
   // Load system configuration (logo, system name, etc.) from backend
   useSystemConfig({ autoLoad: true })
@@ -117,6 +133,7 @@ let setupStatusChecked = false
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient
+  languageReady?: Promise<boolean>
 }>()({
   // 应用初始化与路由解析前统一校验会话
   beforeLoad: async ({ location }) => {
