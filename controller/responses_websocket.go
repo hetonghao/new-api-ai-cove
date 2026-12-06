@@ -188,6 +188,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 					turnBase = pinnedCtx
 				}
 				turn := turnBase.Copy()
+				service.ClearChannelAffinityFailedKeys(turn)
 				turn.Set(common.TurboWireZstdKey, frame.zstd)
 				if upstreamConn == nil {
 					var connectMs int64
@@ -356,6 +357,9 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 						recordErr = types.NewError(errors.New("upstream disconnected"), types.ErrorCodeDoRequestFailed)
 					}
 					recordResponsesWebSocketRetryFailure(active, pinnedChannel, recordErr)
+					if pinnedChannel != nil {
+						service.RecordChannelAffinityKeyFailure(active.ctx, pinnedChannel.Id)
+					}
 					oldState := active
 					oldPayload := append([]byte(nil), activePayload...)
 					oldAttempts := logicalAttempts
@@ -365,6 +369,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 					upstreamConn = nil
 					upstreamFrames = nil
 					retryCtx := baseCtx.Copy()
+					service.CopyChannelAffinityForRetry(retryCtx, oldState.ctx)
 					retryCtx.Set(common.TurboWireZstdKey, oldState.ctx.GetBool(common.TurboWireZstdKey))
 					retryState, retryOutgoing, retryConn, retryChannel, connectMs, retryErr := prepareFirstResponsesWebSocketRequestWithBilling(retryCtx, oldPayload, connectionStarted, oldBilling, oldRateLimit, oldState.info, retryParam, excludedRetryChannels, oldAttempts, oldState.ctx.GetStringSlice("use_channel"), false)
 					if retryErr == nil {

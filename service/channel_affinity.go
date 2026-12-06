@@ -1,6 +1,9 @@
 package service
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
 	"hash/fnv"
 	"maps"
 	"strconv"
@@ -11,6 +14,7 @@ import (
 	"github.com/MoeForge/moego/ojson"
 	"github.com/MoeForge/moego/regexp"
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/cachex"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -27,6 +31,8 @@ const (
 	ginKeyChannelAffinityLogInfo     = "channel_affinity_log_info"
 	ginKeyChannelAffinitySkipRetry   = "channel_affinity_skip_retry_on_failure"
 	ginKeyChannelAffinityRetryOffset = "channel_affinity_retry_offset"
+	ginKeyChannelAffinityFailedKeys  = "channel_affinity_failed_keys"
+	ginKeyChannelAffinityKeySeed     = "channel_affinity_key_seed"
 
 	channelAffinityCacheNamespace           = "new-api:channel_affinity:v1"
 	channelAffinityUsageCacheStatsNamespace = "new-api:channel_affinity_usage_cache_stats:v1"
@@ -548,6 +554,9 @@ func ApplyChannelAffinityOverrideTemplate(c *gin.Context, paramOverride map[stri
 }
 
 func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup string) (int, bool) {
+	if c != nil {
+		c.Set(ginKeyChannelAffinityKeySeed, "")
+	}
 	setting := operation_setting.GetChannelAffinitySetting()
 	state := RequestPolicy(c)
 	if setting == nil || !setting.Enabled {
@@ -596,7 +605,7 @@ func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup 
 		cacheKeyFull := channelAffinityCacheNamespace + ":" + cacheKeySuffix
 		state.SessionMode, state.SessionModeSource = EffectiveSessionMode(setting, rule)
 		state.RuleName = rule.Name
-		setChannelAffinityContext(c, channelAffinityMeta{
+		meta := channelAffinityMeta{
 			CacheKey:       cacheKeyFull,
 			TTLSeconds:     ttlSeconds,
 			RuleName:       rule.Name,
@@ -610,12 +619,14 @@ func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup 
 			UsingGroup:     usingGroup,
 			ModelName:      modelName,
 			RequestPath:    path,
-		})
+		}
+		setChannelAffinityContext(c, meta)
 
 		state.AddEvent(PolicyEvent{Decision: PolicyDecision{Action: "match", Reason: "session_rule_matched", Source: "session_rule"}})
 		if state.SessionMode == "off" {
 			return 0, false
 		}
+		c.Set(ginKeyChannelAffinityKeySeed, cacheKeyFull)
 		cache := getChannelAffinityCache()
 		channelID, found, err := cache.Get(cacheKeySuffix)
 		if err != nil {
@@ -628,6 +639,93 @@ func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup 
 		return 0, false
 	}
 	return 0, false
+}
+
+func channelAffinityKeySeed(c *gin.Context) string {
+	if c == nil || RequestPolicy(c).SessionMode == "off" {
+		return ""
+	}
+	return c.GetString(ginKeyChannelAffinityKeySeed)
+}
+
+func GetChannelAffinityKey(c *gin.Context, channel *model.Channel) (string, int, bool, *types.NewAPIError) {
+	if c == nil || channel == nil || !channel.ChannelInfo.IsMultiKey {
+		return "", 0, false, nil
+	}
+	seed := channelAffinityKeySeed(c)
+	if seed == "" {
+		return "", 0, false, nil
+	}
+	lock := model.GetChannelPollingLock(channel.Id)
+	lock.Lock()
+	defer lock.Unlock()
+
+	keys := channel.GetKeys()
+	failedValue, _ := c.Get(ginKeyChannelAffinityFailedKeys)
+	failed, _ := failedValue.(map[int]map[[32]byte]struct{})
+	prefix := seed + "\x00" + strconv.Itoa(channel.Id) + "\x00"
+	selected := -1
+	enabled := 0
+	var best [32]byte
+	for index, key := range keys {
+		if status, exists := channel.ChannelInfo.MultiKeyStatusList[index]; exists && status != common.ChannelStatusEnabled {
+			continue
+		}
+		enabled++
+		if _, excluded := failed[channel.Id][sha256.Sum256([]byte(key))]; excluded {
+			continue
+		}
+		score := sha256.Sum256([]byte(prefix + key))
+		if selected < 0 || bytes.Compare(score[:], best[:]) > 0 {
+			selected, best = index, score
+		}
+	}
+	if selected < 0 {
+		if enabled > 0 {
+			if failures := RelayAttemptErrors(c); len(failures) > 0 {
+				return "", 0, true, failures[len(failures)-1]
+			}
+			return "", 0, true, types.NewError(errors.New("no untried keys available"), types.ErrorCodeChannelNoAvailableKey)
+		}
+		return "", 0, false, nil
+	}
+	return keys[selected], selected, true, nil
+}
+
+func RecordChannelAffinityKeyFailure(c *gin.Context, channelID int) {
+	if c == nil || channelID != common.GetContextKeyInt(c, constant.ContextKeyChannelId) ||
+		!common.GetContextKeyBool(c, constant.ContextKeyChannelIsMultiKey) || channelAffinityKeySeed(c) == "" {
+		return
+	}
+	value, _ := c.Get(ginKeyChannelAffinityFailedKeys)
+	failed, _ := value.(map[int]map[[32]byte]struct{})
+	if failed == nil {
+		failed = make(map[int]map[[32]byte]struct{})
+		c.Set(ginKeyChannelAffinityFailedKeys, failed)
+	}
+	if failed[channelID] == nil {
+		failed[channelID] = make(map[[32]byte]struct{})
+	}
+	key := common.GetContextKeyString(c, constant.ContextKeyChannelKey)
+	failed[channelID][sha256.Sum256([]byte(key))] = struct{}{}
+}
+
+func CopyChannelAffinityForRetry(dst, src *gin.Context) {
+	if dst == nil || src == nil {
+		return
+	}
+	if seed := channelAffinityKeySeed(src); seed != "" {
+		dst.Set(ginKeyChannelAffinityKeySeed, seed)
+	}
+	if failed, ok := src.Get(ginKeyChannelAffinityFailedKeys); ok {
+		dst.Set(ginKeyChannelAffinityFailedKeys, failed)
+	}
+}
+
+func ClearChannelAffinityFailedKeys(c *gin.Context) {
+	if c != nil {
+		c.Set(ginKeyChannelAffinityFailedKeys, nil)
+	}
 }
 
 func ShouldSkipRetryAfterChannelAffinityFailure(c *gin.Context) bool {

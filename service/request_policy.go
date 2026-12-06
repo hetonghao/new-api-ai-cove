@@ -132,6 +132,9 @@ func RecordPolicyFailure(c *gin.Context, channelID int, err *types.NewAPIError, 
 	if c == nil || err == nil {
 		return
 	}
+	if decision.Action == "retry" {
+		RecordChannelAffinityKeyFailure(c, channelID)
+	}
 	source := RelayErrorSource(err)
 	state := RequestPolicy(c)
 	state.LastFailureScope = classifyRetryFailureScope(err)

@@ -151,6 +151,7 @@ func prepareFirstResponsesWebSocketRequestWithBilling(baseCtx *gin.Context, payl
 			}
 			return state, nil, nil, selectedChannel, 0, dialErr
 		}
+		service.RecordChannelAffinityKeyFailure(state.ctx, selectedChannel.Id)
 		if retryParam != nil {
 			retryParam.IncreaseRetry()
 		}
