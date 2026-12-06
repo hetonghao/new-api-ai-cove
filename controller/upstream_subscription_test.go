@@ -187,6 +187,8 @@ func setupSubscriptionControllerTest(t *testing.T) *subscriptionControllerTest {
 	group := router.Group("/api/upstream-subscriptions", middleware.RootAuth())
 	group.GET("", ListUpstreamSubscriptions)
 	group.GET("/channels", ListUpstreamSubscriptionChannels)
+	group.GET("/scheduling", GetCodingPlanSchedule)
+	group.PUT("/scheduling", SetCodingPlanSchedule)
 	group.POST("", SaveUpstreamSubscription)
 	group.PUT("/:id", SaveUpstreamSubscription)
 	group.DELETE("/:id", DeleteUpstreamSubscription)

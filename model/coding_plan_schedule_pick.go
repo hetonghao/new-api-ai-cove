@@ -6,10 +6,10 @@ import (
 )
 
 func (s *codingPlanSchedule) pickWithinAutomaticPool(selected int, candidates []int, now time.Time) int {
-	decisions := s.decisions(candidates, now)
+	decisions := s.routingDecisions(candidates, now)
 	var total int
-	for _, decision := range decisions {
-		total += decision.halfWeights
+	for _, id := range candidates {
+		total += decisions[id].halfWeights
 	}
 	if decisions[selected].halfWeights == 0 || total == 0 {
 		return selected

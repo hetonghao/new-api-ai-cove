@@ -33,7 +33,10 @@ import {
 
 const BASE_PATH = '/api/upstream-subscriptions'
 
-const codingPlanSettingSchema = z.object({ enabled: z.boolean() })
+const codingPlanSettingSchema = z.object({
+  enabled: z.boolean(),
+  group_scoped: z.boolean().optional(),
+})
 const codingPlanPreviewSchema = codingPlanSettingSchema.extend({
   groups: z.record(z.string(), z.array(z.string())),
   group: z.string(),
@@ -68,11 +71,19 @@ export async function getCodingPlanSchedule(
   return subscriptionData(response.data, codingPlanPreviewSchema)
 }
 
-export async function saveCodingPlanSchedule(enabled: boolean) {
+export async function saveCodingPlanSchedule(settings: {
+  readonly enabled: boolean
+  readonly groupScoped: boolean
+}) {
   const response = await api.put<unknown>(`${BASE_PATH}/scheduling`, {
-    enabled,
+    enabled: settings.enabled,
+    group_scoped: settings.groupScoped,
   })
-  return subscriptionData(response.data, codingPlanSettingSchema)
+  const saved = subscriptionData(response.data, codingPlanSettingSchema)
+  if (saved.group_scoped !== settings.groupScoped) {
+    throw new Error('Failed to save Coding Plan scheduling')
+  }
+  return saved
 }
 
 function subscriptionData<T>(payload: unknown, schema: z.ZodType<T>): T {

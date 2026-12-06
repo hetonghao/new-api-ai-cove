@@ -120,14 +120,17 @@ func main() {
 	// The periodic reloads below stay for writes that do not bump a topic.
 	service.RegisterSyncTopic(model.SyncTopicOptions, func(context.Context) error { return model.LoadOptionsFromDatabase() })
 	service.RegisterSyncTopic(model.SyncTopicCodingPlan, func(context.Context) error { return model.SyncCodingPlanSchedule() })
-	if common.MemoryCacheEnabled || common.IsMasterNode {
-		service.RegisterSyncTopic(model.SyncTopicChannels, func(ctx context.Context) error {
-			if common.MemoryCacheEnabled {
-				model.InitChannelCache()
-			}
-			return service.ScanScheduledPlugins(ctx)
-		})
-	}
+	service.RegisterSyncTopic(model.SyncTopicChannels, func(ctx context.Context) error {
+		if common.MemoryCacheEnabled {
+			model.InitChannelCache()
+		}
+		syncErr := model.SyncCodingPlanSchedule()
+		var pluginErr error
+		if common.MemoryCacheEnabled || common.IsMasterNode {
+			pluginErr = service.ScanScheduledPlugins(ctx)
+		}
+		return errors.Join(syncErr, pluginErr)
+	})
 	service.RegisterSyncTopic(model.SyncTopicAuthz, func(context.Context) error { return authz.ReloadPolicy() })
 	service.RegisterSyncTopic(model.SyncTopicPlugins, controller.SyncTaskPluginsOnceContext)
 	service.RegisterSyncTopic(model.SyncTopicOAuthProviders, func(context.Context) error { return oauth.LoadCustomProviders() })

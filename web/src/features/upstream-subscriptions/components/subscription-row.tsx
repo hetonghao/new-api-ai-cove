@@ -31,8 +31,9 @@ import { StatusBadge, type StatusVariant } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { toIntlLocale } from '@/i18n/languages'
 import dayjs from '@/lib/dayjs'
-import { formatTimestampToDate } from '@/lib/format'
+import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
 import { refreshUpstreamSubscription, saveUpstreamSubscription } from '../api'
 import type { UpstreamSubscription } from '../types'
@@ -47,9 +48,10 @@ type SubscriptionRowProps = {
 }
 
 export function SubscriptionRow(props: SubscriptionRowProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const subscription = props.subscription
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const now = props.now ?? Date.now()
   const quota = subscription.quota
   const exhaustedWindows =
@@ -168,13 +170,31 @@ export function SubscriptionRow(props: SubscriptionRowProps) {
             {subscription.stale && (
               <Badge variant='outline'>{t('Stale data')}</Badge>
             )}
-            {subscription.channel && (
-              <span className='text-muted-foreground text-xs tabular-nums'>
-                {t('Channel')} #{subscription.channel.id} · {t('Priority')}{' '}
-                {subscription.channel.priority} · {t('Weight')}{' '}
-                {subscription.channel.weight}
-              </span>
-            )}
+            <span className='text-muted-foreground flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-xs tabular-nums'>
+              {subscription.channel && (
+                <>
+                  <span className='whitespace-nowrap'>
+                    {t('Channel')} #{subscription.channel.id}
+                  </span>
+                  <span className='whitespace-nowrap'>
+                    {t('Priority')} {subscription.channel.priority}
+                  </span>
+                  <span className='whitespace-nowrap'>
+                    {t('Manual weight')} {subscription.channel.weight}
+                  </span>
+                </>
+              )}
+              {subscription.global_weight?.enabled && (
+                <span className='whitespace-nowrap'>
+                  {t('Automatic weight')}{' '}
+                  <strong className='text-foreground font-semibold'>
+                    {subscription.global_weight.value == null
+                      ? '–'
+                      : formatNumber(subscription.global_weight.value, locale)}
+                  </strong>
+                </span>
+              )}
+            </span>
           </div>
         </div>
         <div className='ml-auto flex min-w-0 items-center justify-end gap-3'>

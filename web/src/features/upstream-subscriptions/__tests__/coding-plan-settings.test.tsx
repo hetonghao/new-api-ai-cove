@@ -33,9 +33,12 @@ afterEach(() => {
 
 it('previews a reset top-up while off and persists the switch only on save', async () => {
   let enabled = false
+  let groupScoped = false
   api.defaults.adapter = async (config) => {
     if (config.method === 'put') {
-      enabled = JSON.parse(String(config.data)).enabled === true
+      const setting = JSON.parse(String(config.data))
+      enabled = setting.enabled === true
+      groupScoped = setting.group_scoped === true
     }
     return {
       config,
@@ -43,9 +46,10 @@ it('previews a reset top-up while off and persists the switch only on save', asy
         success: true,
         data:
           config.method === 'put'
-            ? { enabled }
+            ? { enabled, group_scoped: groupScoped }
             : {
                 enabled,
+                group_scoped: groupScoped,
                 groups: { default: ['model-a'] },
                 group: 'default',
                 model: 'model-a',
@@ -83,7 +87,11 @@ it('previews a reset top-up while off and persists the switch only on save', asy
     name: 'Enable global scheduling',
   })
   const save = screen.getByRole('button', { name: 'Save changes' })
+  const scope = screen.getByRole('switch', {
+    name: 'Calculate top-up within group and model',
+  })
   expect(toggle).not.toBeChecked()
+  expect(scope).not.toBeChecked()
   expect(save).toBeDisabled()
   expect((await screen.findAllByText('Reset top-up'))[0]).toBeVisible()
 
@@ -95,4 +103,51 @@ it('previews a reset top-up while off and persists the switch only on save', asy
   await waitFor(() => expect(enabled).toBe(true))
   await waitFor(() => expect(save).toBeDisabled())
   expect(toggle).toBeChecked()
+
+  await userEvent.click(scope)
+  expect(scope).toBeChecked()
+  expect(groupScoped).toBe(false)
+  await userEvent.click(save)
+  await waitFor(() => expect(groupScoped).toBe(true))
+  await waitFor(() => expect(save).toBeDisabled())
+  expect(toggle).toBeChecked()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('reports a save failure when an older server ignores the scope setting', async () => {
+  api.defaults.adapter = async (config) => ({
+    config,
+    headers: {},
+    status: 200,
+    statusText: 'OK',
+    data: {
+      success: true,
+      data:
+        config.method === 'put'
+          ? { enabled: true }
+          : { enabled: true, groups: {}, group: '', model: '', rows: [] },
+    },
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CodingPlanSettings />
+    </QueryClientProvider>
+  )
+  try {
+    const scope = await screen.findByRole('switch', {
+      name: 'Calculate top-up within group and model',
+    })
+    expect(scope).toBeChecked()
+    await userEvent.click(scope)
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to save Coding Plan scheduling'
+    )
+  } finally {
+    view.unmount()
+    client.clear()
+  }
 })

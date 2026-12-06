@@ -5,16 +5,15 @@ import (
 	"maps"
 	"slices"
 	"time"
-
-	"github.com/QuantumNous/new-api/common"
 )
 
 type CodingPlanSchedulePreview struct {
-	Enabled bool                           `json:"enabled"`
-	Groups  map[string][]string            `json:"groups"`
-	Group   string                         `json:"group"`
-	Model   string                         `json:"model"`
-	Rows    []CodingPlanSchedulePreviewRow `json:"rows"`
+	Enabled     bool                           `json:"enabled"`
+	GroupScoped bool                           `json:"group_scoped"`
+	Groups      map[string][]string            `json:"groups"`
+	Group       string                         `json:"group"`
+	Model       string                         `json:"model"`
+	Rows        []CodingPlanSchedulePreviewRow `json:"rows"`
 }
 
 type CodingPlanSchedulePreviewRow struct {
@@ -32,21 +31,14 @@ type CodingPlanSchedulePreviewRow struct {
 
 func PreviewCodingPlanSchedule(group, model string, now time.Time) (CodingPlanSchedulePreview, error) {
 	preview := CodingPlanSchedulePreview{
-		Enabled: CodingPlanSchedulingEnabled(), Groups: make(map[string][]string), Rows: []CodingPlanSchedulePreviewRow{},
+		Enabled: CodingPlanSchedulingEnabled(), GroupScoped: CodingPlanSchedulingGroupScoped(),
+		Groups: make(map[string][]string), Rows: []CodingPlanSchedulePreviewRow{},
 	}
 	schedule, err := readCodingPlanSchedule()
 	if err != nil || len(schedule.quotas) == 0 {
 		return preview, err
 	}
-	ids := slices.Collect(maps.Keys(schedule.quotas))
-	var channels []Channel
-	if err := DB.Select("id", "name").Where("id IN ? AND status = ?", ids, common.ChannelStatusEnabled).Find(&channels).Error; err != nil {
-		return preview, err
-	}
-	names := make(map[int]string, len(channels))
-	for _, channel := range channels {
-		names[channel.Id] = channel.Name
-	}
+	names := schedule.channels
 	if len(names) == 0 {
 		return preview, nil
 	}
@@ -94,8 +86,12 @@ func PreviewCodingPlanSchedule(group, model string, now time.Time) (CodingPlanSc
 		preview.Rows = append(preview.Rows, row)
 	}
 	decisions := make(map[int]codingPlanDecision, len(preview.Rows))
-	for _, candidates := range pool {
-		maps.Copy(decisions, schedule.decisions(candidates, now))
+	if preview.GroupScoped {
+		for _, candidates := range pool {
+			maps.Copy(decisions, schedule.decisions(candidates, now))
+		}
+	} else {
+		decisions = schedule.decisions(schedule.globalIDs, now)
 	}
 	for i := range preview.Rows {
 		row := &preview.Rows[i]

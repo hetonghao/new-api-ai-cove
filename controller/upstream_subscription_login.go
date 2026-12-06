@@ -211,6 +211,7 @@ func PollOpenDesignSubscriptionLogin(c *gin.Context) {
 		subscriptionRequestError(c, http.StatusGone, "OpenDesign login expired or was cancelled; start again")
 		return
 	}
+	model.BumpSyncTopic(model.SyncTopicCodingPlan)
 	if refreshed, refreshErr := service.RefreshUpstreamSubscription(c.Request.Context(), subscription.ID, true); refreshErr == nil {
 		subscription = refreshed
 	}

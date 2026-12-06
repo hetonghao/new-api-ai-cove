@@ -62,7 +62,10 @@ export function CodingPlanSettings() {
     readonly group?: string
     readonly model?: string
   }>({})
-  const [draft, setDraft] = useState<boolean | null>(null)
+  const [draft, setDraft] = useState<{
+    enabled: boolean
+    groupScoped: boolean
+  } | null>(null)
   const preview = useQuery({
     queryKey: [...codingPlanScheduleKey, scope],
     queryFn: ({ signal }) => getCodingPlanSchedule(scope, signal),
@@ -72,16 +75,22 @@ export function CodingPlanSettings() {
   })
   const save = useMutation({
     mutationFn: saveCodingPlanSchedule,
-    onSuccess: async ({ enabled }) => {
+    onSuccess: async ({ enabled, group_scoped }) => {
       const queries = { queryKey: codingPlanScheduleKey }
       await queryClient.cancelQueries(queries)
       queryClient.setQueriesData<CodingPlanPreview>(
         queries,
-        (data) => data && { ...data, enabled }
+        (data) => data && { ...data, enabled, group_scoped }
       )
       setDraft(null)
       void queryClient.invalidateQueries(queries)
+      void queryClient.invalidateQueries({
+        queryKey: ['upstream-subscriptions'],
+      })
       toast.success(t('Settings saved'))
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: codingPlanScheduleKey })
     },
   })
 
@@ -96,7 +105,8 @@ export function CodingPlanSettings() {
   }
 
   const data = preview.data
-  const enabled = draft ?? data.enabled
+  const enabled = draft?.enabled ?? data.enabled
+  const groupScoped = draft?.groupScoped ?? data.group_scoped ?? true
   const group = preview.isPlaceholderData
     ? (scope.group ?? data.group)
     : data.group
@@ -105,16 +115,22 @@ export function CodingPlanSettings() {
     ? (scope.model ?? models[0] ?? '')
     : data.model
   const canSave =
-    enabled !== data.enabled && !save.isPending && !preview.isPlaceholderData
+    (enabled !== data.enabled || groupScoped !== (data.group_scoped ?? true)) &&
+    !save.isPending &&
+    !preview.isPlaceholderData
 
   return (
     <div className='min-w-0 space-y-4'>
-      <TitledCard title={t('Automatic scheduling')} className='max-w-xl' disableHoverEffect>
+      <TitledCard
+        title={t('Automatic scheduling')}
+        className='max-w-xl'
+        disableHoverEffect
+      >
         <form
           className='max-w-xl space-y-4'
           onSubmit={(event) => {
             event.preventDefault()
-            if (canSave) save.mutate(enabled)
+            if (canSave) save.mutate({ enabled, groupScoped })
           }}
         >
           <Field orientation='horizontal'>
@@ -136,7 +152,30 @@ export function CodingPlanSettings() {
               disabled={save.isPending}
               onCheckedChange={(checked) => {
                 if (save.isError) save.reset()
-                setDraft(checked)
+                setDraft({ enabled: checked, groupScoped })
+              }}
+            />
+          </Field>
+          <Field orientation='horizontal'>
+            <FieldContent>
+              <FieldLabel id={`${id}-scope-label`} htmlFor={`${id}-scope`}>
+                {t('Calculate top-up within group and model')}
+              </FieldLabel>
+              <FieldDescription id={`${id}-scope-help`}>
+                {t(
+                  'When enabled, compare subscriptions in the same group, model and priority. Otherwise compare all enabled subscription channels.'
+                )}
+              </FieldDescription>
+            </FieldContent>
+            <Switch
+              id={`${id}-scope`}
+              aria-labelledby={`${id}-scope-label`}
+              aria-describedby={`${id}-scope-help`}
+              checked={groupScoped}
+              disabled={save.isPending}
+              onCheckedChange={(checked) => {
+                if (save.isError) save.reset()
+                setDraft({ enabled, groupScoped: checked })
               }}
             />
           </Field>
@@ -152,7 +191,11 @@ export function CodingPlanSettings() {
       </TitledCard>
       <TitledCard
         title={t('Scheduling preview')}
-        description={t('Compare weights within the same channel priority.')}
+        description={t(
+          (data.group_scoped ?? true)
+            ? 'Compare weights within the same channel priority.'
+            : 'Global weights are calculated across all enabled subscription channels.'
+        )}
         disableHoverEffect
       >
         {Object.keys(data.groups).length > 0 && (

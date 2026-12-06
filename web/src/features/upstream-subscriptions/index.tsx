@@ -147,11 +147,26 @@ export function UpstreamSubscriptions(props: {
     setEditing(subscription)
     setFormOpen(true)
   }
+  const autoWeightEnabled =
+    subscriptions.data?.some(
+      (subscription) => subscription.global_weight?.enabled
+    ) ?? false
+  const activeSortBy =
+    sortBy === 'weight' && !autoWeightEnabled ? 'platform' : sortBy
   const visibleSubscriptions = table
     .getFilteredRowModel()
     .rows.map((row) => row.original)
     .sort((a, b) => {
-      if (sortBy === 'expiry') {
+      if (activeSortBy === 'weight') {
+        const aWeight = a.global_weight?.value
+        const bWeight = b.global_weight?.value
+        if (aWeight == null && bWeight != null) return 1
+        if (aWeight != null && bWeight == null) return -1
+        if (aWeight != null && bWeight != null && aWeight !== bWeight) {
+          return sortDesc ? bWeight - aWeight : aWeight - bWeight
+        }
+      }
+      if (activeSortBy === 'expiry') {
         const aEnd = a.quota?.subscription_period_end
           ? Date.parse(a.quota.subscription_period_end)
           : Infinity
@@ -170,6 +185,9 @@ export function UpstreamSubscriptions(props: {
   const sortOptions = [
     { value: 'platform', label: t('Platform') },
     { value: 'expiry', label: t('Subscription expiry') },
+    ...(autoWeightEnabled
+      ? [{ value: 'weight', label: t('Automatic weight') }]
+      : []),
   ]
 
   return (
@@ -231,13 +249,28 @@ export function UpstreamSubscriptions(props: {
                 preActions={
                   <SubscriptionSortControl
                     options={sortOptions}
-                    value={sortBy}
+                    value={activeSortBy}
                     descending={sortDesc}
-                    onChange={setSortBy}
+                    onChange={(value) => {
+                      setSortBy(value)
+                      if (value === 'weight') setSortDesc(true)
+                    }}
                     onToggle={() => setSortDesc(!sortDesc)}
                   />
                 }
               />
+              <span className='sr-only' role='status'>
+                {t(
+                  'Sorted by {{field}} in {{direction}} order, {{total}} subscriptions',
+                  {
+                    field: sortOptions.find(
+                      (option) => option.value === activeSortBy
+                    )?.label,
+                    direction: sortDesc ? t('Descending') : t('Ascending'),
+                    total: visibleSubscriptions.length,
+                  }
+                )}
+              </span>
               {subscriptions.isLoading && (
                 <div
                   role='status'

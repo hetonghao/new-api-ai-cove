@@ -21,16 +21,17 @@ func GetCodingPlanSchedule(c *gin.Context) {
 
 func SetCodingPlanSchedule(c *gin.Context) {
 	var request struct {
-		Enabled *bool `json:"enabled"`
+		Enabled     *bool `json:"enabled"`
+		GroupScoped *bool `json:"group_scoped"`
 	}
 	if err := common.DecodeJson(c.Request.Body, &request); err != nil || request.Enabled == nil {
 		subscriptionRequestError(c, http.StatusBadRequest, "Invalid Coding Plan scheduling setting")
 		return
 	}
-	if err := model.SetCodingPlanSchedulingEnabled(*request.Enabled); err != nil {
+	if err := model.SetCodingPlanSchedulingSettings(*request.Enabled, request.GroupScoped); err != nil {
 		subscriptionRequestError(c, http.StatusInternalServerError, "Failed to save Coding Plan scheduling")
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	common.ApiSuccess(c, gin.H{"enabled": *request.Enabled})
+	common.ApiSuccess(c, gin.H{"enabled": *request.Enabled, "group_scoped": model.CodingPlanSchedulingGroupScoped()})
 }

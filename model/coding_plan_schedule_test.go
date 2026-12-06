@@ -72,7 +72,7 @@ func preserveCodingPlanOption(t *testing.T) {
 	maps.Copy(common.OptionMap, previousOptions)
 	common.OptionMapRWMutex.Unlock()
 	t.Cleanup(func() {
-		require.NoError(t, DB.Delete(&Option{}, "key = ?", optionKey).Error)
+		require.NoError(t, DB.Where(map[string]any{"key": []string{optionKey, codingPlanGroupScopeOption}}).Delete(&Option{}).Error)
 		common.OptionMapRWMutex.Lock()
 		common.OptionMap = previousOptions
 		common.OptionMapRWMutex.Unlock()
@@ -131,8 +131,130 @@ func TestCodingPlanPreviewSupplementsOnlyComparableAccountsInTheirPriority(t *te
 	}
 }
 
+func TestCodingPlanPreviewUsesAllSubscriptionsForGlobalTopUp(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := useSystemTaskMatrixDB(t, dialect)
+			require.NoError(t, db.AutoMigrate(&Channel{}, &Ability{}, &Option{}, &UpstreamSubscription{}))
+			t.Cleanup(func() {
+				require.NoError(t, db.Migrator().DropTable(&Channel{}, &Ability{}, &Option{}, &UpstreamSubscription{}))
+			})
+			verifyCodingPlanGlobalTopUp(t)
+		})
+	}
+}
+
+func verifyCodingPlanGlobalTopUp(t *testing.T) {
+	t.Helper()
+	preserveCodingPlanOption(t)
+	common.OptionMapRWMutex.Lock()
+	delete(common.OptionMap, codingPlanGroupScopeOption)
+	common.OptionMapRWMutex.Unlock()
+	ids := []int{971, 972, 973}
+	t.Cleanup(func() {
+		require.NoError(t, DB.Where("channel_id IN ?", ids).Delete(&UpstreamSubscription{}).Error)
+	})
+	now := time.Now().UTC()
+	reset := now.Add(24 * time.Hour)
+	for index, used := range []float64{20, 70, 98} {
+		id := ids[index]
+		insertWebSocketSelectionChannel(t, id, constant.ChannelTypeOpenAI, false)
+		require.NoError(t, DB.Model(&Ability{}).Where("channel_id = ?", id).Update("priority", 22).Error)
+		quota := SubscriptionQuota{Tier: "go", Windows: []SubscriptionQuotaWindow{{
+			Key: "weekly", Status: "ok", UsedPercent: &used, LimitCredits: "1000", ResetsAt: &reset,
+		}}}
+		encoded, err := common.Marshal(quota)
+		require.NoError(t, err)
+		require.NoError(t, DB.Create(&UpstreamSubscription{
+			ChannelID: id, Platform: SubscriptionPlatformOpenDesign, QuotaJSON: string(encoded), LastSuccessAt: now.Unix(),
+		}).Error)
+	}
+	require.NoError(t, DB.Model(&Channel{}).Where("id = ?", ids[2]).Update("group", "other").Error)
+	require.NoError(t, DB.Model(&Ability{}).Where("channel_id = ?", ids[2]).Update("group", "other").Error)
+
+	t.Run("global comparison includes another group", func(t *testing.T) {
+		preview, err := PreviewCodingPlanSchedule("default", "gpt-5.4", now)
+		require.NoError(t, err)
+		weights := make(map[int]float64)
+		for _, row := range preview.Rows {
+			weights[row.ChannelID] = row.AutomaticWeight
+		}
+		require.Equal(t, map[int]float64{971: 6.5, 972: 6.5}, weights)
+		schedule, err := readCodingPlanSchedule()
+		require.NoError(t, err)
+		require.Equal(t, 13, schedule.routingDecisions(ids[:2], now)[972].halfWeights)
+	})
+	t.Run("group comparison keeps the global list weight", func(t *testing.T) {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap[codingPlanGroupScopeOption] = "true"
+		common.OptionMapRWMutex.Unlock()
+		preview, err := PreviewCodingPlanSchedule("default", "gpt-5.4", now)
+		require.NoError(t, err)
+		weights := make(map[int]float64)
+		for _, row := range preview.Rows {
+			weights[row.ChannelID] = row.AutomaticWeight
+		}
+		require.Equal(t, map[int]float64{971: 6.5, 972: 6}, weights)
+		schedule, err := readCodingPlanSchedule()
+		require.NoError(t, err)
+		require.Equal(t, 12, schedule.routingDecisions(ids[:2], now)[972].halfWeights)
+		subscriptions, err := ListUpstreamSubscriptions()
+		require.NoError(t, err)
+		global := CodingPlanGlobalWeights(subscriptions, now)
+		require.NotNil(t, global[972].Value)
+		require.Equal(t, 6.5, *global[972].Value)
+	})
+	t.Run("disabled channels do not affect global top-up", func(t *testing.T) {
+		require.NoError(t, DB.Model(&Channel{}).Where("id = ?", ids[2]).Update("status", 2).Error)
+		subscriptions, err := ListUpstreamSubscriptions()
+		require.NoError(t, err)
+		global := CodingPlanGlobalWeights(subscriptions, now)
+		require.NotNil(t, global[972].Value)
+		require.Equal(t, 6.0, *global[972].Value)
+	})
+}
+
+func TestCodingPlanGroupScopePersistsAcrossLegacyToggle(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	require.NoError(t, DB.AutoMigrate(&Option{}, &UpstreamSubscription{}))
+	preserveCodingPlanOption(t)
+	scoped := true
+	require.NoError(t, SetCodingPlanSchedulingSettings(true, &scoped))
+	require.True(t, CodingPlanSchedulingGroupScoped())
+	require.NoError(t, SetCodingPlanSchedulingEnabled(false))
+	require.True(t, CodingPlanSchedulingGroupScoped())
+	var option Option
+	require.NoError(t, DB.First(&option, &Option{Key: codingPlanGroupScopeOption}).Error)
+	require.Equal(t, "true", option.Value)
+}
+
+func TestDeletingSubscriptionPublishesCodingPlanSync(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	require.NoError(t, DB.AutoMigrate(&UpstreamSubscription{}, &SystemTask{}))
+	subscription := UpstreamSubscription{ChannelID: 974, Platform: SubscriptionPlatformOpenDesign, CredentialEncrypted: "fixture"}
+	require.NoError(t, DB.Create(&subscription).Error)
+	taskType := SyncTaskType(SyncTopicCodingPlan)
+	before, err := GetLatestSystemTaskIDs([]string{taskType})
+	require.NoError(t, err)
+	require.NoError(t, DeleteUpstreamSubscription(subscription.ID))
+	after, err := GetLatestSystemTaskIDs([]string{taskType})
+	require.NoError(t, err)
+	require.Greater(t, after[taskType], before[taskType])
+}
+
 func verifyCodingPlanPreviewWeights(t *testing.T) {
 	t.Helper()
+	common.OptionMapRWMutex.Lock()
+	previous := common.OptionMap
+	common.OptionMap = make(map[string]string)
+	maps.Copy(common.OptionMap, previous)
+	common.OptionMap[codingPlanGroupScopeOption] = "true"
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previous
+		common.OptionMapRWMutex.Unlock()
+	})
 	now := time.Now().UTC()
 	accounts := []struct {
 		id       int

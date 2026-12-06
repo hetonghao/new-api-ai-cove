@@ -2,6 +2,7 @@ package model
 
 import (
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -10,7 +11,10 @@ import (
 	"github.com/QuantumNous/new-api/common"
 )
 
-const codingPlanSchedulingOption = "CodingPlanSchedulingEnabled"
+const (
+	codingPlanSchedulingOption = "CodingPlanSchedulingEnabled"
+	codingPlanGroupScopeOption = "CodingPlanSchedulingGroupScoped"
+)
 
 const (
 	codingPlanAutomatic  = "automatic"
@@ -39,8 +43,10 @@ type codingPlanDecision struct {
 }
 
 type codingPlanSchedule struct {
-	quotas  map[int]codingPlanQuota
-	blocked map[int]bool
+	quotas    map[int]codingPlanQuota
+	blocked   map[int]bool
+	channels  map[int]string
+	globalIDs []int
 }
 
 var codingPlanScheduleReload sync.Mutex
@@ -52,13 +58,27 @@ func CodingPlanSchedulingEnabled() bool {
 	return common.OptionMap[codingPlanSchedulingOption] == "true"
 }
 
+func CodingPlanSchedulingGroupScoped() bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return common.OptionMap[codingPlanGroupScopeOption] == "true"
+}
+
 func SetCodingPlanSchedulingEnabled(enabled bool) error {
+	return SetCodingPlanSchedulingSettings(enabled, nil)
+}
+
+func SetCodingPlanSchedulingSettings(enabled bool, groupScoped *bool) error {
 	if enabled {
 		if err := reloadCodingPlanSchedule(); err != nil {
 			return err
 		}
 	}
-	return UpdateOptionsBulk(map[string]string{codingPlanSchedulingOption: strconv.FormatBool(enabled)})
+	values := map[string]string{codingPlanSchedulingOption: strconv.FormatBool(enabled)}
+	if groupScoped != nil {
+		values[codingPlanGroupScopeOption] = strconv.FormatBool(*groupScoped)
+	}
+	return UpdateOptionsBulk(values)
 }
 
 func SyncCodingPlanSchedule() error {
@@ -77,32 +97,6 @@ func reloadCodingPlanSchedule() error {
 	}
 	codingPlanScheduleCache.Store(schedule)
 	return nil
-}
-
-func readCodingPlanSchedule() (*codingPlanSchedule, error) {
-	var subscriptions []UpstreamSubscription
-	if err := DB.Select("channel_id", "platform", "refresh_interval_minutes", "quota_json",
-		"last_success_at", "error_code", "subscription_period_end_at", "subscription_info_last_attempt_at").
-		Where("channel_id > ?", 0).Find(&subscriptions).Error; err != nil {
-		return nil, err
-	}
-	schedule := &codingPlanSchedule{
-		quotas:  make(map[int]codingPlanQuota, len(subscriptions)),
-		blocked: make(map[int]bool),
-	}
-	for _, subscription := range subscriptions {
-		if _, duplicate := schedule.quotas[subscription.ChannelID]; duplicate {
-			schedule.quotas[subscription.ChannelID] = codingPlanQuota{reason: codingPlanManual}
-			delete(schedule.blocked, subscription.ChannelID)
-			continue
-		}
-		quota := codingPlanQuotaSnapshot(subscription)
-		schedule.quotas[subscription.ChannelID] = quota
-		if quota.reason == codingPlanExhausted || quota.reason == codingPlanIneligible {
-			schedule.blocked[subscription.ChannelID] = true
-		}
-	}
-	return schedule, nil
 }
 
 func codingPlanQuotaSnapshot(subscription UpstreamSubscription) codingPlanQuota {
@@ -215,6 +209,13 @@ func (s *codingPlanSchedule) decisions(candidates []int, now time.Time) map[int]
 		}
 	}
 	return decisions
+}
+
+func (s *codingPlanSchedule) routingDecisions(candidates []int, now time.Time) map[int]codingPlanDecision {
+	if CodingPlanSchedulingGroupScoped() {
+		return s.decisions(candidates, now)
+	}
+	return s.decisions(slices.Concat(s.globalIDs, candidates), now)
 }
 
 func currentCodingPlanSchedule() *codingPlanSchedule {

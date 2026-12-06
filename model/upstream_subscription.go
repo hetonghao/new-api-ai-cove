@@ -27,6 +27,7 @@ type UpstreamSubscriptionChannel struct {
 	Name     string `json:"name"`
 	Priority int64  `json:"priority"`
 	Weight   uint   `json:"weight"`
+	Status   int    `json:"-"`
 }
 
 type SubscriptionQuotaWindow struct {
@@ -100,8 +101,9 @@ type UpstreamSubscription struct {
 
 type UpstreamSubscriptionResponse struct {
 	UpstreamSubscription
-	Quota *SubscriptionQuota `json:"quota"`
-	Stale bool               `json:"stale"`
+	Quota        *SubscriptionQuota      `json:"quota"`
+	Stale        bool                    `json:"stale"`
+	GlobalWeight *CodingPlanGlobalWeight `json:"global_weight,omitempty"`
 }
 
 type UpstreamSubscriptionConfig struct {
@@ -206,7 +208,7 @@ func ListUpstreamSubscriptions() ([]UpstreamSubscription, error) {
 	}
 	if len(ids) > 0 {
 		channels := make([]UpstreamSubscriptionChannel, 0)
-		if err := DB.Model(&Channel{}).Select("id", "name", "priority", "weight").Where("id IN ?", ids).Find(&channels).Error; err != nil {
+		if err := DB.Model(&Channel{}).Select("id", "name", "priority", "weight", "status").Where("id IN ?", ids).Find(&channels).Error; err != nil {
 			return nil, err
 		}
 		byID := make(map[int]*UpstreamSubscriptionChannel, len(channels))
@@ -363,6 +365,7 @@ func DeleteUpstreamSubscription(id int) error {
 	if result.RowsAffected == 0 {
 		return gorm.ErrRecordNotFound
 	}
+	BumpSyncTopic(SyncTopicCodingPlan)
 	return nil
 }
 

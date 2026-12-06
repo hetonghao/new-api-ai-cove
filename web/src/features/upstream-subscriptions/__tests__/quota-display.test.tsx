@@ -96,6 +96,42 @@ function renderSubscription(value: UpstreamSubscription) {
 }
 
 describe('subscription allowance windows', () => {
+  it('shows an unavailable automatic weight when scheduling is on but quota is unknown', () => {
+    renderSubscription({
+      ...subscription,
+      channel: { id: 8, name: 'Quota account', priority: 9, weight: 20 },
+      global_weight: {
+        value: null,
+        reason: 'manual',
+        supplement: false,
+        enabled: true,
+      },
+    })
+    expect(
+      screen.getByText('Automatic weight', { exact: false })
+    ).toHaveTextContent('Automatic weight –')
+  })
+
+  it('hides the automatic weight when scheduling is off', () => {
+    renderSubscription({
+      ...subscription,
+      channel: { id: 8, name: 'Quota account', priority: 9, weight: 20 },
+      global_weight: {
+        value: 6.5,
+        reason: 'automatic',
+        supplement: true,
+        enabled: false,
+      },
+    })
+    expect(screen.queryByText(/automatic weight/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Manual weight 20')).toBeVisible()
+  })
+
+  it('hides the automatic weight when no weight is available', () => {
+    renderSubscription(subscription)
+    expect(screen.queryByText(/automatic weight/i)).not.toBeInTheDocument()
+  })
+
   it('persists automatic quota toggles without replacing other configuration', async () => {
     let current = { ...subscription }
     const changes: unknown[] = []
@@ -608,9 +644,9 @@ describe('subscription allowance windows', () => {
       },
     })
     expect(screen.getByText('Available now')).toBeVisible()
-    expect(
-      screen.getByText(/Channel #8 · Priority 9 · Weight 20/)
-    ).toBeVisible()
+    expect(screen.getByText('Channel #8')).toBeVisible()
+    expect(screen.getByText('Priority 9')).toBeVisible()
+    expect(screen.getByText('Manual weight 20')).toBeVisible()
     const account = screen.getByText(
       'Subscription account: account@example.com'
     )

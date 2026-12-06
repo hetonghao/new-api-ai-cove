@@ -244,7 +244,7 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
-	if key == codingPlanSchedulingOption && value != "true" && value != "false" {
+	if (key == codingPlanSchedulingOption || key == codingPlanGroupScopeOption) && value != "true" && value != "false" {
 		return errors.New("invalid Coding Plan scheduling setting")
 	}
 	if key == operation_setting.ImageCompressionCacheOptionKey {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func subscriptionRequestError(c *gin.Context, status int, message string) {
@@ -49,8 +50,13 @@ func ListUpstreamSubscriptions(c *gin.Context) {
 		return
 	}
 	responses := make([]model.UpstreamSubscriptionResponse, 0, len(subscriptions))
+	weights := model.CodingPlanGlobalWeights(subscriptions, time.Now())
 	for _, subscription := range subscriptions {
-		responses = append(responses, subscription.Response())
+		response := subscription.Response()
+		if weight, ok := weights[subscription.ChannelID]; ok {
+			response.GlobalWeight = &weight
+		}
+		responses = append(responses, response)
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": responses})
@@ -119,6 +125,9 @@ func SaveUpstreamSubscription(c *gin.Context) {
 		}
 	}
 	subscription, err := model.SaveUpstreamSubscriptionWithTx(model.DB, model.UpstreamSubscriptionConfig{ID: id, Name: input.Name, Account: input.Account, ChannelID: input.ChannelID, Platform: input.Platform, CredentialEncrypted: encrypted, RefreshIntervalMinutes: input.RefreshIntervalMinutes, AutoRefreshDisabled: input.AutoRefreshDisabled})
+	if err == nil {
+		model.BumpSyncTopic(model.SyncTopicCodingPlan)
+	}
 	if err == nil && (id == 0 || encrypted != "") {
 		if refreshed, refreshErr := service.RefreshUpstreamSubscription(c.Request.Context(), subscription.ID, true); refreshErr == nil {
 			subscription = refreshed

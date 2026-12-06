@@ -43,6 +43,14 @@ export const upstreamSubscriptionSchema = z.object({
   channel_id: z.number().int().nonnegative().optional(),
   account: z.string().optional(),
   channel: subscriptionChannelSchema.nullable().optional(),
+  global_weight: z
+    .object({
+      value: z.number().finite().nonnegative().nullable(),
+      reason: z.enum(['automatic', 'manual', 'exhausted', 'ineligible']),
+      supplement: z.boolean(),
+      enabled: z.boolean(),
+    })
+    .optional(),
   platform: z.enum(['opencode', 'opendesign', 'commandcode']),
   refresh_interval_minutes: z.number().int().min(1).max(1440).default(10),
   auto_refresh_disabled: z.boolean().default(false),
