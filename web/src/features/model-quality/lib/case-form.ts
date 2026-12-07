@@ -29,6 +29,7 @@ export type QualityCaseFormValues = {
   name: string
   description: string
   enabled: boolean
+  admin_only: boolean
   output_type: 'svg' | 'text'
   mode: 'route' | 'channel'
   model: string
@@ -84,6 +85,7 @@ export function getQualityCaseFormSchema(t: TFunction) {
         .string()
         .max(4096, t('Description must be 4096 characters or fewer')),
       enabled: z.boolean(),
+      admin_only: z.boolean(),
       output_type: z.enum(['svg', 'text']),
       mode: z.enum(['route', 'channel']),
       model: z
@@ -162,7 +164,9 @@ export function getQualityCaseFormSchema(t: TFunction) {
         context.addIssue({
           code: 'custom',
           path: ['instruction'],
-          message: t('Prompt and instruction must be 32768 characters or fewer'),
+          message: t(
+            'Prompt and instruction must be 32768 characters or fewer'
+          ),
         })
       }
       if (values.instruction !== '' && !values.instruction_role) {
@@ -194,10 +198,7 @@ export function getQualityCaseFormSchema(t: TFunction) {
             message: t('Duplicate target channels'),
           })
         }
-        if (
-          values.channel_ids.length * values.samples_per_target >
-          100
-        ) {
+        if (values.channel_ids.length * values.samples_per_target > 100) {
           context.addIssue({
             code: 'custom',
             path: ['channel_ids'],
@@ -221,13 +222,12 @@ export function defaultQualityCaseValues(input?: {
   timezone?: string
 }): QualityCaseFormValues {
   const timezone =
-    input?.timezone ||
-    Intl.DateTimeFormat().resolvedOptions().timeZone ||
-    'UTC'
+    input?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   return {
     name: '',
     description: '',
     enabled: false,
+    admin_only: false,
     output_type: 'svg',
     mode: 'route',
     model: 'gpt-6-astra',
@@ -261,6 +261,7 @@ export function viewToFormValues(view: QualityCaseView): QualityCaseFormValues {
     name: view.name,
     description: view.description,
     enabled: view.enabled,
+    admin_only: view.admin_only ?? false,
     output_type: config.output_type,
     mode: config.mode,
     model: config.model,
@@ -304,6 +305,7 @@ export function formValuesToWrite(
     name: values.name.trim(),
     description: values.description,
     enabled: values.enabled,
+    admin_only: values.admin_only,
     expected_edit_version: expectedEditVersion,
     config: {
       model: values.model.trim(),

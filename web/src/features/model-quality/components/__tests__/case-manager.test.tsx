@@ -17,12 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import { CaseManager } from '../case-manager'
+import * as qualityApi from '../../api'
 import type { QualityCapabilities, QualityCaseView } from '../../types'
+import { CaseManager } from '../case-manager'
 
 let currentSearch: Record<string, unknown> = {}
 
@@ -91,8 +93,8 @@ const CAPABILITIES: QualityCapabilities = {
   tokens: [{ id: 1, name: 'exec', group: 'default' }],
   can_operate: true,
   can_configure: false,
-      can_view: true,
-      can_view_channels: true,
+  can_view: true,
+  can_view_channels: true,
 }
 
 function renderManager(cases: QualityCaseView[], search = {}) {
@@ -115,6 +117,8 @@ function renderManager(cases: QualityCaseView[], search = {}) {
 }
 
 describe('CaseManager', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   test('renders the master/detail responsive grid contract', () => {
     const { container } = renderManager([makeCase({})])
     const grid = container.firstElementChild
@@ -139,5 +143,42 @@ describe('CaseManager', () => {
     const modeSelect = screen.getByLabelText('Route mode')
     fireEvent.change(modeSelect, { target: { value: 'route' } })
     expect(screen.queryByText('Target channels')).toBeNull()
+  })
+
+  test('a new case starts with administrator-only visibility turned off', async () => {
+    const user = userEvent.setup()
+    renderManager([])
+    await user.click(screen.getByRole('button', { name: 'New case' }))
+    expect(
+      screen.getByRole('switch', { name: 'Visible to administrators only' })
+    ).not.toBeChecked()
+  })
+
+  test('keyboard activation saves administrator-only visibility', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(qualityApi, 'updateQualityCase').mockResolvedValue({
+      success: true,
+      message: '',
+      data: makeCase({ admin_only: true, edit_version: 4 }),
+    })
+    renderManager([makeCase({})], { case: 1 })
+    const visibility = screen.getByRole('switch', {
+      name: 'Visible to administrators only',
+    })
+    expect(visibility).not.toBeChecked()
+    visibility.focus()
+    await user.keyboard(' ')
+    expect(visibility).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ admin_only: true })
+      )
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('Unsaved changes')).toBeNull()
+    )
+    expect(visibility).toBeChecked()
   })
 })

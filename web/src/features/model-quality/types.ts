@@ -64,6 +64,7 @@ export interface QualityCaseView {
   name: string
   description: string
   enabled: boolean
+  admin_only?: boolean
   archived: boolean
   version: number
   edit_version: number
@@ -83,6 +84,7 @@ export interface QualityCaseWrite {
   name: string
   description: string
   enabled: boolean
+  admin_only: boolean
   expected_edit_version: number
   config: QualityConfig
   schedule: QualitySchedule

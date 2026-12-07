@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -274,4 +275,76 @@ func TestModelQualityCasesRedactChannelInternalsForPublicViewers(t *testing.T) {
 	require.Len(t, response.Data, 1)
 	assert.Equal(t, 0, response.Data[0].Config.TokenID)
 	assert.Empty(t, response.Data[0].Config.ChannelIDs)
+}
+
+func TestModelQualityAdminOnlyVisibility(t *testing.T) {
+	run, now := setupQualityQueueTest(t, []int{7}, 1)
+	require.NoError(t, model.DB.Model(&model.ModelQualityCase{}).Where("id = ?", run.CaseID).Update("admin_only", true).Error)
+	var revision model.ModelQualityRevision
+	require.NoError(t, model.DB.Where("case_id = ?", run.CaseID).First(&revision).Error)
+	publicCase := model.ModelQualityCase{Name: "public case", Enabled: true, Version: 1, EditVersion: 1}
+	require.NoError(t, model.DB.Create(&publicCase).Error)
+	revision.ID, revision.CaseID = 0, publicCase.ID
+	require.NoError(t, model.DB.Create(&revision).Error)
+	_, restrictedSamples, err := model.GetQualityRun(run.ID)
+	require.NoError(t, err)
+	require.Len(t, restrictedSamples, 1)
+	publicSample := model.ModelQualitySample{CaseID: publicCase.ID, RunID: "public-run", Version: 1, Ordinal: 1, Status: "succeeded", CreatedAt: now.UnixMilli(), StartedAt: now.UnixMilli()}
+	require.NoError(t, model.DB.Create(&publicSample).Error)
+	for _, sampleID := range []int64{restrictedSamples[0].ID, publicSample.ID} {
+		require.NoError(t, model.DB.Create(&model.ModelQualityArtifact{SampleID: sampleID, Text: []byte("fixture")}).Error)
+	}
+
+	role := common.RoleCommonUser
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set("id", 7); c.Set("role", role); c.Next() })
+	router.GET("/cases", GetQualityCases)
+	router.GET("/cases/:id/dashboard", GetQualityDashboard)
+	router.GET("/cases/:id/samples", GetQualitySamples)
+	router.GET("/samples/:id/artifact", GetQualityArtifact)
+	request := func(path string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		return recorder
+	}
+
+	for _, tc := range []struct {
+		name       string
+		role       int
+		restricted bool
+	}{
+		{"ordinary user cannot access", common.RoleCommonUser, true},
+		{"sales user cannot access", common.RoleSalesUser, true},
+		{"administrator can access", common.RoleAdminUser, false},
+		{"root can access", common.RoleRootUser, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			role = tc.role
+			list := request("/cases")
+			require.Equal(t, http.StatusOK, list.Code)
+			assert.Contains(t, list.Body.String(), "public case")
+			if tc.restricted {
+				assert.NotContains(t, list.Body.String(), `"name":"fixture"`)
+			} else {
+				assert.Contains(t, list.Body.String(), `"name":"fixture"`)
+			}
+			for _, endpoint := range []struct{ private, public string }{
+				{fmt.Sprintf("/cases/%d/dashboard?channel_id=-2", run.CaseID), fmt.Sprintf("/cases/%d/dashboard?channel_id=-2", publicCase.ID)},
+				{fmt.Sprintf("/cases/%d/samples", run.CaseID), fmt.Sprintf("/cases/%d/samples", publicCase.ID)},
+				{fmt.Sprintf("/samples/%d/artifact", restrictedSamples[0].ID), fmt.Sprintf("/samples/%d/artifact", publicSample.ID)},
+			} {
+				assert.Equal(t, http.StatusOK, request(endpoint.public).Code, endpoint.public)
+				want := http.StatusOK
+				if tc.restricted {
+					want = http.StatusNotFound
+				}
+				assert.Equal(t, want, request(endpoint.private).Code, endpoint.private)
+			}
+		})
+	}
+
+	role = common.RoleCommonUser
+	require.NoError(t, model.DB.Model(&model.ModelQualityCase{}).Where("id = ?", run.CaseID).Update("admin_only", false).Error)
+	assert.Contains(t, request("/cases").Body.String(), `"name":"fixture"`)
+	assert.Equal(t, http.StatusOK, request(fmt.Sprintf("/samples/%d/artifact", restrictedSamples[0].ID)).Code)
 }

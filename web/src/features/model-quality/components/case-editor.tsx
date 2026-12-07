@@ -281,25 +281,41 @@ export function CaseEditor(props: CaseEditorProps) {
               />
               <FieldError errors={[errors.name]} />
             </Field>
-            <Field>
-              <FieldLabel htmlFor='mq-enabled'>{t('Enabled')}</FieldLabel>
-              <div className='flex items-center gap-2'>
+            <div className='grid gap-4 md:grid-cols-2'>
+              <Field>
+                <FieldLabel htmlFor='mq-enabled'>{t('Enabled')}</FieldLabel>
+                <div className='flex items-center gap-2'>
+                  <Switch
+                    id='mq-enabled'
+                    checked={form.watch('enabled')}
+                    onCheckedChange={(checked) =>
+                      form.setValue('enabled', checked === true, {
+                        shouldDirty: true,
+                      })
+                    }
+                  />
+                </div>
+                <FieldDescription>
+                  {t(
+                    'Enabled cases appear as tabs in the test panel; scheduling is separate.'
+                  )}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor='mq-admin-only'>
+                  {t('Visible to administrators only')}
+                </FieldLabel>
                 <Switch
-                  id='mq-enabled'
-                  checked={form.watch('enabled')}
+                  id='mq-admin-only'
+                  checked={form.watch('admin_only')}
                   onCheckedChange={(checked) =>
-                    form.setValue('enabled', checked === true, {
+                    form.setValue('admin_only', checked === true, {
                       shouldDirty: true,
                     })
                   }
                 />
-              </div>
-              <FieldDescription>
-                {t(
-                  'Enabled cases appear as tabs in the test panel; scheduling is separate.'
-                )}
-              </FieldDescription>
-            </Field>
+              </Field>
+            </div>
             <Field
               className='sm:col-span-2'
               data-invalid={Boolean(errors.description)}
@@ -484,9 +500,7 @@ export function CaseEditor(props: CaseEditorProps) {
                   className='mt-1'
                 >
                   <CollapsibleTrigger
-                    render={
-                      <Button type='button' variant='ghost' size='sm' />
-                    }
+                    render={<Button type='button' variant='ghost' size='sm' />}
                     className='group -ml-2'
                   >
                     <ChevronDown

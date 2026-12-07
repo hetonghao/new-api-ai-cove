@@ -296,7 +296,7 @@ func SaveQualityCase(id int64, input QualityCaseWrite, actor int, now time.Time)
 	}
 
 	var savedID int64
-	var enabledChanged, scheduleChanged bool
+	var enabledChanged, scheduleChanged, visibilityChanged, savedAdminOnly bool
 	err = qualityTransaction(func(tx *gorm.DB) error {
 		if input.Enabled {
 			if err := qualityEnabledAllowed(tx, input.Config); err != nil {
@@ -313,6 +313,7 @@ func SaveQualityCase(id int64, input QualityCaseWrite, actor int, now time.Time)
 				Name:            input.Name,
 				Description:     input.Description,
 				Enabled:         input.Enabled,
+				AdminOnly:       input.AdminOnly != nil && *input.AdminOnly,
 				Archived:        false,
 				Version:         1,
 				EditVersion:     1,
@@ -327,6 +328,7 @@ func SaveQualityCase(id int64, input QualityCaseWrite, actor int, now time.Time)
 			if err := tx.Create(&row).Error; err != nil {
 				return err
 			}
+			savedAdminOnly = row.AdminOnly
 			// sort=id keeps appended cases after every explicit reorder position.
 			if err := tx.Model(&row).Update("sort", row.ID).Error; err != nil {
 				return err
@@ -353,6 +355,11 @@ func SaveQualityCase(id int64, input QualityCaseWrite, actor int, now time.Time)
 		if existing.EditVersion != input.ExpectedEditVersion {
 			return ErrQualityConflict
 		}
+		if input.AdminOnly != nil {
+			visibilityChanged = existing.AdminOnly != *input.AdminOnly
+			existing.AdminOnly = *input.AdminOnly
+		}
+		savedAdminOnly = existing.AdminOnly
 		if input.Enabled && existing.Archived {
 			return errors.New("archived case cannot be enabled")
 		}
@@ -395,6 +402,7 @@ func SaveQualityCase(id int64, input QualityCaseWrite, actor int, now time.Time)
 				"name":             input.Name,
 				"description":      input.Description,
 				"enabled":          input.Enabled,
+				"admin_only":       existing.AdminOnly,
 				"version":          version,
 				"edit_version":     input.ExpectedEditVersion + 1,
 				"schedule_json":    scheduleJSON,
@@ -423,9 +431,9 @@ func SaveQualityCase(id int64, input QualityCaseWrite, actor int, now time.Time)
 		return nil, err
 	}
 	if id == 0 {
-		auditQualityCase(actor, fmt.Sprintf("quality case %d created: enabled=%t", savedID, input.Enabled))
-	} else if enabledChanged || scheduleChanged {
-		auditQualityCase(actor, fmt.Sprintf("quality case %d saved: enabled=%t schedule_changed=%t", savedID, input.Enabled, scheduleChanged))
+		auditQualityCase(actor, fmt.Sprintf("quality case %d created: enabled=%t admin_only=%t", savedID, input.Enabled, savedAdminOnly))
+	} else if enabledChanged || scheduleChanged || visibilityChanged {
+		auditQualityCase(actor, fmt.Sprintf("quality case %d saved: enabled=%t schedule_changed=%t admin_only=%t", savedID, input.Enabled, scheduleChanged, savedAdminOnly))
 	}
 	return GetQualityCase(savedID)
 }

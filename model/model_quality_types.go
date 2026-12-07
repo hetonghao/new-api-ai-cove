@@ -86,6 +86,7 @@ type ModelQualityCase struct {
 	Name               string `json:"name" gorm:"size:128"`
 	Description        string `json:"description" gorm:"type:text"`
 	Enabled            bool   `json:"enabled"`
+	AdminOnly          bool   `json:"admin_only" gorm:"not null;default:false"`
 	Archived           bool   `json:"archived"`
 	Version            int    `json:"version"`
 	EditVersion        int64  `json:"edit_version"`
@@ -121,6 +122,7 @@ type QualityCaseWrite struct {
 	Name                string          `json:"name"`
 	Description         string          `json:"description"`
 	Enabled             bool            `json:"enabled"`
+	AdminOnly           *bool           `json:"admin_only"`
 	ExpectedEditVersion int64           `json:"expected_edit_version"`
 	Config              QualityConfig   `json:"config"`
 	Schedule            QualitySchedule `json:"schedule"`

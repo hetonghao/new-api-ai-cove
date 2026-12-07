@@ -7817,6 +7817,7 @@
     "VIP users with premium access": "擁有高級存取權限的 VIP 用戶",
     "Visible": "可見",
     "Visible only to users with access to the model’s groups.": "僅向有權存取模型所屬群組的使用者顯示。",
+    "Visible to administrators only": "僅管理員可見",
     "Vision": "視覺",
     "Vision, image / video, document chat": "視覺理解、圖像 / 影片、文檔對話",
     "Visit Settings → General and adjust quota options...": "訪問設定 → 通用並調整配額選項...",

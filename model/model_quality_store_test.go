@@ -393,12 +393,90 @@ func TestModelQualityStoreDialects(t *testing.T) {
 		{"delete_keeps_history_and_guards_active_run", testModelQualityStoreDeleteCase},
 		{"all_versions_scope_covers_every_revision", testModelQualityStoreAllVersionsScope},
 		{"reorder_persists_and_rejects_non_permutation", testModelQualityStoreReorderCases},
+		{"admin_visibility_survives_legacy_updates", testModelQualityAdminVisibility},
 	}
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) { tc.run(t, dialect) })
 			}
+		})
+	}
+}
+
+func testModelQualityAdminVisibility(t *testing.T, dialect string) {
+	now := setupQualityStoreTest(t, dialect)
+	require.NoError(t, DB.AutoMigrate(&User{}))
+	t.Cleanup(func() {
+		if dialect != "sqlite" {
+			require.NoError(t, DB.Migrator().DropTable(&User{}))
+		}
+	})
+	require.NoError(t, DB.Create(&User{Id: 1, Username: "quality-admin", Password: "fixture", Role: common.RoleAdminUser}).Error)
+	logDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	require.NoError(t, err)
+	logSQL, err := logDB.DB()
+	require.NoError(t, err)
+	require.NoError(t, logDB.AutoMigrate(&AuditLog{}))
+	previousLogDB := LOG_DB
+	LOG_DB = logDB
+	t.Cleanup(func() { LOG_DB = previousLogDB; require.NoError(t, logSQL.Close()) })
+	input := QualityCaseWrite{
+		Name:   "visibility fixture",
+		Config: QualityConfig{Model: "gpt-6-luna", OutputType: "text", Mode: "route", Protocol: "responses", TokenID: 1, Prompt: "test", SamplesPerTarget: 1, TimeoutSeconds: 30},
+	}
+	created, err := SaveQualityCase(0, input, 1, now)
+	require.NoError(t, err)
+	assert.False(t, created.AdminOnly)
+
+	on := true
+	input.AdminOnly = &on
+	input.ExpectedEditVersion = created.EditVersion
+	restricted, err := SaveQualityCase(created.ID, input, 1, now)
+	require.NoError(t, err)
+	assert.True(t, restricted.AdminOnly)
+	assert.Equal(t, created.Version, restricted.Version)
+
+	input.AdminOnly = nil
+	input.ExpectedEditVersion = restricted.EditVersion
+	legacyUpdate, err := SaveQualityCase(created.ID, input, 1, now)
+	require.NoError(t, err)
+	assert.True(t, legacyUpdate.AdminOnly)
+
+	off := false
+	input.AdminOnly = &off
+	input.ExpectedEditVersion = legacyUpdate.EditVersion
+	public, err := SaveQualityCase(created.ID, input, 1, now)
+	require.NoError(t, err)
+	assert.False(t, public.AdminOnly)
+	assert.Equal(t, created.Version, public.Version)
+	var audit []AuditLog
+	require.NoError(t, logDB.Order("id ASC").Find(&audit).Error)
+	require.Len(t, audit, 3)
+	assert.Contains(t, audit[1].Content, "admin_only=true")
+	assert.Contains(t, audit[2].Content, "admin_only=false")
+}
+
+func TestModelQualityAdminVisibilityUpgrade(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			now := setupQualityStoreTest(t, dialect)
+			original := createQualityStoreCase(t, now, 1)
+			require.NoError(t, DB.Migrator().DropColumn(&ModelQualityCase{}, "admin_only"))
+			for range 2 {
+				require.NoError(t, DB.AutoMigrate(&ModelQualityCase{}))
+			}
+			var upgraded ModelQualityCase
+			require.NoError(t, DB.First(&upgraded, original.ID).Error)
+			assert.Equal(t, original.Name, upgraded.Name)
+			assert.Equal(t, original.Enabled, upgraded.Enabled)
+			assert.Equal(t, original.Version, upgraded.Version)
+			assert.False(t, upgraded.AdminOnly)
+			assert.True(t, DB.Migrator().HasIndex(&ModelQualityCase{}, "idx_model_quality_cases_next_run_at"))
+			require.NoError(t, DB.Model(&upgraded).Update("admin_only", true).Error)
+			require.NoError(t, DB.AutoMigrate(&ModelQualityCase{}))
+			require.NoError(t, DB.First(&upgraded, original.ID).Error)
+			assert.True(t, upgraded.AdminOnly)
 		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -108,6 +109,22 @@ func qualityChannelScoped(c *gin.Context) bool {
 	return authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelRead)
 }
 
+func qualityCaseVisible(c *gin.Context, caseID int64) bool {
+	if c.GetInt("role") >= common.RoleAdminUser {
+		return true
+	}
+	var qualityCase model.ModelQualityCase
+	if err := model.DB.Select("id", "admin_only").First(&qualityCase, caseID).Error; err != nil {
+		qualityError(c, err)
+		return false
+	}
+	if qualityCase.AdminOnly {
+		qualityError(c, gorm.ErrRecordNotFound)
+		return false
+	}
+	return true
+}
+
 // qualityCanView reports whether the requester may see the test panel:
 // operators always can; other authenticated users can when public_panel is on.
 func qualityCanView(c *gin.Context) bool {
@@ -200,6 +217,9 @@ func GetQualityCases(c *gin.Context) {
 	}
 	if views == nil {
 		views = []model.QualityCaseView{}
+	}
+	if c.GetInt("role") < common.RoleAdminUser {
+		views = slices.DeleteFunc(views, func(view model.QualityCaseView) bool { return view.AdminOnly })
 	}
 	if !qualityChannelScoped(c) {
 		// Public viewers see the panel without channel or token internals.
@@ -489,6 +509,9 @@ func GetQualityDashboard(c *gin.Context) {
 	if !channelScoped {
 		channelID = -2 // public viewers always see the aggregated view
 	}
+	if !qualityCaseVisible(c, id) {
+		return
+	}
 	data, err := model.QualityDashboard(id, version, channelID, time.Now())
 	if err != nil {
 		qualityError(c, err)
@@ -554,6 +577,9 @@ func GetQualitySamples(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if !qualityCaseVisible(c, id) {
+		return
+	}
 	samples, err := model.QualitySamples(id, int(version), int(channelID), fromMS, toMS, beforeMS, beforeID, int(limit))
 	if err != nil {
 		qualityError(c, err)
@@ -577,6 +603,16 @@ func GetQualityArtifact(c *gin.Context) {
 	id, ok := qualityParseID(c, "id")
 	if !ok {
 		return
+	}
+	if c.GetInt("role") < common.RoleAdminUser {
+		var sample model.ModelQualitySample
+		if err := model.DB.Select("case_id").First(&sample, id).Error; err != nil {
+			qualityError(c, err)
+			return
+		}
+		if !qualityCaseVisible(c, sample.CaseID) {
+			return
+		}
 	}
 	artifact, err := model.GetQualityArtifact(id)
 	if err != nil {
