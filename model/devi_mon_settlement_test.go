@@ -116,19 +116,25 @@ func TestDeviMonRevenueUsesSeparateLogDatabaseAndHalfOpenInterval(t *testing.T) 
 			require.NoError(t, LOG_DB.AutoMigrate(&Log{}))
 			start := time.Now().Add(-time.Hour).Unix()
 			end := start + 1800
+			other := NewLogOther()
+			other.SetAdmin("cpa_devin_settlement_unconfirmed", true)
 			require.NoError(t, LOG_DB.Create(&[]Log{
-				{ChannelId: 37, Type: LogTypeConsume, CreatedAt: start - 1, Quota: 9000},
-				{ChannelId: 37, Type: LogTypeConsume, CreatedAt: start, Quota: 5000},
-				{ChannelId: 37, Type: LogTypeRefund, CreatedAt: start + 10, Quota: 500},
-				{ChannelId: 37, Type: LogTypeError, CreatedAt: start + 10, Quota: 1000},
-				{ChannelId: 20, Type: LogTypeConsume, CreatedAt: end - 1, Quota: 8000},
-				{ChannelId: 37, Type: LogTypeConsume, CreatedAt: end - 1, Quota: 1000},
-				{ChannelId: 37, Type: LogTypeConsume, CreatedAt: end, Quota: 9000},
+				{ChannelId: 37, Type: LogTypeConsume, ModelName: "gpt-6", CreatedAt: start - 1, Quota: 9000},
+				{ChannelId: 37, Type: LogTypeConsume, ModelName: "GPT-6", CreatedAt: start, Quota: 5000},
+				{ChannelId: 37, Type: LogTypeRefund, ModelName: "gPt-6", CreatedAt: start + 10, Quota: 500},
+				{ChannelId: 37, Type: LogTypeError, ModelName: "gpt-6", CreatedAt: start + 10, Quota: 1000},
+				{ChannelId: 20, Type: LogTypeConsume, ModelName: "gpt-6", CreatedAt: end - 1, Quota: 8000},
+				{ChannelId: 37, Type: LogTypeConsume, ModelName: "gpt-6", CreatedAt: end - 1, Quota: 1000},
+				{ChannelId: 37, Type: LogTypeConsume, ModelName: "gpt-6", CreatedAt: end, Quota: 9000},
+				{ChannelId: 37, Type: LogTypeConsume, ModelName: "swe-2-flash", CreatedAt: start + 20, Quota: 5000, Other: other.JSONString()},
+				{ChannelId: 37, Type: LogTypeRefund, ModelName: "swe-2-flash", CreatedAt: start + 20, Quota: 1000},
+				{ChannelId: 37, Type: LogTypeConsume, ModelName: "codex-auto-review", CreatedAt: start + 20, Quota: 1500},
 			}).Error)
-			quota, charges, err := GetDeviMonRevenueQuota(t.Context(), start, end)
+			quota, charges, unconfirmed, err := GetDeviMonRevenueQuota(t.Context(), start, end)
 			require.NoError(t, err)
 			require.EqualValues(t, 5500, quota)
 			require.EqualValues(t, 2, charges)
+			require.False(t, unconfirmed)
 			var entries []DeviMonBilledEntry
 			covered, err := ScanDeviMonBilledEntries(t.Context(), start, end, func(entry DeviMonBilledEntry) bool {
 				entries = append(entries, entry)
@@ -141,6 +147,25 @@ func TestDeviMonRevenueUsesSeparateLogDatabaseAndHalfOpenInterval(t *testing.T) 
 				require.GreaterOrEqual(t, entry.CreatedAt, start)
 				require.Less(t, entry.CreatedAt, end)
 			}
+
+			require.NoError(t, LOG_DB.Create(&Log{ChannelId: 37, Type: LogTypeConsume, ModelName: "GPT-6", CreatedAt: end, Other: other.JSONString()}).Error)
+			quota, charges, unconfirmed, err = GetDeviMonRevenueQuota(t.Context(), end, end+60)
+			require.NoError(t, err)
+			require.EqualValues(t, 9000, quota)
+			require.EqualValues(t, 2, charges)
+			require.True(t, unconfirmed)
+			creditUsed, net, unconfirmedNet, quotaPerUSD := 2.0, 5.5, 9.0, 1000.0
+			intervals := []DeviMonSettlement{
+				{StartAt: &start, EndAt: end, QuotaPerUSD: &quotaPerUSD, legacyRevenue: &deviMonRevenueTotals{quota: 11000, charges: 4}, CreditUsed: &creditUsed, ReceiptScope: "historical"},
+				{StartAt: &end, EndAt: end + 60, RevenueUSD: &unconfirmedNet, CreditUsed: &creditUsed},
+			}
+			applyDeviMonCreditEstimates(t.Context(), intervals)
+			require.Equal(t, &net, intervals[0].CreditRevenueUSD)
+			require.NotNil(t, intervals[0].CreditUSDPerUnit)
+			require.Equal(t, 2.75, *intervals[0].CreditUSDPerUnit)
+			require.Equal(t, &unconfirmedNet, intervals[1].RevenueUSD)
+			require.Nil(t, intervals[1].CreditUSDPerUnit)
+			require.Contains(t, intervals[1].Issues, DeviMonIncompleteAttribution)
 		})
 	}
 }

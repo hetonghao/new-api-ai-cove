@@ -68,7 +68,7 @@ func ListDeviMonDevin(ctx context.Context) (map[string]DeviMonDevin, error) {
 	if key == "" {
 		return nil, errors.New("CPA_MANAGEMENT_KEY is not configured")
 	}
-	files, err := deviMonAuthFiles(ctx, key, deviMonDevinBase)
+	files, _, err := deviMonAuthFiles(ctx, key, deviMonDevinBase)
 	if err != nil {
 		return nil, err
 	}

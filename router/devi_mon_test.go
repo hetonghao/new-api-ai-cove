@@ -70,9 +70,9 @@ func TestDeviMonSettlementsRequireRootAndKeepSummaryIndependentOfPaging(t *testi
 	olderEnd, newEnd := now-48*3600, now-30
 	olderRevenue, zero, remaining := 12.0, 0.0, 95.0
 	require.NoError(t, db.Create(&[]model.DeviMonSettlement{
-		{TaskID: "older", StartAt: &olderStart, EndAt: olderEnd, RevenueUSD: &olderRevenue, Status: "partial"},
+		{TaskID: "older", StartAt: &olderStart, EndAt: olderEnd, RevenueUSD: &olderRevenue, Status: "partial", Issues: []string{model.DeviMonGPTRevenueScope}},
 		{TaskID: "latest", StartAt: &newStart, EndAt: newEnd, RevenueUSD: &zero, Status: "complete",
-			BalanceObservedAt: newEnd - 1, WeeklyRemainingPoints: &remaining, Observations: []byte("hidden")},
+			BalanceObservedAt: newEnd - 1, WeeklyRemainingPoints: &remaining, Observations: []byte("hidden"), Issues: []string{model.DeviMonGPTRevenueScope}},
 	}).Error)
 	daily := summary("summary")
 	weekly := summary("summary?window=7d")

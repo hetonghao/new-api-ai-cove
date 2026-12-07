@@ -39,7 +39,7 @@ func GetDeviMonLiveInventory(ctx context.Context) (map[string]DeviMonDevin, erro
 			started := time.Now()
 			fetch, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
-			files, err := deviMonAuthFiles(fetch, key, base)
+			files, _, err := deviMonAuthFiles(fetch, key, base)
 			var data map[string]DeviMonDevin
 			until := started.Add(time.Second)
 			if err == nil {

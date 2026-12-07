@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -10,58 +11,107 @@ import (
 )
 
 const (
-	DeviMonRevenueChannel        = 37
-	DeviMonMaxRevenueWindow      = 8 * 24 * time.Hour
-	DeviMonIncompleteAttribution = "billing_attribution_incomplete"
+	DeviMonRevenueChannel            = 37
+	DeviMonMaxRevenueWindow          = 8 * 24 * time.Hour
+	DeviMonIncompleteAttribution     = "billing_attribution_incomplete"
+	DeviMonGPTRevenueScope           = "gpt_revenue_scope"
+	DeviMonUnconfirmedGPTSettlement  = "gpt_settlement_unconfirmed"
+	deviMonSettlementFailureLogField = "cpa_devin_settlement_unconfirmed"
 )
 
+const (
+	deviMonGPTModelCondition  = "LOWER(model_name) LIKE ?"
+	deviMonGPTModelPattern    = "gpt-%"
+	deviMonNetQuotaSQL        = "CASE WHEN type = ? THEN -quota ELSE quota END"
+	deviMonChargeCountSQL     = "CASE WHEN type = ? THEN 1 ELSE 0 END"
+	deviMonRevenueAggregation = "COALESCE(SUM(" + deviMonNetQuotaSQL + "), 0) AS net_quota, " +
+		"COALESCE(SUM(" + deviMonChargeCountSQL + "), 0) AS charge_entries"
+)
+
+type deviMonRevenueTotals struct{ quota, charges int64 }
+
+type DeviMonEstimateSample struct {
+	RevenueUSD float64 `json:"revenue_usd"`
+	Used       float64 `json:"used"`
+}
+
 type DeviMonSettlement struct {
-	TaskID                       string   `json:"task_id" gorm:"type:varchar(64);primaryKey"`
-	StartAt                      *int64   `json:"start_at"`
-	EndAt                        int64    `json:"end_at" gorm:"uniqueIndex"`
-	Status                       string   `json:"status" gorm:"type:varchar(16)"`
-	WeeklyUsedPoints             *float64 `json:"weekly_used_points"`
-	CreditUsed                   *float64 `json:"credit_used"`
-	RevenueUSD                   *float64 `json:"revenue_usd"`
-	PairedRevenueUSD             *float64 `json:"paired_revenue_usd"`
-	RevenueQuota                 *int64   `json:"revenue_quota"`
-	RevenueChargeEntries         *int64   `json:"revenue_charge_entries"`
-	QuotaPerUSD                  *float64 `json:"quota_per_usd"`
-	AttributableWeeklyRevenueUSD *float64 `json:"attributable_weekly_revenue_usd"`
-	USDPerWeeklyPoint            *float64 `json:"usd_per_weekly_point"`
-	CreditUSDPerUnit             *float64 `json:"credit_usd_per_unit"`
-	WeeklyPriceSource            string   `json:"weekly_price_source" gorm:"type:varchar(24)"`
-	CreditPriceSource            string   `json:"credit_price_source" gorm:"type:varchar(24)"`
-	EligibleAccounts             int      `json:"eligible_accounts"`
-	WeeklyComparableAccounts     int      `json:"weekly_comparable_accounts"`
-	CreditComparableAccounts     int      `json:"credit_comparable_accounts"`
-	WeeklyRemainingPoints        *float64 `json:"weekly_remaining_points"`
-	CreditRemaining              *float64 `json:"credit_remaining"`
-	BalanceObservedAt            int64    `json:"balance_observed_at"`
-	Issues                       []string `json:"issues" gorm:"serializer:json;type:text"`
-	PoolMatched                  bool     `json:"-"`
-	ConsumeLogEnabled            bool     `json:"-"`
-	Observations                 []byte   `json:"-"`
-	CredentialSnapshot           []byte   `json:"-"`
-	ReceiptScope                 string   `json:"-" gorm:"type:varchar(64)"`
+	TaskID                       string                 `json:"task_id" gorm:"type:varchar(64);primaryKey"`
+	StartAt                      *int64                 `json:"start_at"`
+	EndAt                        int64                  `json:"end_at" gorm:"uniqueIndex"`
+	Status                       string                 `json:"status" gorm:"type:varchar(16)"`
+	WeeklyUsedPoints             *float64               `json:"weekly_used_points"`
+	CreditUsed                   *float64               `json:"credit_used"`
+	RevenueUSD                   *float64               `json:"revenue_usd"`
+	PairedRevenueUSD             *float64               `json:"paired_revenue_usd"`
+	RevenueQuota                 *int64                 `json:"revenue_quota"`
+	RevenueChargeEntries         *int64                 `json:"revenue_charge_entries"`
+	QuotaPerUSD                  *float64               `json:"quota_per_usd"`
+	AttributableWeeklyRevenueUSD *float64               `json:"attributable_weekly_revenue_usd"`
+	USDPerWeeklyPoint            *float64               `json:"usd_per_weekly_point"`
+	CreditUSDPerUnit             *float64               `json:"credit_usd_per_unit"`
+	WeeklyEstimate               *DeviMonEstimateSample `json:"weekly_estimate,omitempty" gorm:"-"`
+	CreditEstimate               *DeviMonEstimateSample `json:"credit_estimate,omitempty" gorm:"-"`
+	CreditRevenueUSD             *float64               `json:"-" gorm:"-"`
+	WeeklyPriceSource            string                 `json:"weekly_price_source" gorm:"type:varchar(24)"`
+	CreditPriceSource            string                 `json:"credit_price_source" gorm:"type:varchar(24)"`
+	EligibleAccounts             int                    `json:"eligible_accounts"`
+	WeeklyComparableAccounts     int                    `json:"weekly_comparable_accounts"`
+	CreditComparableAccounts     int                    `json:"credit_comparable_accounts"`
+	WeeklyRemainingPoints        *float64               `json:"weekly_remaining_points"`
+	CreditRemaining              *float64               `json:"credit_remaining"`
+	BalanceObservedAt            int64                  `json:"balance_observed_at"`
+	Issues                       []string               `json:"issues" gorm:"serializer:json;type:text"`
+	PoolMatched                  bool                   `json:"-"`
+	ConsumeLogEnabled            bool                   `json:"-"`
+	Observations                 []byte                 `json:"-"`
+	CredentialSnapshot           []byte                 `json:"-"`
+	ReceiptScope                 string                 `json:"-" gorm:"type:varchar(64)"`
+	legacyRevenue                *deviMonRevenueTotals
+	unconfirmedSettlement        bool
 }
 
 func (row *DeviMonSettlement) AfterFind(_ *gorm.DB) error {
-	if row.PairedRevenueUSD == nil && (row.USDPerWeeklyPoint != nil || row.CreditUSDPerUnit != nil) {
-		row.USDPerWeeklyPoint, row.CreditUSDPerUnit = nil, nil
-		row.WeeklyPriceSource, row.CreditPriceSource = "unavailable", "unavailable"
-		row.Issues = append(row.Issues, DeviMonIncompleteAttribution)
+	row.CreditUSDPerUnit, row.CreditPriceSource = nil, "unavailable"
+	if index := slices.Index(row.Issues, DeviMonGPTRevenueScope); index >= 0 {
+		row.Issues = slices.Delete(row.Issues, index, index+1)
+	} else {
+		if row.RevenueUSD != nil && row.QuotaPerUSD != nil && *row.QuotaPerUSD > 0 && row.RevenueQuota != nil && row.RevenueChargeEntries != nil {
+			row.legacyRevenue = &deviMonRevenueTotals{quota: *row.RevenueQuota, charges: *row.RevenueChargeEntries}
+		}
+		row.RevenueUSD, row.PairedRevenueUSD, row.AttributableWeeklyRevenueUSD = nil, nil, nil
+		row.RevenueQuota, row.RevenueChargeEntries = nil, nil
+	}
+	if index := slices.Index(row.Issues, DeviMonUnconfirmedGPTSettlement); index >= 0 {
+		row.unconfirmedSettlement = true
+		row.Issues = slices.Delete(row.Issues, index, index+1)
+		if !slices.Contains(row.Issues, DeviMonIncompleteAttribution) {
+			row.Issues = append(row.Issues, DeviMonIncompleteAttribution)
+		}
+		row.PairedRevenueUSD, row.AttributableWeeklyRevenueUSD = nil, nil
+		row.USDPerWeeklyPoint, row.WeeklyPriceSource = nil, "unavailable"
+	}
+	if row.PairedRevenueUSD == nil {
+		if row.USDPerWeeklyPoint != nil {
+			row.Issues = append(row.Issues, DeviMonIncompleteAttribution)
+		}
+		row.USDPerWeeklyPoint, row.WeeklyPriceSource = nil, "unavailable"
+		return nil
+	}
+	if row.USDPerWeeklyPoint != nil && row.WeeklyUsedPoints != nil && *row.WeeklyUsedPoints > 0 {
+		row.WeeklyEstimate = &DeviMonEstimateSample{RevenueUSD: *row.PairedRevenueUSD, Used: *row.WeeklyUsedPoints}
 	}
 	return nil
 }
 
 func GetLatestDeviMonSettlement(ctx context.Context) (*DeviMonSettlement, error) {
-	var row DeviMonSettlement
-	result := DB.WithContext(ctx).Order("end_at DESC").Limit(1).Find(&row)
+	var rows []DeviMonSettlement
+	result := DB.WithContext(ctx).Order("end_at DESC").Limit(1).Find(&rows)
 	if result.Error != nil || result.RowsAffected == 0 {
 		return nil, result.Error
 	}
-	return &row, nil
+	applyDeviMonCreditEstimates(ctx, rows)
+	return &rows[0], nil
 }
 
 func GetLastObservedDeviMonBalance(ctx context.Context, before int64) (*DeviMonSettlement, error) {
@@ -82,6 +132,9 @@ func ListDeviMonSettlements(ctx context.Context, offset, limit int) ([]DeviMonSe
 	}
 	rows := []DeviMonSettlement{}
 	err := query.Omit("observations", "credential_snapshot").Order("end_at DESC").Offset(max(0, offset)).Limit(min(100, max(1, limit))).Find(&rows).Error
+	if err == nil {
+		applyDeviMonCreditEstimates(ctx, rows)
+	}
 	return rows, total, err
 }
 
@@ -89,6 +142,9 @@ func GetDeviMonSettlementWindow(ctx context.Context, from, to int64) ([]DeviMonS
 	var rows []DeviMonSettlement
 	err := DB.WithContext(ctx).Omit("observations", "credential_snapshot").Where("end_at > ? AND end_at <= ?", from, to).
 		Order("end_at").Find(&rows).Error
+	if err == nil {
+		applyDeviMonCreditEstimates(ctx, rows)
+	}
 	return rows, err
 }
 
@@ -108,14 +164,19 @@ func FinishDeviMonCollection(ctx context.Context, taskID, runnerID string, snaps
 	})
 }
 
-func GetDeviMonRevenueQuota(ctx context.Context, start, end int64) (quota, charges int64, err error) {
+func GetDeviMonRevenueQuota(ctx context.Context, start, end int64) (quota, charges int64, unconfirmed bool, err error) {
 	query, err := deviMonRevenueQuery(ctx, start, end)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
-	err = query.Select("COALESCE(SUM(CASE WHEN type = ? THEN -quota ELSE quota END), 0) AS net_quota, "+
-		"COALESCE(SUM(CASE WHEN type = ? THEN 1 ELSE 0 END), 0) AS charge_entries", LogTypeRefund, LogTypeConsume).Row().Scan(&quota, &charges)
-	return quota, charges, err
+	condition, pattern, err := buildLogLikeCondition("other", `%"`+deviMonSettlementFailureLogField+`":true%`)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	var hasFailure int
+	err = query.Select(deviMonRevenueAggregation+", COALESCE(MAX(CASE WHEN type = ? AND "+condition+" THEN 1 ELSE 0 END), 0)",
+		LogTypeRefund, LogTypeConsume, LogTypeConsume, pattern).Row().Scan(&quota, &charges, &hasFailure)
+	return quota, charges, hasFailure != 0, err
 }
 
 type DeviMonBilledEntry struct {
@@ -148,6 +209,14 @@ func ScanDeviMonBilledEntries(ctx context.Context, start, end int64, visit func(
 }
 
 func deviMonRevenueQuery(ctx context.Context, start, end int64) (*gorm.DB, error) {
+	query, err := deviMonChannelLedgerQuery(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	return query.Where(deviMonGPTModelCondition, deviMonGPTModelPattern), nil
+}
+
+func deviMonChannelLedgerQuery(ctx context.Context, start, end int64) (*gorm.DB, error) {
 	if start <= 0 || end <= start || end-start > int64(DeviMonMaxRevenueWindow/time.Second) {
 		return nil, errors.New("invalid Devin revenue interval")
 	}

@@ -180,6 +180,14 @@ export const deviMonSettlementSchema = z.object({
   // The paired revenue actually used for the price; a rolling backend may
   // not send it yet.
   paired_revenue_usd: z.number().nullable().optional(),
+  weekly_estimate: z
+    .object({ revenue_usd: z.number(), used: z.number() })
+    .nullable()
+    .optional(),
+  credit_estimate: z
+    .object({ revenue_usd: z.number(), used: z.number() })
+    .nullable()
+    .optional(),
   usd_per_weekly_point: z.number().nullable(),
   credit_usd_per_unit: z.number().nullable(),
   weekly_price_source: z.enum(['direct', 'channel_observed', 'unavailable']),
@@ -206,6 +214,7 @@ export type DeviMonSettlementPage = z.infer<typeof deviMonSettlementPageSchema>
 // selected window in ascending order, so history paging cannot change it.
 export const deviMonSettlementPricePointSchema = z.object({
   end_at: z.number().int(),
+  revenue_usd: z.number().nullable().optional(),
   usd_per_weekly_point: z.number().nullable(),
   credit_usd_per_unit: z.number().nullable(),
 })

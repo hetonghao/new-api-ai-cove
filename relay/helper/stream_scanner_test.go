@@ -293,6 +293,20 @@ func TestStreamScannerHandler_SkipsNonDataLines(t *testing.T) {
 	assert.Equal(t, int64(100), count.Load())
 }
 
+func TestStreamScannerHandler_DropsLegacyCPAReceiptWithoutDroppingEvents(t *testing.T) {
+	body := ": ai-cove-billing-receipt legacy-comment\n" +
+		"event: response.completed\n" +
+		"data: {\"type\":\"response.completed\",\"unknown\":9007199254740993,\"_ai_cove_billing_receipt\":\"legacy-field\"}\n\n" +
+		"data: [DONE]\n\n"
+	c, response, info := setupStreamTest(t, strings.NewReader(body))
+	var received []string
+	StreamScannerHandler(c, response, info, func(data string, _ *StreamResult) {
+		received = append(received, data)
+	})
+	require.Equal(t, []string{"{\"type\":\"response.completed\",\"unknown\":9007199254740993}"}, received)
+	require.True(t, info.StreamStatus.IsNormalEnd())
+}
+
 func TestStreamScannerHandler_DataWithExtraSpaces(t *testing.T) {
 	t.Parallel()
 

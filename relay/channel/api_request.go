@@ -423,7 +423,6 @@ type WebSocketPreparer interface {
 // request context, and reports a rejected handshake as a *types.NewAPIError
 // carrying the upstream status code (types.NewError preserves it).
 func DoWssRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody io.Reader) (*websocket.Conn, error) {
-	info.CPAReceipt = nil
 	if preparer, ok := a.(WebSocketPreparer); ok {
 		if err := preparer.PrepareWebSocket(c, info); err != nil {
 			return nil, err
@@ -615,11 +614,6 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
 	req.Header.Del(cpareceipt.AuthorizationHeader)
-	info.CPAReceipt = nil
-	trustedCPA := info.ChannelId == 37 && cpareceipt.IsTrustedRequest(req)
-	if trustedCPA {
-		info.CPAReceipt = cpareceipt.NewChallenge(req, cpareceipt.Key(), time.Now())
-	}
 	resp, err := relayClient.Do(req)
 	if err != nil {
 		// A url.Error quotes the request URL, whose query may carry a
@@ -648,16 +642,12 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if upID := resp.Header.Get(common2.RequestIdKey); upID != "" {
 		c.Set(common2.UpstreamRequestIdKey, upID)
 	}
-	if trustedCPA {
+	if info.ChannelId == 37 && cpareceipt.IsDevinRequest(req) {
 		resp.Header.Del("X-CPA-TRACE-ID")
 		resp.Header.Del(cpareceipt.AuthorizationHeader)
 		resp.Header.Del("X-AI-Cove-Billing-Receipt")
 		if resp.Body != nil && !info.IsStream && !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
-			var challenge *cpareceipt.Challenge
-			if resp.StatusCode == http.StatusOK {
-				challenge = info.CPAReceipt
-			}
-			resp.Body = &cpareceipt.JSONBody{ReadCloser: resp.Body, Challenge: challenge}
+			resp.Body = &cpareceipt.JSONBody{ReadCloser: resp.Body}
 			resp.Header.Del("Content-Length")
 			resp.ContentLength = -1
 		}

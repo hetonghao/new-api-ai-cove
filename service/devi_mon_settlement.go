@@ -23,6 +23,8 @@ const (
 type deviMonSettlementObservation struct {
 	Key             string   `json:"key"`
 	DevinCredential string   `json:"devin_credential,omitempty"`
+	FullPool        bool     `json:"full_pool,omitempty"`
+	DevinOnlyPool   string   `json:"devin_only_pool,omitempty"`
 	ObservedAtUS    int64    `json:"at_us,omitempty"`
 	UsedPercent     *float64 `json:"used,omitempty"`
 	WindowEnd       int64    `json:"window_end,omitempty"`
@@ -63,15 +65,7 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 		row.Issues = append(row.Issues, "collection_failed")
 	} else {
 		row.EndAt, row.PoolMatched = snapshot.CollectedAt, snapshot.settlementPoolComplete
-		row.ReceiptScope = snapshot.settlementScope
 		accounts = snapshot.settlementAccounts
-		if len(snapshot.settlementCredentials) > 0 {
-			var err error
-			row.CredentialSnapshot, err = common.Marshal(snapshot.settlementCredentials)
-			if err != nil {
-				return err
-			}
-		}
 	}
 	previous, err := model.GetLatestDeviMonSettlement(ctx)
 	if err != nil {
@@ -87,14 +81,6 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 	if quotaPerUSD > 0 && !math.IsInf(quotaPerUSD, 0) {
 		row.QuotaPerUSD = &quotaPerUSD
 	}
-	readings := make([]deviMonSettlementObservation, 0, len(accounts))
-	for _, account := range accounts {
-		readings = append(readings, account.Closing)
-	}
-	row.Observations, err = common.Marshal(readings)
-	if err != nil {
-		return err
-	}
 	if row.PoolMatched {
 		channel, err := model.GetChannelById(model.DeviMonRevenueChannel, false)
 		if err != nil {
@@ -105,6 +91,17 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 			row.PoolMatched = upstreamErr == nil && managementErr == nil && upstream.Host != "" &&
 				strings.EqualFold(upstream.Host, management.Host) && upstream.Scheme == management.Scheme
 		}
+	}
+	readings := make([]deviMonSettlementObservation, 0, len(accounts))
+	for _, account := range accounts {
+		reading := account.Closing
+		reading.FullPool = row.PoolMatched
+		reading.DevinOnlyPool = snapshot.settlementDevinOnlyPool
+		readings = append(readings, reading)
+	}
+	row.Observations, err = common.Marshal(readings)
+	if err != nil {
+		return err
 	}
 	var baseline []deviMonSettlementObservation
 	if previous != nil {
@@ -125,7 +122,7 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 			row.Issues = append(row.Issues, "consume_log_unavailable")
 		default:
 			logCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			quota, charges, err := model.GetDeviMonRevenueQuota(logCtx, previous.EndAt, row.EndAt)
+			quota, charges, unconfirmed, err := model.GetDeviMonRevenueQuota(logCtx, previous.EndAt, row.EndAt)
 			cancel()
 			if err != nil {
 				logger.LogWarn(ctx, common.LogText("Devin channel revenue unavailable: %v", err))
@@ -133,22 +130,22 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 			} else {
 				row.RevenueQuota = &quota
 				row.RevenueChargeEntries = &charges
+				if unconfirmed {
+					row.Issues = append(row.Issues, model.DeviMonUnconfirmedGPTSettlement)
+				}
 				if row.QuotaPerUSD == nil || previous.QuotaPerUSD == nil || *row.QuotaPerUSD != *previous.QuotaPerUSD {
 					row.Issues = append(row.Issues, "quota_per_usd_unavailable_or_changed")
 				} else if usd := float64(quota) / *row.QuotaPerUSD; !math.IsInf(usd, 0) {
 					row.RevenueUSD = &usd
+					row.Issues = append(row.Issues, model.DeviMonGPTRevenueScope)
 				}
 			}
 		}
 	}
+	settleDeviMonUsage(&row, baseline, accounts)
 	if previous != nil && row.RevenueUSD != nil {
-		var issue string
-		row.PairedRevenueUSD, issue = pairedDeviMonRevenue(ctx, &row, previous, baseline, readings)
-		if issue != "" {
-			row.Issues = append(row.Issues, issue)
-		}
+		estimateDeviMonInterval(ctx, &row, previous, baseline, readings)
 	}
-	settleDeviMonUsage(&row, previous != nil && previous.PoolMatched, baseline, accounts)
 	return model.FinishDeviMonCollection(ctx, task.TaskID, runnerID, snapshot, &row, collectionErr)
 }
 
@@ -182,7 +179,7 @@ func loadDeviMonManualCards(ctx context.Context, previous []deviMonSettlementObs
 	return nil
 }
 
-func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, previous []deviMonSettlementObservation, current []deviMonSettlementAccount) {
+func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettlementObservation, current []deviMonSettlementAccount) {
 	row.WeeklyPriceSource, row.CreditPriceSource = deviMonUnavailablePrice, deviMonUnavailablePrice
 	old := make(map[string]deviMonSettlementObservation, len(previous))
 	oldKeys, keys := make(map[string]int, len(previous)), make(map[string]int, len(current))
@@ -201,7 +198,7 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 	remainingCredit, creditSpent := decimal.Zero, decimal.Zero
 	weeklySpent := 0.0
 	knownWeekly, knownCredit := false, false
-	resetSeen, creditIncrease := false, false
+	cardResetSeen, rolloverSeen, creditIncrease := false, false, false
 	sameAccounts := len(keys) == len(oldKeys) && oldKeys[""] == 0 && keys[""] == 0
 	for _, account := range current {
 		reading := account.Closing
@@ -231,27 +228,25 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 			continue
 		}
 		prior := old[reading.Key]
-		if prior.DevinCredential != reading.DevinCredential {
-			previousPoolMatched = false
-		}
 		before := reading
 		if account.BeforeReset != nil {
 			before = *account.BeforeReset
 		}
-		delta, complete, reset := deviMonWeeklyWithManualCards(prior, before, account.CardAttemptAt, account.ManualCards)
+		weekly := deviMonWeeklyWithManualCards(prior, before, account.CardAttemptAt, account.ManualCards)
 		if account.BeforeReset != nil {
-			reset = true
+			weekly.cardReset = weekly.cardReset || account.CardApplied
 			if account.CardApplied && before.UsedPercent != nil && reading.UsedPercent != nil &&
 				reading.ObservedAtUS > before.ObservedAtUS && *reading.UsedPercent < *before.UsedPercent {
-				delta += *reading.UsedPercent
+				weekly.points += 100 - *before.UsedPercent + *reading.UsedPercent
 			} else {
-				complete = false
+				weekly.complete = false
 			}
 		}
-		weeklySpent += delta
-		knownWeekly = knownWeekly || complete || delta > 0
-		resetSeen = resetSeen || reset
-		if complete {
+		weeklySpent += weekly.points
+		knownWeekly = knownWeekly || weekly.complete || weekly.points > 0
+		cardResetSeen = cardResetSeen || weekly.cardReset
+		rolloverSeen = rolloverSeen || weekly.rollover
+		if weekly.complete {
 			row.WeeklyComparableAccounts++
 		}
 		used, matched, increased := deviMonCreditChange(prior, before)
@@ -299,8 +294,11 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 		row.CreditUsed = &value
 		row.Issues = append(row.Issues, "credit_balance_delta_estimate")
 	}
-	if resetSeen {
-		row.Issues = append(row.Issues, "weekly_reset_in_interval")
+	if cardResetSeen {
+		row.Issues = append(row.Issues, "weekly_card_reset")
+	}
+	if rolloverSeen {
+		row.Issues = append(row.Issues, "weekly_window_rolled_over")
 	}
 	if creditIncrease {
 		row.Issues = append(row.Issues, "credit_balance_increased")
@@ -324,43 +322,26 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previousPoolMatched bool, 
 	default:
 		row.Status = "unavailable"
 	}
-	if !row.PoolMatched || !previousPoolMatched {
-		row.Issues = append(row.Issues, "attribution_pool_unverified")
-		return
-	}
-	if row.PairedRevenueUSD == nil || !weeklyComplete || !creditComplete || resetSeen || creditIncrease {
-		return
-	}
-	if *row.PairedRevenueUSD < 0 {
-		row.Issues = append(row.Issues, "negative_net_revenue")
-		return
-	}
-	if *row.PairedRevenueUSD == 0 && (weeklySpent > 0 || creditSpent.IsPositive()) {
-		row.Issues = append(row.Issues, "channel_activity_missing")
-		return
-	}
-	switch {
-	case weeklySpent > 0 && creditSpent.IsZero():
-		if price := *row.PairedRevenueUSD / weeklySpent; !math.IsInf(price, 0) {
-			row.USDPerWeeklyPoint, row.WeeklyPriceSource = &price, deviMonChannelObservedPrice
-		}
-	case weeklySpent == 0 && creditSpent.IsPositive():
-		if price := *row.PairedRevenueUSD / *row.CreditUsed; !math.IsInf(price, 0) {
-			row.CreditUSDPerUnit, row.CreditPriceSource = &price, deviMonChannelObservedPrice
-		}
-	case weeklySpent > 0 && creditSpent.IsPositive():
+	if weeklySpent > 0 && creditSpent.IsPositive() {
 		row.Issues = append(row.Issues, "mixed_resource_use")
-	default:
+	} else if weeklyComplete && creditComplete && weeklySpent == 0 && creditSpent.IsZero() {
 		row.Issues = append(row.Issues, "no_observed_usage")
 	}
 }
 
-func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, lastAttempt int64, cards []model.DeviMonCardObservation) (float64, bool, bool) {
+type deviMonWeeklyUsage struct {
+	points    float64
+	complete  bool
+	rollover  bool
+	cardReset bool
+}
+
+func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, lastAttempt int64, cards []model.DeviMonCardObservation) deviMonWeeklyUsage {
 	if prior.ObservedAtUS <= 0 || next.ObservedAtUS <= prior.ObservedAtUS {
-		return 0, false, false
+		return deviMonWeeklyUsage{}
 	}
 	anchor := prior
-	points, complete, reset := 0.0, true, false
+	usage := deviMonWeeklyUsage{complete: true}
 	matchedLastAttempt := false
 	for _, card := range cards {
 		if card.AttemptedAtUS > next.ObservedAtUS {
@@ -373,47 +354,60 @@ func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, last
 			continue
 		}
 		beganBeforeBaseline := card.AttemptedAtUS <= prior.ObservedAtUS
-		if beganBeforeBaseline && card.AfterUsedPercent != nil && card.AfterWindowEnd != card.BeforeWindowEnd && prior.WindowEnd == card.AfterWindowEnd {
+		if beganBeforeBaseline && card.AfterUsedPercent != nil && !deviMonSameWeeklyWindow(card.AfterWindowEnd, card.BeforeWindowEnd) &&
+			deviMonSameWeeklyWindow(prior.WindowEnd, card.AfterWindowEnd) {
 			continue
 		}
-		reset = true
 		before := deviMonSettlementObservation{ObservedAtUS: card.BeforeObservedAtUS, WindowEnd: card.BeforeWindowEnd, UsedPercent: card.BeforeUsedPercent}
-		increment, comparable, _ := deviMonWeeklyChange(anchor, before, false)
-		points += increment
-		complete = complete && comparable
+		increment, comparable, rollover := deviMonWeeklyChange(anchor, before, false)
+		usage.points += increment
+		usage.complete = usage.complete && comparable
+		usage.rollover = usage.rollover || rollover
 		anchor = deviMonSettlementObservation{}
-		if card.AfterUsedPercent == nil || card.AfterObservedAtUS > next.ObservedAtUS {
-			complete = false
+		if card.BeforeUsedPercent == nil || card.AfterUsedPercent == nil || card.AfterObservedAtUS > next.ObservedAtUS {
+			usage.complete = false
 			continue
 		}
+		usage.cardReset = true
 		anchor = deviMonSettlementObservation{ObservedAtUS: card.AfterObservedAtUS, WindowEnd: card.AfterWindowEnd, UsedPercent: card.AfterUsedPercent}
 		if !beganBeforeBaseline {
-			points += *card.AfterUsedPercent
+			usage.points += 100 - *card.BeforeUsedPercent + *card.AfterUsedPercent
 		}
 	}
 	unknownReset := !matchedLastAttempt && lastAttempt > prior.ObservedAtUS/1e6 && lastAttempt <= next.ObservedAtUS/1e6
-	delta, comparable, finalReset := deviMonWeeklyChange(anchor, next, unknownReset)
-	return points + delta, complete && comparable, reset || finalReset
+	delta, comparable, rollover := deviMonWeeklyChange(anchor, next, unknownReset)
+	usage.points += delta
+	usage.complete = usage.complete && comparable
+	usage.rollover = usage.rollover || rollover
+	return usage
 }
 
-func deviMonWeeklyChange(prior, next deviMonSettlementObservation, cardAttempt bool) (points float64, complete, reset bool) {
-	if prior.ObservedAtUS <= 0 || next.ObservedAtUS <= prior.ObservedAtUS || prior.UsedPercent == nil || next.UsedPercent == nil ||
+const deviMonWeeklyClockSkewSeconds = 1
+
+func deviMonSameWeeklyWindow(first, second int64) bool {
+	return first > 0 && second > 0 && first-second <= deviMonWeeklyClockSkewSeconds && second-first <= deviMonWeeklyClockSkewSeconds
+}
+
+func deviMonWeeklyChange(prior, next deviMonSettlementObservation, cardAttempt bool) (points float64, complete, rollover bool) {
+	if cardAttempt || prior.ObservedAtUS <= 0 || next.ObservedAtUS <= prior.ObservedAtUS || prior.UsedPercent == nil || next.UsedPercent == nil ||
 		prior.WindowEnd <= prior.ObservedAtUS/1e6 || next.WindowEnd <= next.ObservedAtUS/1e6 {
-		return 0, false, cardAttempt
+		return 0, false, false
 	}
-	if prior.WindowEnd == next.WindowEnd && !cardAttempt && *next.UsedPercent >= *prior.UsedPercent {
-		return *next.UsedPercent - *prior.UsedPercent, true, false
+	if deviMonSameWeeklyWindow(prior.WindowEnd, next.WindowEnd) {
+		if *next.UsedPercent >= *prior.UsedPercent {
+			return *next.UsedPercent - *prior.UsedPercent, true, false
+		}
+		return 0, false, false
 	}
 	oldWindowStart := prior.WindowEnd - deviMonWeeklySeconds
 	newWindowStart := next.WindowEnd - deviMonWeeklySeconds
-	if newWindowStart >= prior.WindowEnd && newWindowStart <= next.ObservedAtUS/1e6 {
-		completeRollover := !cardAttempt && newWindowStart == prior.WindowEnd && *prior.UsedPercent == 100 &&
-			prior.ObservedAtUS/1e6 >= oldWindowStart
-		if *next.UsedPercent < *prior.UsedPercent || (completeRollover && *next.UsedPercent == 100) {
-			return *next.UsedPercent, completeRollover, true
-		}
+	if prior.ObservedAtUS/1e6 < oldWindowStart-deviMonWeeklyClockSkewSeconds ||
+		next.ObservedAtUS/1e6 < prior.WindowEnd || newWindowStart > next.ObservedAtUS/1e6 ||
+		newWindowStart < prior.WindowEnd-deviMonWeeklyClockSkewSeconds || newWindowStart-prior.WindowEnd >= deviMonWeeklySeconds {
+		return 0, false, false
 	}
-	return 0, false, true
+	previousWindowRemaining := 100 - *prior.UsedPercent
+	return previousWindowRemaining + *next.UsedPercent, true, true
 }
 
 func deviMonCreditBalance(value string) (decimal.Decimal, bool) {

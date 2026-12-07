@@ -542,12 +542,6 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 
 	attachQuotaSaturation(ctx, relayInfo, other)
-	devinChannel := relayInfo.ChannelId == model.DeviMonRevenueChannel
-	var receiptDigest string
-	if devinChannel && settlementErr == nil && summary.Quota > 0 &&
-		(!relayInfo.IsStream || (relayInfo.StreamStatus != nil && relayInfo.StreamStatus.IsNormalEnd() && !relayInfo.StreamStatus.HasErrors())) {
-		receiptDigest = relayInfo.CPAReceipt.Digest()
-	}
 
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:           relayInfo.ChannelId,
@@ -562,8 +556,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		IsStream:            relayInfo.IsStream,
 		Group:               relayInfo.UsingGroup,
 		Other:               other,
-		CPAReceiptDigest:    receiptDigest,
-		CPASettlementFailed: devinChannel && settlementErr != nil,
+		CPASettlementFailed: relayInfo.ChannelId == model.DeviMonRevenueChannel && settlementErr != nil,
 	})
 	relayInfo.PerformanceOutputTokens = int64(summary.CompletionTokens)
 }

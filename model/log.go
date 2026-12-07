@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/common/cpareceipt"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/types"
@@ -357,7 +356,6 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 }
 
 type RecordConsumeLogParams struct {
-	CPAReceiptDigest    string            `json:"-"`
 	CPASettlementFailed bool              `json:"-"`
 	ChannelId           int               `json:"channel_id"`
 	PromptTokens        int               `json:"prompt_tokens"`
@@ -386,14 +384,10 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
 	other := params.Other
-	if other != nil && params.ChannelId == DeviMonRevenueChannel && (params.CPASettlementFailed || cpareceipt.ValidDigest(params.CPAReceiptDigest)) {
+	if other != nil && params.ChannelId == DeviMonRevenueChannel && params.CPASettlementFailed {
 		ledger := *other
 		ledger.adminInfo = maps.Clone(other.adminInfo)
-		if params.CPASettlementFailed {
-			ledger.SetAdmin("cpa_devin_settlement_unconfirmed", true)
-		} else {
-			ledger.SetAdmin(cpareceipt.LogField, params.CPAReceiptDigest)
-		}
+		ledger.SetAdmin(deviMonSettlementFailureLogField, true)
 		other = &ledger
 	}
 	content := other.setContent(params.Content)

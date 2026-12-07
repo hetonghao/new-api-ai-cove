@@ -7,13 +7,13 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/common/cpareceipt"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -39,7 +39,7 @@ var (
 // The account gap is deliberately wide: every probe costs a real upstream call.
 var (
 	deviMonCodexBase     = "http://cpa-pro:8318"
-	deviMonDevinBase     = cpareceipt.TrustedOrigin
+	deviMonDevinBase     = "http://cpa-pro-1:8319"
 	deviMonAccountGapMin = 10 * time.Second
 	deviMonAccountGapMax = 60 * time.Second
 )
@@ -99,17 +99,16 @@ type DeviMonDevin struct {
 
 // DeviMonSnapshot is the last completed collection.
 type DeviMonSnapshot struct {
-	StartedAtUS            int64            `json:"started_at_us,omitempty"`
-	CollectedAt            int64            `json:"collected_at"`
-	DurationMS             int64            `json:"duration_ms"`
-	IntervalMinutes        int              `json:"interval_minutes"`
-	Accounts               []DeviMonAccount `json:"accounts"`
-	UnpairedDevin          []DeviMonDevin   `json:"unpaired_devin"`
-	Errors                 []string         `json:"errors"`
-	settlementPoolComplete bool
-	settlementAccounts     []deviMonSettlementAccount
-	settlementCredentials  []deviMonSettlementCredential
-	settlementScope        string
+	StartedAtUS             int64            `json:"started_at_us,omitempty"`
+	CollectedAt             int64            `json:"collected_at"`
+	DurationMS              int64            `json:"duration_ms"`
+	IntervalMinutes         int              `json:"interval_minutes"`
+	Accounts                []DeviMonAccount `json:"accounts"`
+	UnpairedDevin           []DeviMonDevin   `json:"unpaired_devin"`
+	Errors                  []string         `json:"errors"`
+	settlementPoolComplete  bool
+	settlementDevinOnlyPool string
+	settlementAccounts      []deviMonSettlementAccount
 }
 
 // DeviMonKey returns the management key shared by both CPA instances.
@@ -298,7 +297,7 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		Errors:          []string{},
 	}
 
-	codexAccounts, devinByEmail, completeDevinPool, err := deviMonInventory(ctx, key)
+	codexAccounts, devinByEmail, completePool, err := deviMonInventory(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -313,9 +312,27 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		}
 	}
 	settle := autoUseCard && task != nil
-	pairedKeys := make(map[string]string)
 	if settle {
-		snapshot.settlementPoolComplete = completeDevinPool
+		snapshot.settlementPoolComplete = completePool
+		if completePool && len(snapshot.UnpairedDevin) > 0 {
+			seen := make(map[string]bool, len(devinByEmail))
+			devinOnly := make([]string, 0, len(snapshot.UnpairedDevin))
+			for email, devin := range devinByEmail {
+				identity := devin.pauseID()
+				if devin.name == "" || devin.authIndex == "" || seen[identity] {
+					snapshot.settlementPoolComplete = false
+					break
+				}
+				seen[identity] = true
+				if paired[email] == 0 {
+					devinOnly = append(devinOnly, identity+email)
+				}
+			}
+			if snapshot.settlementPoolComplete {
+				slices.Sort(devinOnly)
+				snapshot.settlementDevinOnlyPool = fmt.Sprintf("%x", common.Sha256Raw([]byte(strings.Join(devinOnly, "\x00"))))
+			}
+		}
 		snapshot.settlementAccounts = make([]deviMonSettlementAccount, 0, len(codexAccounts))
 	}
 	for i, file := range codexAccounts {
@@ -368,9 +385,6 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		}
 		if settle {
 			settlement.Closing = account.settlementObservation(accountKey, devinCredential)
-			if devinCredential != "" && accountKey != "" {
-				pairedKeys[email] = accountKey
-			}
 			settlement.CardAttemptAt = policy.AttemptedAt
 			snapshot.settlementAccounts = append(snapshot.settlementAccounts, settlement)
 		}
@@ -392,18 +406,6 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		return nil, err
 	}
 	sortDeviMonAccounts(snapshot.Accounts)
-	if meterKey := cpareceipt.Key(); settle && meterKey != "" {
-		snapshot.settlementScope = cpareceipt.Scope(meterKey)
-		for email, devin := range devinByEmail {
-			digest := cpareceipt.CredentialDigest(meterKey, devin.authIndex)
-			accountKey := pairedKeys[email]
-			if digest == "" || (paired[email] != 0 && accountKey == "") {
-				snapshot.settlementPoolComplete = false
-				continue
-			}
-			snapshot.settlementCredentials = append(snapshot.settlementCredentials, deviMonSettlementCredential{Digest: digest, AccountKey: accountKey})
-		}
-	}
 
 	snapshot.DurationMS = time.Since(started).Milliseconds()
 	snapshot.CollectedAt = time.Now().Unix()
@@ -411,11 +413,11 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 }
 
 func deviMonInventory(ctx context.Context, key string) ([]map[string]any, map[string]DeviMonDevin, bool, error) {
-	codexFiles, err := deviMonAuthFiles(ctx, key, deviMonCodexBase)
+	codexFiles, codexComplete, err := deviMonAuthFiles(ctx, key, deviMonCodexBase)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("cpa-pro-2: %w", err)
 	}
-	devinFiles, err := deviMonAuthFiles(ctx, key, deviMonDevinBase)
+	devinFiles, devinComplete, err := deviMonAuthFiles(ctx, key, deviMonDevinBase)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("cpa-pro-1: %w", err)
 	}
@@ -429,7 +431,7 @@ func deviMonInventory(ctx context.Context, key string) ([]map[string]any, map[st
 	}
 	codexAccounts := deviMonMergeOwnedAccounts(filterDeviMonProvider(codexFiles, "codex"), owned)
 	devins := deviMonDevinInventory(devinFiles)
-	return codexAccounts, devins, len(devinFiles) == len(devins), nil
+	return codexAccounts, devins, codexComplete && devinComplete && len(devinFiles) == len(devins), nil
 }
 
 // deviMonNextGap returns the pause before the next account, in [min, max).
@@ -666,27 +668,35 @@ func deviMonRenewal(ctx context.Context, key string, file map[string]any) (strin
 	return "", "", requestErr
 }
 
-func deviMonAuthFiles(ctx context.Context, key string, base string) ([]map[string]any, error) {
+func deviMonAuthFiles(ctx context.Context, key string, base string) ([]map[string]any, bool, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v0/management/auth-files", nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	request.Header.Set("Authorization", "Bearer "+key)
 	payload, err := deviMonDo(request)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	files, ok := payload["files"].([]any)
 	if !ok {
-		return nil, errors.New("unexpected credential list")
+		return nil, false, errors.New("unexpected credential list")
 	}
+	_, paginated := payload["page"]
+	complete := len(files) > 0 && !paginated && !deviMonBool(payload["has_more"])
 	result := make([]map[string]any, 0, len(files))
 	for _, entry := range files {
-		if file, ok := entry.(map[string]any); ok {
-			result = append(result, file)
+		file, ok := entry.(map[string]any)
+		if !ok {
+			complete = false
+			continue
 		}
+		if deviMonString(file["provider"]) == "" || deviMonString(file["auth_index"]) == "" {
+			complete = false
+		}
+		result = append(result, file)
 	}
-	return result, nil
+	return result, complete, nil
 }
 
 // deviMonAPICall asks CPA to run one upstream request with a credential token.

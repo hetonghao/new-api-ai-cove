@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/QuantumNous/new-api/common/cpareceipt"
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -63,6 +63,7 @@ type DeviMonSettlementSummary struct {
 
 type DeviMonPricePoint struct {
 	EndAt             int64    `json:"end_at"`
+	RevenueUSD        *float64 `json:"revenue_usd"`
 	USDPerWeeklyPoint *float64 `json:"usd_per_weekly_point"`
 	CreditUSDPerUnit  *float64 `json:"credit_usd_per_unit"`
 }
@@ -108,15 +109,11 @@ func GetDeviMonSettlementSummary(ctx context.Context, window string, now time.Ti
 	}
 	var rows []model.DeviMonSettlement
 	if latest != nil {
+		var readings []deviMonSettlementObservation
+		latest.PoolMatched = latest.PoolMatched && common.Unmarshal(latest.Observations, &readings) == nil && deviMonSameObservedPool(readings, readings)
 		rows, err = model.GetDeviMonSettlementWindow(ctx, from, min(to, latest.EndAt))
 		if err != nil {
 			return DeviMonSettlementSummary{}, err
-		}
-		activeScope := cpareceipt.Scope(cpareceipt.Key())
-		for i := range rows {
-			if activeScope == "" || rows[i].ReceiptScope != activeScope {
-				rows[i].USDPerWeeklyPoint, rows[i].CreditUSDPerUnit = nil, nil
-			}
 		}
 	}
 	summary := summarizeDeviMonSettlements(window, from, to, latest, rows)
@@ -173,7 +170,8 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 		summary.BalanceObservedAt = &latest.BalanceObservedAt
 	}
 	var revenue, weekly, credit, weeklySample, creditSample deviMonWindowCoverage
-	weeklySampleRevenue, creditSampleRevenue := 0.0, 0.0
+	weeklySampleRevenue := 0.0
+	creditRevenueMissing := false
 	clipped, missingReadings, weeklyPartial, creditPartial, unverifiedRevenue, incompleteAttribution := false, false, false, false, false, false
 	for _, row := range rows {
 		if row.EndAt <= from || row.EndAt > to {
@@ -181,6 +179,7 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 		}
 		point := DeviMonPricePoint{EndAt: row.EndAt}
 		if row.Status != "baseline" && row.StartAt != nil && *row.StartAt >= from {
+			point.RevenueUSD = row.RevenueUSD
 			point.USDPerWeeklyPoint, point.CreditUSDPerUnit = row.USDPerWeeklyPoint, row.CreditUSDPerUnit
 		}
 		summary.Trend = append(summary.Trend, point)
@@ -211,17 +210,17 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 		}
 		weeklyPartial = weeklyPartial || row.WeeklyUsedPoints == nil || slices.Contains(row.Issues, "weekly_coverage_incomplete")
 		creditPartial = creditPartial || row.CreditUsed == nil || slices.Contains(row.Issues, "credit_coverage_incomplete")
-		if row.PairedRevenueUSD == nil {
-			continue
+		weeklySampleAvailable := row.ReceiptScope == "" && row.WeeklyEstimate != nil
+		if weeklySampleAvailable {
+			weeklySample.add(start, row.EndAt, row.WeeklyEstimate.Used)
+			weeklySampleRevenue += row.WeeklyEstimate.RevenueUSD
 		}
-		switch {
-		case row.USDPerWeeklyPoint != nil && row.WeeklyUsedPoints != nil && row.WeeklyPriceSource == deviMonChannelObservedPrice:
-			weeklySample.add(start, row.EndAt, *row.WeeklyUsedPoints)
-			weeklySampleRevenue += *row.PairedRevenueUSD
-			summary.ValuatableIntervalCount++
-		case row.CreditUSDPerUnit != nil && row.CreditUsed != nil && row.CreditPriceSource == deviMonChannelObservedPrice:
-			creditSample.add(start, row.EndAt, *row.CreditUsed)
-			creditSampleRevenue += *row.PairedRevenueUSD
+		if row.CreditRevenueUSD == nil {
+			creditRevenueMissing = true
+		} else {
+			creditSample.add(start, row.EndAt, *row.CreditRevenueUSD)
+		}
+		if weeklySampleAvailable || row.CreditEstimate != nil {
 			summary.ValuatableIntervalCount++
 		}
 	}
@@ -234,8 +233,6 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	summary.CreditUsageCoverageStartAt, summary.CreditUsageCoverageEndAt = credit.start, credit.end
 	summary.WeeklySampleCount, summary.WeeklyCoveredSeconds = weeklySample.count, weeklySample.seconds
 	summary.WeeklyCoverageStartAt, summary.WeeklyCoverageEndAt = weeklySample.start, weeklySample.end
-	summary.CreditSampleCount, summary.CreditCoveredSeconds = creditSample.count, creditSample.seconds
-	summary.CreditCoverageStartAt, summary.CreditCoverageEndAt = creditSample.start, creditSample.end
 	if weeklySample.sum > 0 {
 		if price := weeklySampleRevenue / weeklySample.sum; !math.IsInf(price, 0) && !math.IsNaN(price) {
 			summary.WeeklySampleRevenueUSD, summary.WeeklySampleUsedPoints = &weeklySampleRevenue, weeklySample.total()
@@ -247,11 +244,13 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 			}
 		}
 	}
-	if creditSample.sum > 0 {
-		if price := creditSampleRevenue / creditSample.sum; !math.IsInf(price, 0) && !math.IsNaN(price) {
-			summary.CreditSampleRevenueUSD, summary.CreditSampleUsed = &creditSampleRevenue, creditSample.total()
+	if !creditRevenueMissing && creditSample.count > 0 && credit.sum > 0 {
+		if price := creditSample.sum / credit.sum; !math.IsInf(price, 0) && !math.IsNaN(price) {
+			summary.CreditSampleCount, summary.CreditCoveredSeconds = creditSample.count, creditSample.seconds
+			summary.CreditCoverageStartAt, summary.CreditCoverageEndAt = creditSample.start, creditSample.end
+			summary.CreditSampleRevenueUSD, summary.CreditSampleUsed = creditSample.total(), credit.total()
 			summary.CreditUSDPerUnit, summary.CreditPriceSource = &price, deviMonChannelObservedPrice
-			if latest.PoolMatched && latest.CreditRemaining != nil {
+			if price >= 0 && latest.PoolMatched && latest.CreditRemaining != nil {
 				if capacity := *latest.CreditRemaining * price; !math.IsInf(capacity, 0) {
 					summary.CreditCapacityUSD = &capacity
 				}

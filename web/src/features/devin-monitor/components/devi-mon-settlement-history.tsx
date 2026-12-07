@@ -17,8 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import type { ColumnDef } from '@tanstack/react-table'
 import { useQuery } from '@tanstack/react-query'
+import type { ColumnDef } from '@tanstack/react-table'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -35,10 +35,7 @@ import {
   getDeviMonSettlementHistory,
   getDeviMonSettlementSummary,
 } from '../api'
-import type {
-  DeviMonSettlement,
-  DeviMonSettlementWindow,
-} from '../types'
+import type { DeviMonSettlement, DeviMonSettlementWindow } from '../types'
 import { DeviMonSettlementMetrics } from './devi-mon-settlement-metrics'
 import { DeviMonSettlementTable } from './devi-mon-settlement-table'
 import { DeviMonSettlementTrend } from './devi-mon-settlement-trend'
@@ -88,7 +85,7 @@ export function DeviMonSettlementHistoryPanel(props: {
     <TitledCard
       title={t('Collection history')}
       description={t(
-        'Per-interval channel 37 revenue, weekly allowance and credit usage.'
+        'Per-interval channel 37 GPT revenue, weekly allowance and credit usage.'
       )}
       disableHoverEffect
       action={
@@ -126,21 +123,15 @@ export function DeviMonSettlementHistoryPanel(props: {
         )}
         {summary.data && <DeviMonSettlementMetrics summary={summary.data} />}
 
-        <section className='min-w-0 space-y-2'>
-          <h3 className='text-sm font-medium'>
-            {t('USD per weekly point trend')}
-          </h3>
-          {summary.isPending ? (
-            <Skeleton className='h-56 w-full' />
-          ) : (
-            <DeviMonSettlementTrend points={summary.data?.trend ?? []} />
-          )}
-        </section>
+        {(summary.isPending || summary.data) && (
+          <DeviMonSettlementTrend
+            points={summary.data?.trend ?? []}
+            pending={summary.isPending}
+          />
+        )}
 
         <section className='min-w-0 space-y-2'>
-          <h3 className='text-sm font-medium'>
-            {t('Per-interval records')}
-          </h3>
+          <h3 className='text-sm font-medium'>{t('Per-interval records')}</h3>
           {history.isPending && <Skeleton className='h-40 w-full' />}
           {!history.isPending && !history.data && (
             <ErrorState

@@ -19,6 +19,18 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
+// 25 Credit buys US$1 of standard-rate allowance, so every Credit figure on
+// this panel converts through this one rate.
+export const CODEX_CREDITS_PER_USD = 25
+
+export function creditAllowanceUSD(value: number | null | undefined) {
+  return typeof value === 'number' ? value / CODEX_CREDITS_PER_USD : null
+}
+
+export function revenuePerCreditAllowanceUSD(value: number | null | undefined) {
+  return typeof value === 'number' ? value * CODEX_CREDITS_PER_USD : null
+}
+
 // A missing sample must never read as a real zero, so every amount takes its
 // own "pending" text instead of falling back to a formatted number.
 function isMissing(value: number | null | undefined): boolean {
@@ -28,13 +40,14 @@ function isMissing(value: number | null | undefined): boolean {
 export function formatUSD(
   value: number | null | undefined,
   locale: string,
-  missing: string | undefined
+  missing: string | undefined,
+  maximumFractionDigits = 2
 ): string {
   if (isMissing(value)) return missing ?? ''
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: 'USD',
-    maximumFractionDigits: 2,
+    maximumFractionDigits,
   }).format(value as number)
 }
 
@@ -87,56 +100,4 @@ export function observedPrice(
   return source === 'channel_observed' && !isMissing(price)
     ? (price as number)
     : null
-}
-
-// Backend issue codes are stable identifiers; each one maps to a readable
-// sentence so an operator can tell why a number is missing or changed.
-const ISSUE_TEXT: Record<string, string> = {
-  collection_no_readings: 'This collection returned no account readings.',
-  previous_collection_no_readings:
-    'The previous collection had no readings, so this interval cannot be compared.',
-  collection_failed: 'This collection failed.',
-  balance_stale:
-    'The latest collection has no readings, so the balance below is the last valid one.',
-  revenue_window_too_wide:
-    'The revenue window is wider than the supported maximum.',
-  consume_log_unavailable: 'The consume log was unavailable for this interval.',
-  revenue_unavailable: 'Channel 37 revenue could not be read for this interval.',
-  billing_attribution_incomplete:
-    'The bill cannot be paired to the accounts yet, so the amount is pending.',
-  revenue_observation_window_unverified:
-    'Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.',
-  quota_per_usd_unavailable_or_changed:
-    'The quota per USD was unavailable or changed during this interval.',
-  weekly_balance_incomplete:
-    'The weekly balance did not cover every eligible account.',
-  credit_balance_incomplete:
-    'The credit balance did not cover every eligible account.',
-  credit_balance_delta_estimate: 'Credit usage is a balance difference estimate.',
-  weekly_reset_in_interval: 'A weekly reset happened inside this interval.',
-  credit_balance_increased: 'The credit balance increased inside this interval.',
-  account_inventory_changed_or_ambiguous:
-    'The account inventory changed or could not be matched.',
-  weekly_coverage_incomplete:
-    'Weekly usage does not cover every eligible account.',
-  credit_coverage_incomplete:
-    'Credit usage does not cover every eligible account.',
-  attribution_pool_unverified:
-    'The revenue pool could not be attributed to the Devin accounts.',
-  negative_net_revenue: 'Net revenue for this interval is negative.',
-  channel_activity_missing: 'Channel 37 had no billing entries in this interval.',
-  mixed_resource_use:
-    'Both weekly points and credit were used, so no single price applies.',
-  no_observed_usage: 'No resource usage was observed in this interval.',
-  no_history: 'No collection has been recorded yet.',
-  no_intervals_in_window: 'No collection interval falls inside this window.',
-  baseline_only: 'Only the first baseline collection exists in this window.',
-  window_start_clipped: 'The first interval in this window starts before the window.',
-  revenue_window_partial: 'Billed revenue does not cover the whole window.',
-  no_weekly_price_sample: 'No weekly price sample in this window.',
-  no_credit_price_sample: 'No credit price sample in this window.',
-}
-
-export function issueText(issue: string): string {
-  return ISSUE_TEXT[issue] ?? issue
 }

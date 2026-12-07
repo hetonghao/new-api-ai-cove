@@ -101,8 +101,18 @@ function summary(overrides: Record<string, unknown> = {}) {
     window_start_at: WINDOW_START,
     window_end_at: WINDOW_END,
     trend: [
-      { end_at: WINDOW_END - 14_400, usd_per_weekly_point: 0.3, credit_usd_per_unit: null },
-      { end_at: WINDOW_END - 7_200, usd_per_weekly_point: 0.2, credit_usd_per_unit: null },
+      {
+        end_at: WINDOW_END - 14_400,
+        revenue_usd: 5,
+        usd_per_weekly_point: null,
+        credit_usd_per_unit: 0.3,
+      },
+      {
+        end_at: WINDOW_END - 7_200,
+        revenue_usd: 3,
+        usd_per_weekly_point: null,
+        credit_usd_per_unit: 0.2,
+      },
     ],
     latest: settlement(),
     interval_count: 2,
@@ -153,6 +163,7 @@ function summary(overrides: Record<string, unknown> = {}) {
 function wholeWindowTrend(count = 21) {
   return Array.from({ length: count }, (_, index) => ({
     end_at: WINDOW_END - (count - index) * 3_600,
+    revenue_usd: index === 4 ? null : 5 + index / 100,
     usd_per_weekly_point: index === 4 ? null : 0.1 + index / 100,
     credit_usd_per_unit: null,
   }))
@@ -161,7 +172,10 @@ function wholeWindowTrend(count = 21) {
 function twoPagesOfRecords() {
   return [
     Array.from({ length: 20 }, (_, index) =>
-      settlement({ task_id: `page1-${index}`, end_at: WINDOW_END - index * 3_600 })
+      settlement({
+        task_id: `page1-${index}`,
+        end_at: WINDOW_END - index * 3_600,
+      })
     ),
     [settlement({ task_id: 'page2-0', end_at: WINDOW_END - 72_000 })],
   ]
@@ -211,6 +225,17 @@ function serve(server: Server = {}) {
   }) as AxiosAdapter
 }
 
+async function creditTooltip() {
+  const content = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(
+      '[data-slot="tooltip-content"]'
+    )
+    expect(found).not.toBeNull()
+    return found as HTMLElement
+  })
+  return within(content)
+}
+
 function renderPanel(onClose = () => {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -223,31 +248,31 @@ function renderPanel(onClose = () => {}) {
 }
 
 describe('settlement history panel', () => {
-  it('shows the five metric blocks and the per-interval records', async () => {
+  it('shows the primary metrics and removes account coverage columns', async () => {
     serve()
     renderPanel()
 
     expect(
-      await screen.findByRole('heading', { name: 'Channel 37 billed revenue' })
+      await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
     ).toBeVisible()
     for (const title of [
-      'Weekly allowance efficiency',
-      'Credit usage',
-      'Current capacity',
-      'Data quality',
+      'Weekly points used',
+      'Credit usage (USD equivalent)',
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeVisible()
     }
     // The ledger row reads as a usage log net, never as confirmed cash.
     const revenueBlock = within(
-      (await screen.findByRole('heading', {
-        name: 'Channel 37 billed revenue',
-      })).closest('section') as HTMLElement
+      (
+        await screen.findByRole('heading', {
+          name: 'Channel 37 GPT billed revenue',
+        })
+      ).closest('section') as HTMLElement
     )
-    expect(revenueBlock.getByText('Billed log net')).toBeVisible()
+    expect(revenueBlock.getByText('$8.00')).toBeVisible()
     expect(
       revenueBlock.getByText(
-        'Channel 37 usage log net of refunds, used for estimation.'
+        'Channel 37 GPT usage log net of refunds, used for estimation.'
       )
     ).toBeVisible()
     // The table header shares the same ledger wording.
@@ -257,16 +282,45 @@ describe('settlement history panel', () => {
       })
     ).toBeVisible()
     // 8 USD of revenue over 40 points is 0.2 USD per point.
-    expect(screen.getAllByText('$0.20')).toHaveLength(2)
+    expect(screen.getByText('$0.20')).toBeVisible()
+    expect(screen.getByText('$5.00')).toBeVisible()
     // 250 remaining points at 0.2 USD each is 50 USD of weekly capacity.
     expect(screen.getByText('$50.00')).toBeVisible()
     expect(screen.getByText('$60.00')).toBeVisible()
     expect(screen.getByTestId('trend-chart')).toBeVisible()
     const table = within(screen.getByRole('table'))
     expect(table.getByRole('columnheader', { name: 'Interval' })).toBeVisible()
-    expect(table.getByText('Complete')).toBeVisible()
-    expect(table.getAllByText('3 / 3')).toHaveLength(2)
-    expect(table.getByText('2026-11-18 16:06:40 → 2026-11-18 17:06:40')).toBeVisible()
+    expect(
+      table.queryByRole('columnheader', { name: 'Weekly accounts' })
+    ).toBeNull()
+    expect(
+      table.queryByRole('columnheader', { name: 'Credit accounts' })
+    ).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Data quality' })).toBeNull()
+    expect(
+      table.getByText('2026-11-18 16:06:40 → 2026-11-18 17:06:40')
+    ).toBeVisible()
+  })
+
+  it('plots billed revenue when weekly estimates are missing and switches to Credit', async () => {
+    serve()
+    renderPanel()
+    const points = await screen.findByTestId('trend-points')
+    expect(within(points).getByText(/:5$/)).toBeVisible()
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole('button', { name: 'Revenue per weekly point' })
+    )
+    expect(screen.queryByTestId('trend-chart')).toBeNull()
+    expect(
+      screen.getAllByText('No weekly price sample in this window.')
+    ).toHaveLength(1)
+    await user.click(
+      screen.getByRole('button', { name: 'Revenue per $1 of Credit allowance' })
+    )
+    expect(
+      within(screen.getByTestId('trend-points')).getByText(/:7\.5$/)
+    ).toBeVisible()
   })
 
   it('keeps a real zero apart from a missing sample', async () => {
@@ -285,13 +339,11 @@ describe('settlement history panel', () => {
     renderPanel()
 
     const revenue = await screen.findByRole('heading', {
-      name: 'Channel 37 billed revenue',
+      name: 'Channel 37 GPT billed revenue',
     })
     const revenueBlock = revenue.closest('section')
     expect(revenueBlock).not.toBeNull()
-    expect(
-      within(revenueBlock as HTMLElement).getByText('$0.00')
-    ).toBeVisible()
+    expect(within(revenueBlock as HTMLElement).getByText('$0.00')).toBeVisible()
     expect(
       screen.getAllByText('No weekly price sample in this window.').length
     ).toBeGreaterThan(0)
@@ -327,7 +379,7 @@ describe('settlement history panel', () => {
     renderPanel()
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: 'Data quality' })
+    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
     expect(reads).toContain('get /api/devin-monitor/settlements/summary')
     await user.click(screen.getByRole('button', { name: 'Last 7 days' }))
     await waitFor(() =>
@@ -348,13 +400,18 @@ describe('settlement history panel', () => {
       await screen.findByRole('navigation', { name: 'Page' })
     )
     expect(pager.getByText('2 / 2')).toBeVisible()
-    expect(pager.getByRole('button', { name: 'Go to next page' })).toBeDisabled()
+    expect(
+      pager.getByRole('button', { name: 'Go to next page' })
+    ).toBeDisabled()
   })
 
   it('opens from the weekly icon and returns to the monitor', async () => {
     serve()
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={client}>
@@ -383,7 +440,10 @@ describe('settlement history panel', () => {
       },
     })
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={client}>
@@ -444,7 +504,10 @@ describe('settlement history panel', () => {
     }) as AxiosAdapter
     let data: unknown
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={client}>
@@ -482,9 +545,7 @@ describe('settlement history panel', () => {
     const reopened = within(
       await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
     )
-    await waitFor(() =>
-      expect(reopened.queryByText('$50.00')).toBeNull()
-    )
+    await waitFor(() => expect(reopened.queryByText('$50.00')).toBeNull())
     // The expired capacity reads pending while the rest of the summary stays.
     expect(reopened.getAllByText('Pending estimate')).toHaveLength(2)
     expect(
@@ -523,7 +584,10 @@ describe('settlement history panel', () => {
     }) as AxiosAdapter
     let data: unknown
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={client}>
@@ -584,7 +648,10 @@ describe('settlement history panel', () => {
   it('opens the summary from the keyboard', async () => {
     serve()
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={client}>
@@ -652,27 +719,18 @@ describe('settlement history panel', () => {
     renderPanel()
 
     // A known bill of zero stays zero; an unknown usage stays unknown.
-    expect(await screen.findByText('Channel 37 billed revenue')).toBeVisible()
+    expect(await screen.findByText('Channel 37 GPT billed revenue')).toBeVisible()
     expect(screen.getAllByText('$0.00').length).toBeGreaterThan(0)
     expect(screen.getAllByText('No data').length).toBeGreaterThan(0)
 
     // The last valid balance is shown with its own timestamp, capacity pending.
-    expect(screen.getByText('Last valid balance at')).toBeVisible()
-    expect(
-      screen.getAllByText(
-        'The latest collection has no readings, so the balance below is the last valid one.'
-      ).length
-    ).toBeGreaterThan(0)
+    expect(screen.getByText(/Last valid balance at/)).toBeVisible()
     expect(screen.getAllByText('Pending estimate').length).toBeGreaterThan(0)
 
     const table = within(screen.getByRole('table'))
-    expect(table.getByText('Unavailable')).toBeVisible()
-    expect(table.getByText('Partial coverage')).toBeVisible()
     expect(table.getByText(/This collection failed\./)).toBeVisible()
     expect(
-      table.getByText(
-        /The previous collection had no readings, so this interval cannot be compared\./
-      )
+      table.getByText(/The previous collection returned no account readings\./)
     ).toBeVisible()
     // Billing outside the observed window keeps the bill and usage but no price.
     expect(
@@ -692,7 +750,7 @@ describe('settlement history panel', () => {
     renderPanel()
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: 'Data quality' })
+    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
     const plottedPoints = () =>
       within(screen.getByTestId('trend-points')).getAllByRole('listitem')
 
@@ -704,7 +762,9 @@ describe('settlement history panel', () => {
     ).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Go to next page' }))
-    const pager = within(await screen.findByRole('navigation', { name: 'Page' }))
+    const pager = within(
+      await screen.findByRole('navigation', { name: 'Page' })
+    )
     expect(pager.getByText('2 / 2')).toBeVisible()
     // Paging the history table must not change the curve or refetch the summary.
     expect(plottedPoints()).toHaveLength(21)
@@ -722,7 +782,7 @@ describe('settlement history panel', () => {
     renderPanel()
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: 'Data quality' })
+    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
     expect(
       within(screen.getByTestId('trend-points')).getAllByRole('listitem')
     ).toHaveLength(3)
@@ -764,12 +824,29 @@ describe('settlement history panel', () => {
     ).toBeVisible()
     expect(screen.queryByTestId('trend-chart')).toBeNull()
   })
-  it('shows the paired revenue next to a different total bill', async () => {
+  it('shows the Credit calculation beside its unit estimate and labels missing billing', async () => {
     serve({
       items: [
-        settlement({ task_id: 'paired', revenue_usd: 10, paired_revenue_usd: 7 }),
-        settlement({ task_id: 'same', revenue_usd: 10, paired_revenue_usd: 10 }),
-        settlement({ task_id: 'unknown', revenue_usd: 10, paired_revenue_usd: null }),
+        settlement({
+          task_id: 'priced-credit',
+          revenue_usd: 10,
+          paired_revenue_usd: 7,
+          credit_used: 50.1482975,
+          credit_estimate: { revenue_usd: 0.596896, used: 50.1482975 },
+          credit_usd_per_unit: 0.596896 / 50.1482975,
+          credit_price_source: 'channel_observed',
+          issues: ['weekly_reset_in_interval'],
+        }),
+        settlement({
+          task_id: 'same',
+          revenue_usd: 10,
+          paired_revenue_usd: 10,
+        }),
+        settlement({
+          task_id: 'unknown',
+          revenue_usd: 10,
+          paired_revenue_usd: null,
+        }),
         settlement({
           task_id: 'unpaired',
           revenue_usd: 10,
@@ -784,16 +861,71 @@ describe('settlement history panel', () => {
     renderPanel()
 
     const table = within(await screen.findByRole('table'))
-    // A paired $7 against a $10 bill is shown as secondary text in the same cell.
-    expect(table.getByText('Paired $7.00')).toBeVisible()
-    // An identical paired amount and an unknown one add no second line.
-    expect(table.queryByText('Paired $10.00')).toBeNull()
+    expect(table.getByText('$0.596896 / $2.005932')).toBeVisible()
+    expect(table.getByText('$0.2976')).toBeVisible()
+    expect(table.queryByText(/Paired|weekly reset/i)).toBeNull()
     expect(table.getAllByText('$10.00')).toHaveLength(4)
     // The unpaired bill keeps its amount and explains why the price is pending.
     expect(
       table.getByText(
-        /The bill cannot be paired to the accounts yet, so the amount is pending\./
+        /Channel 37 billing could not be verified for the measured accounts\./
       )
     ).toBeVisible()
+  })
+  it('shows the raw Credit balance and its USD equivalent on hover', async () => {
+    serve({ summary: { credit_remaining: 184_626.9348645 } })
+    renderPanel()
+    const user = userEvent.setup()
+
+    // The balance itself is raw Credit; the USD figure lives in the tooltip.
+    const balance = await screen.findByText('184,626.93 Credit')
+    expect(balance).toBeVisible()
+    expect(screen.queryByText('$7,385.08')).toBeNull()
+
+    await user.hover(balance)
+    const tip = await creditTooltip()
+    expect(tip.getByText('$7,385.08')).toBeVisible()
+    expect(tip.getByText('184,626.93 ÷ 25 = $7,385.08.')).toBeVisible()
+  })
+
+  it('opens the Credit conversion from the keyboard', async () => {
+    serve({ summary: { credit_remaining: 184_626.9348645 } })
+    renderPanel()
+    const user = userEvent.setup()
+
+    const balance = await screen.findByText('184,626.93 Credit')
+    // Tabbing from the top of the panel reaches the balance.
+    for (let step = 0; step < 20 && document.activeElement !== balance; step++) {
+      await user.tab()
+    }
+    expect(balance).toHaveFocus()
+    const tip = await creditTooltip()
+    expect(tip.getByText('$7,385.08')).toBeVisible()
+  })
+
+  it('keeps a real zero Credit balance apart from a missing one', async () => {
+    serve({ summary: { credit_remaining: 0 } })
+    renderPanel()
+    const user = userEvent.setup()
+
+    // A balance that was actually read as zero stays zero, never "unknown".
+    const balance = await screen.findByText('0 Credit')
+    expect(balance).toBeVisible()
+    expect(screen.queryByText('Unknown')).toBeNull()
+
+    await user.hover(balance)
+    const tip = await creditTooltip()
+    expect(tip.getByText('0 ÷ 25 = $0.00.')).toBeVisible()
+  })
+
+  it('reports a missing Credit balance without inventing a zero', async () => {
+    serve({ summary: { credit_remaining: null } })
+    renderPanel()
+
+    // Nothing was read, so there is no amount to convert and no tooltip.
+    const balance = await screen.findByText('Unknown')
+    expect(balance).toBeVisible()
+    expect(screen.queryByText(/Credit$/)).toBeNull()
+    expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull()
   })
 })

@@ -19,6 +19,17 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  'No billed revenue interval in this window.',
+  'This collection returned no account readings.',
+  'The previous collection returned no account readings.',
+  'This collection failed.',
+  'Channel 37 revenue could not be read for this interval.',
+  'Channel 37 billing could not be verified for the measured accounts.',
+  'Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.',
+  'A reset card was used.',
+  'Weekly allowance renewed. The previous window’s remaining points are counted as used.',
+  'The credit balance increased inside this interval.',
+  'Both weekly points and credit were used, so no single price applies.',
   'Generic / Gemini',
   'GPT',
   'Cache reads',
