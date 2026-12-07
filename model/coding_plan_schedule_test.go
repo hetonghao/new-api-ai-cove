@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -155,7 +156,7 @@ func verifyCodingPlanGlobalTopUp(t *testing.T) {
 		require.NoError(t, DB.Where("channel_id IN ?", ids).Delete(&UpstreamSubscription{}).Error)
 	})
 	now := time.Now().UTC()
-	reset := now.Add(24 * time.Hour)
+	reset := now.Add(29*time.Hour + 42*time.Minute)
 	for index, used := range []float64{20, 70, 98} {
 		id := ids[index]
 		insertWebSocketSelectionChannel(t, id, constant.ChannelTypeOpenAI, false)
@@ -179,10 +180,10 @@ func verifyCodingPlanGlobalTopUp(t *testing.T) {
 		for _, row := range preview.Rows {
 			weights[row.ChannelID] = row.AutomaticWeight
 		}
-		require.Equal(t, map[int]float64{971: 6.5, 972: 6.5}, weights)
+		require.Equal(t, map[int]float64{971: 23, 972: 23}, weights)
 		schedule, err := readCodingPlanSchedule()
 		require.NoError(t, err)
-		require.Equal(t, 13, schedule.routingDecisions(ids[:2], now)[972].halfWeights)
+		require.Equal(t, 46, schedule.routingDecisions(ids[:2], now)[972].halfWeights)
 	})
 	t.Run("group comparison keeps the global list weight", func(t *testing.T) {
 		common.OptionMapRWMutex.Lock()
@@ -194,15 +195,15 @@ func verifyCodingPlanGlobalTopUp(t *testing.T) {
 		for _, row := range preview.Rows {
 			weights[row.ChannelID] = row.AutomaticWeight
 		}
-		require.Equal(t, map[int]float64{971: 6.5, 972: 6}, weights)
+		require.Equal(t, map[int]float64{971: 23, 972: 22}, weights)
 		schedule, err := readCodingPlanSchedule()
 		require.NoError(t, err)
-		require.Equal(t, 12, schedule.routingDecisions(ids[:2], now)[972].halfWeights)
+		require.Equal(t, 44, schedule.routingDecisions(ids[:2], now)[972].halfWeights)
 		subscriptions, err := ListUpstreamSubscriptions()
 		require.NoError(t, err)
 		global := CodingPlanGlobalWeights(subscriptions, now)
 		require.NotNil(t, global[972].Value)
-		require.Equal(t, 6.5, *global[972].Value)
+		require.Equal(t, 23.0, *global[972].Value)
 	})
 	t.Run("disabled channels do not affect global top-up", func(t *testing.T) {
 		require.NoError(t, DB.Model(&Channel{}).Where("id = ?", ids[2]).Update("status", 2).Error)
@@ -210,7 +211,7 @@ func verifyCodingPlanGlobalTopUp(t *testing.T) {
 		require.NoError(t, err)
 		global := CodingPlanGlobalWeights(subscriptions, now)
 		require.NotNil(t, global[972].Value)
-		require.Equal(t, 6.0, *global[972].Value)
+		require.Equal(t, 22.0, *global[972].Value)
 	})
 }
 
@@ -257,19 +258,23 @@ func verifyCodingPlanPreviewWeights(t *testing.T) {
 	})
 	now := time.Now().UTC()
 	accounts := []struct {
-		id       int
-		priority int64
-		platform string
-		window   string
-		reset    time.Duration
-		used     float64
-		want     float64
+		id             int
+		priority       int64
+		platform       string
+		window         string
+		reset          time.Duration
+		used           float64
+		want           float64
+		wantSupplement bool
 	}{
-		{951, 22, SubscriptionPlatformOpenDesign, "weekly", 20 * time.Hour, 98, 6},
-		{952, 22, SubscriptionPlatformOpenDesign, "weekly", 24 * time.Hour, 20, 6.5},
-		{953, 22, SubscriptionPlatformOpenDesign, "weekly", 60 * time.Hour, 10, 5},
-		{954, 21, SubscriptionPlatformOpenDesign, "weekly", 23 * time.Hour, 3, 6},
-		{955, 22, SubscriptionPlatformOpenCode, "monthly", 10 * time.Hour, 3, 3},
+		{951, 22, SubscriptionPlatformOpenDesign, "weekly", 20 * time.Hour, 98, 28, false},
+		{952, 22, SubscriptionPlatformOpenDesign, "weekly", 29*time.Hour + 42*time.Minute, 20, 23, true},
+		{953, 22, SubscriptionPlatformOpenDesign, "weekly", 117*time.Hour + 56*time.Minute, 10, 5, false},
+		{954, 21, SubscriptionPlatformOpenDesign, "weekly", 29*time.Hour + 42*time.Minute, 3, 22, false},
+		{955, 22, SubscriptionPlatformOpenCode, "monthly", 10 * time.Hour, 3, 3, false},
+		{956, 22, SubscriptionPlatformOpenDesign, "weekly", 24 * time.Hour, 20, 28, false},
+		{957, 22, SubscriptionPlatformOpenDesign, "weekly", 151*time.Hour + 8*time.Minute, 1, 4, false},
+		{958, 22, SubscriptionPlatformOpenDesign, "weekly", 200 * time.Hour, 1, 3, false},
 	}
 	for _, account := range accounts {
 		insertWebSocketSelectionChannel(t, account.id, constant.ChannelTypeOpenAI, false)
@@ -285,11 +290,14 @@ func verifyCodingPlanPreviewWeights(t *testing.T) {
 	}
 	preview, err := PreviewCodingPlanSchedule("default", "gpt-5.4", now)
 	require.NoError(t, err)
-	weights := make(map[int]float64)
+	rows := make(map[int]CodingPlanSchedulePreviewRow)
 	for _, row := range preview.Rows {
-		weights[row.ChannelID] = row.AutomaticWeight
+		rows[row.ChannelID] = row
 	}
 	for _, account := range accounts {
-		require.Equal(t, account.want, weights[account.id], "channel %d", account.id)
+		row, ok := rows[account.id]
+		require.True(t, ok, "channel %d", account.id)
+		assert.Equal(t, account.want, row.AutomaticWeight, "channel %d", account.id)
+		assert.Equal(t, account.wantSupplement, row.Supplement, "channel %d", account.id)
 	}
 }

@@ -15,7 +15,7 @@ func TestUpstreamSubscriptionListReturnsGlobalWeights(t *testing.T) {
 	s := setupSubscriptionControllerTest(t)
 	require.NoError(t, s.db.AutoMigrate(&model.Channel{}))
 	now := time.Now().UTC()
-	reset := now.Add(24 * time.Hour)
+	reset := now.Add(29*time.Hour + 42*time.Minute)
 	for index, used := range []float64{20, 98} {
 		id := 981 + index
 		channel := model.Channel{Id: id, Key: "fixture", Name: "Fixture", Status: common.ChannelStatusEnabled}
@@ -41,7 +41,7 @@ func TestUpstreamSubscriptionListReturnsGlobalWeights(t *testing.T) {
 		require.NotNil(t, subscription.GlobalWeight.Value)
 		weights[subscription.ChannelID] = *subscription.GlobalWeight.Value
 	}
-	require.Equal(t, map[int]float64{981: 6.5, 982: 6}, weights)
+	require.Equal(t, map[int]float64{981: 23, 982: 22}, weights)
 	require.NotContains(t, response.Body.String(), "credential_encrypted")
 }
 

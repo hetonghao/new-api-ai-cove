@@ -168,7 +168,10 @@ func (q codingPlanQuota) decision(now time.Time) codingPlanDecision {
 	case "rolling":
 		base = 7
 	case "weekly":
-		base = 4
+		const weeklyBaseWeight = 4
+		weightedRemaining := max(remaining, 24*time.Hour)
+		halfWeights := int(2 * weeklyBaseWeight * duration / weightedRemaining)
+		return codingPlanDecision{halfWeights: halfWeights, reason: codingPlanAutomatic}
 	}
 	decision := codingPlanDecision{halfWeights: base * 2, reason: codingPlanAutomatic}
 	if remaining <= duration/2 {
@@ -203,10 +206,11 @@ func (s *codingPlanSchedule) decisions(candidates []int, now time.Time) map[int]
 		key := comparisonGroup{window: quota.window.Key, quota: quota.comparison}
 		if used, exists := mostUsed[key]; exists && decision.halfWeights > 0 &&
 			quota.window.ResetsAt.Sub(now) <= codingPlanWindowDuration(quota.window.Key)/5 && used-*quota.window.UsedPercent >= 20 {
+			decision.supplement = decision.halfWeights%2 != 0
 			decision.halfWeights++
-			decision.supplement = true
-			decisions[id] = decision
 		}
+		decision.halfWeights -= decision.halfWeights % 2
+		decisions[id] = decision
 	}
 	return decisions
 }
