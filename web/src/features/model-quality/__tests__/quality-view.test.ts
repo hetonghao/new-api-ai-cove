@@ -118,6 +118,56 @@ describe('sanitizeSvg', () => {
     ).toEqual(['#wheel'])
   })
 
+  test.each(['body', 'title', 'head', 'blur'])(
+    'keeps the gradient named %s that the drawing fills with',
+    (identifier) => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 20">
+        <defs><linearGradient id="${identifier}"><stop offset="0" stop-color="#ffffff"/></linearGradient></defs>
+        <rect width="80" height="20" fill="url(#${identifier})"/>
+      </svg>`
+      const preview = new DOMParser().parseFromString(
+        sanitizeSvg(svg),
+        'image/svg+xml'
+      )
+
+      expect(preview.querySelector(`defs #${identifier}`)).not.toBeNull()
+      expect(
+        preview.querySelector('rect')?.getAttribute('fill')
+      ).toBe(`url(#${identifier})`)
+    }
+  )
+
+  test('keeps identifiers DOMPurify would treat as document properties', () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+      <defs><circle id="body" r="4"/><circle id="window" r="4"/></defs>
+      <use href="#body" x="5"/><use href="#window" x="15"/>
+    </svg>`
+    const preview = new DOMParser().parseFromString(
+      sanitizeSvg(svg),
+      'image/svg+xml'
+    )
+
+    expect(preview.querySelector('defs #body')).not.toBeNull()
+    expect(preview.querySelector('defs #window')).not.toBeNull()
+  })
+
+  test('still drops unsafe identifier values', () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+      <rect id="-->" width="5" height="5"/>
+      <rect id="</script>" width="5" height="5"/>
+    </svg>`
+    const preview = new DOMParser().parseFromString(
+      sanitizeSvg(svg),
+      'image/svg+xml'
+    )
+
+    expect(
+      Array.from(preview.querySelectorAll('rect'), (rect) =>
+        rect.getAttribute('id')
+      )
+    ).toEqual([null, null])
+  })
+
   test('removes script elements and event handlers, keeps shapes', () => {
     const dirty =
       '<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(2)</script><rect width="10" height="10"/></svg>'

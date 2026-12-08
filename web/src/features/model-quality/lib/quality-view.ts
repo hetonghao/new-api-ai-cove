@@ -88,13 +88,29 @@ export function scheduleSummary(
 
 // Second defense layer for stored SVG: strict allowlist profile plus explicit
 // scriptable-content bans. Never rendered as inline DOM — img src only.
+const SVG_LOCAL_REF = /^#[A-Za-z_][A-Za-z0-9_.-]{0,127}$/
+const SVG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/
 const svgPurifier = DOMPurify.isSupported ? DOMPurify() : undefined
 svgPurifier?.addHook('uponSanitizeAttribute', (_node, attribute) => {
   if (
     (attribute.attrName === 'href' || attribute.attrName === 'xlink:href') &&
-    !/^#[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(attribute.attrValue)
+    !SVG_LOCAL_REF.test(attribute.attrValue)
   ) {
     attribute.keepAttr = false
+    return
+  }
+  // DOMPurify's SANITIZE_DOM drops every id/name that collides with a
+  // document property (body, title, head, blur, ...) as a DOM-clobbering
+  // guard. That silently deletes the gradient or shape the rest of the
+  // drawing points at, leaving fill="url(#body)" dangling and the pelican
+  // transparent. These artifacts are only ever rendered through <img src> or
+  // downloaded as a file, never inlined into the page DOM, so keeping
+  // well-formed identifiers cannot clobber anything here.
+  if (
+    (attribute.attrName === 'id' || attribute.attrName === 'name') &&
+    SVG_IDENTIFIER.test(attribute.attrValue)
+  ) {
+    attribute.forceKeepAttr = true
   }
 })
 
