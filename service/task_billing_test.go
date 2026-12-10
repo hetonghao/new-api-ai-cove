@@ -68,6 +68,7 @@ func TestMain(m *testing.M) {
 		&model.DeviMonSettlement{},
 		&model.DeviMonResetPolicy{},
 		&model.DeviMonChatGPTAccount{},
+		&model.DeviMonOpenAIAccount{},
 	); err != nil {
 		panic("failed to migrate: " + err.Error())
 	}

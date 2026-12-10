@@ -36,6 +36,8 @@ import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { getServerErrorStatus } from '@/lib/server-error-message'
 
+import { DeviMonOpenAISettings } from './devi-mon-openai-settings'
+
 import {
   deviMonAccountsKey,
   deviMonQueryKey,
@@ -380,6 +382,8 @@ export function DeviMonAccountSettings(props: {
             </div>
           </div>
         ) : null}
+
+        <DeviMonOpenAISettings email={props.email} open={props.open} />
 
         {accounts.isError && (
           <p role='status' className='text-destructive text-xs'>

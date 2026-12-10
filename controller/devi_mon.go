@@ -272,6 +272,68 @@ func SetDeviMonRouting(c *gin.Context) {
 	}
 }
 
+// --- OpenAI balance credentials -------------------------------------------
+
+// GetDeviMonOpenAIAccounts lists which accounts have an OpenAI admin key and
+// the credit granted per cycle. The key itself is never returned.
+func GetDeviMonOpenAIAccounts(c *gin.Context) {
+	views, err := service.GetDeviMonOpenAIAccountViews(c.Request.Context())
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("devin monitor: could not list OpenAI accounts: %v", err))
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Could not load the account channels"))
+		return
+	}
+	common.ApiSuccess(c, views)
+}
+
+// SetDeviMonOpenAIAccount stores one account's OpenAI admin key after OpenAI
+// accepts it. The key is a credential: it is never echoed back, including in
+// errors.
+func SetDeviMonOpenAIAccount(c *gin.Context) {
+	var body struct {
+		Email    string   `json:"email"`
+		AdminKey string   `json:"admin_key"`
+		LimitUSD *float64 `json:"limit_usd"`
+	}
+	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonMaxRequestSize), &body); err != nil ||
+		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 || body.LimitUSD == nil ||
+		len(body.AdminKey) > 512 || math.IsNaN(*body.LimitUSD) || math.IsInf(*body.LimitUSD, 0) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid monitor configuration"))
+		return
+	}
+	if err := service.DeviMonSaveOpenAIAccount(c.Request.Context(), body.Email, body.AdminKey, *body.LimitUSD); err != nil {
+		switch {
+		case errors.Is(err, service.ErrDeviMonOpenAIKeyRejected), errors.Is(err, service.ErrDeviMonOpenAIKeyScope),
+			errors.Is(err, service.ErrDeviMonOpenAIOrganizationMismatch), errors.Is(err, service.ErrDeviMonOpenAIInvalidLimit):
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage(err.Error()))
+		default:
+			logger.LogError(c.Request.Context(), common.LogText("devin monitor: could not store the OpenAI admin key: %v", err))
+			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Could not verify the OpenAI admin key"))
+		}
+		return
+	}
+	common.ApiSuccess(c, nil)
+}
+
+// DeleteDeviMonOpenAIAccount removes the stored key, so the row stops showing
+// a balance on the next collection.
+func DeleteDeviMonOpenAIAccount(c *gin.Context) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonMaxRequestSize), &body); err != nil ||
+		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid account"))
+		return
+	}
+	if err := service.DeviMonForgetOpenAIAccount(c.Request.Context(), body.Email); err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("devin monitor: could not remove the OpenAI admin key: %v", err))
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Could not remove the OpenAI admin key"))
+		return
+	}
+	common.ApiSuccess(c, nil)
+}
+
 // --- ChatGPT session channel ---------------------------------------------
 
 // The pasted /api/auth/session payload is a credential, so it is capped and

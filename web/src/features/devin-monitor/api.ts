@@ -27,6 +27,7 @@ import {
   deviMonExhaustionResultSchema,
   deviMonInventorySchema,
   deviMonChannelAccountSchema,
+  deviMonOpenAIAccountSchema,
   deviMonSettingsSchema,
   deviMonSettlementPageSchema,
   deviMonSettlementSummarySchema,
@@ -49,6 +50,7 @@ export const deviMonQueryKey = ['devin-monitor'] as const
 export const deviMonSettingsKey = ['devin-monitor', 'config'] as const
 export const deviMonAccountsKey = ['devin-monitor', 'accounts'] as const
 export const deviMonInventoryKey = ['devin-monitor', 'devin'] as const
+export const deviMonOpenAIAccountsKey = ['devin-monitor', 'openai'] as const
 export const deviMonSettlementSummaryKey = (window: DeviMonSettlementWindow) =>
   ['devin-monitor', 'settlements', 'summary', window] as const
 export const deviMonSettlementHistoryKey = (page: number, pageSize: number) =>
@@ -136,6 +138,39 @@ export async function getDeviMonChannelAccounts(signal?: AbortSignal) {
     disableDuplicate: true,
   })
   return deviMonData(response.data, z.array(deviMonChannelAccountSchema))
+}
+
+export async function getDeviMonOpenAIAccounts(signal?: AbortSignal) {
+  const response = await api.get<unknown>(`${BASE_PATH}/accounts/openai`, {
+    signal,
+    disableDuplicate: true,
+    skipErrorHandler: true,
+    skipBusinessError: true,
+  })
+  return deviMonData(response.data, z.array(deviMonOpenAIAccountSchema))
+}
+
+// The key is write-only: it is verified by the gateway before it is stored.
+export async function saveDeviMonOpenAIAccount(
+  email: string,
+  adminKey: string,
+  limitUSD: number
+) {
+  const response = await api.put<unknown>(
+    `${BASE_PATH}/accounts/openai`,
+    { email, admin_key: adminKey, limit_usd: limitUSD },
+    { skipErrorHandler: true, skipBusinessError: true }
+  )
+  deviMonData(response.data, z.null())
+}
+
+export async function forgetDeviMonOpenAIAccount(email: string) {
+  const response = await api.delete<unknown>(`${BASE_PATH}/accounts/openai`, {
+    data: { email },
+    skipErrorHandler: true,
+    skipBusinessError: true,
+  })
+  deviMonData(response.data, z.null())
 }
 
 export async function setDeviMonAccountChannel(

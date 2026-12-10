@@ -28,8 +28,9 @@ import { DevinOperationMode } from '../operation-mode'
 import type { DeviMonAccount, DeviMonResetOffer } from '../types'
 import { DeviMonAccountActions } from './devi-mon-account-actions'
 import { DeviMonAccountSettings } from './devi-mon-account-settings'
+import { DeviMonAPIBalanceValue } from './devi-mon-api-balance'
+import { DeviMonSubscriptionDates } from './devi-mon-plan-dates'
 import { DevinQuotaDetails } from './devi-mon-quota-details'
-import { RenewalDate } from './devi-mon-renewal-date'
 import { DevinRequestHistory } from './devi-mon-request-history'
 import { DeviMonResetCards } from './devi-mon-reset-cards'
 import { DeviMonResetControls } from './devi-mon-reset-controls'
@@ -128,17 +129,35 @@ export function DeviMonRow({
               <dt className='text-muted-foreground'>{t('Credits')}</dt>
               <dd className='min-w-0' title={balance || undefined}>
                 {balanceText}
+                {account.api_balance && (
+                  <>
+                    {' · '}
+                    <DeviMonAPIBalanceValue
+                      balance={account.api_balance}
+                      email={account.email}
+                    />
+                  </>
+                )}
               </dd>
               <dt className='text-muted-foreground'>
                 {t('Subscription renews')}
               </dt>
               <dd>
-                <RenewalDate value={account.renew_at} now={now} />{' '}
-                {account.renew_at && account.renew_source === 'id_token' && (
-                  <span className='text-muted-foreground'>
-                    {t('(sign-in snapshot)')}
-                  </span>
-                )}
+                <DeviMonSubscriptionDates
+                  email={account.email}
+                  renewAt={account.renew_at}
+                  // The balance window is the authority on where the counted
+                  // cycle starts, so the hover shows the same start.
+                  renewStart={
+                    account.api_balance
+                      ? (unixSecondsToIso(account.api_balance.cycle_start_at) ??
+                        undefined)
+                      : account.renew_start
+                  }
+                  renewSource={account.renew_source}
+                  devinPlanEndsAt={account.devin_quota?.plan_ends_at}
+                  now={now}
+                />
               </dd>
               <dt className='text-muted-foreground'>{t('Reset cards')}</dt>
               <dd className='min-w-0'>

@@ -62,6 +62,8 @@ type DeviMonAccount struct {
 	Cards                []DeviMonCard                 `json:"cards"`
 	RenewAt              string                        `json:"renew_at"`
 	RenewSource          string                        `json:"renew_source"`
+	RenewStart           string                        `json:"renew_start,omitempty"`
+	APIBalance           *DeviMonAPIBalance            `json:"api_balance,omitempty"`
 	DevinDisabled        *bool                         `json:"devin_disabled"`
 	DevinRequests        *DeviMonRequests              `json:"devin_requests,omitempty"`
 	DevinQuota           *DeviMonDevinQuota            `json:"devin_quota,omitempty"`
@@ -506,9 +508,16 @@ func readDeviMonCodexAccount(ctx context.Context, key string, file map[string]an
 		candidate = nil
 	}
 	var renewalErr error
-	account.RenewAt, account.RenewSource, renewalErr = deviMonRenewal(ctx, key, file)
+	account.RenewAt, account.RenewSource, account.RenewStart, renewalErr = deviMonRenewal(ctx, key, file)
 	if renewalErr != nil && account.Error == "" {
 		account.Error = "subscription: " + renewalErr.Error()
+	}
+	// A failed balance read must not discard the quota reading that already
+	// succeeded; the row keeps its previous balance and the reason is logged.
+	if balance, err := readDeviMonOpenAIBalance(ctx, account.Email, account.RenewAt, account.RenewStart, time.Now()); err != nil {
+		logger.LogWarn(ctx, common.LogText("devin monitor: could not read the OpenAI balance for %s: %v", account.Email, err))
+	} else {
+		account.APIBalance = balance
 	}
 	return account, candidate
 }
@@ -647,25 +656,28 @@ func applyDeviMonUsage(account *DeviMonAccount, usage map[string]any) bool {
 }
 
 // deviMonRenewal prefers the live subscription endpoint because the id_token
-// claim is only a snapshot taken at sign-in and never reflects a renewal.
-func deviMonRenewal(ctx context.Context, key string, file map[string]any) (string, string, error) {
+// claim is only a snapshot taken at sign-in and never reflects a renewal. The
+// start of the current cycle has no live source, so it comes from the same
+// id_token claim CPA exposes next to the until date.
+func deviMonRenewal(ctx context.Context, key string, file map[string]any) (string, string, string, error) {
 	var requestErr error
 	idToken, _ := file["id_token"].(map[string]any)
 	accountID := deviMonString(idToken["chatgpt_account_id"])
+	start := deviMonClaimText(idToken["chatgpt_subscription_active_start"])
 	if accountID != "" {
 		body, err := deviMonCredentialCall(ctx, key, file,
 			deviMonSubscribeURL+"?account_id="+accountID, map[string]string{"Chatgpt-Account-Id": accountID})
 		if err == nil {
 			if until := deviMonString(body["active_until"]); until != "" {
-				return until, "live", nil
+				return until, "live", start, nil
 			}
 		}
 		requestErr = err
 	}
 	if snapshot := deviMonString(idToken["chatgpt_subscription_active_until"]); snapshot != "" {
-		return snapshot, "id_token", nil
+		return snapshot, "id_token", start, nil
 	}
-	return "", "", requestErr
+	return "", "", start, requestErr
 }
 
 func deviMonAuthFiles(ctx context.Context, key string, base string) ([]map[string]any, bool, error) {
@@ -815,6 +827,18 @@ func filterDeviMonProvider(files []map[string]any, provider string) []map[string
 func deviMonString(value any) string {
 	text, _ := value.(string)
 	return strings.TrimSpace(text)
+}
+
+// A JWT date claim reaches the gateway as an ISO string or a Unix number, so
+// both shapes are handed on as text for the reader to parse.
+func deviMonClaimText(value any) string {
+	if text := deviMonString(value); text != "" {
+		return text
+	}
+	if seconds, ok := deviMonInt(value); ok {
+		return strconv.FormatInt(seconds, 10)
+	}
+	return ""
 }
 
 func deviMonBool(value any) bool {

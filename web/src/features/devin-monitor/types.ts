@@ -47,6 +47,42 @@ const requestsSchema = z.object({
     .max(20),
 })
 
+const deviMonAPIBalanceSchema = z.object({
+  limit_usd: z.number(),
+  spent_usd: z.number(),
+  remaining_usd: z.number(),
+  cycle_start_at: z.number().int(),
+  cycle_end_at: z.number().int(),
+  observed_at_ms: z.number().int(),
+  unattributed_usd: z.number().optional(),
+  daily: z
+    .array(z.object({ date: z.string(), amount_usd: z.number() }))
+    .optional(),
+  composition: z
+    .array(z.object({ category: z.string(), amount_usd: z.number() }))
+    .optional(),
+  models: z
+    .array(
+      z.object({
+        model: z.string(),
+        requests: z.number().int(),
+        input_tokens: z.number().int(),
+        cached_tokens: z.number().int(),
+        output_tokens: z.number().int(),
+      })
+    )
+    .optional(),
+})
+export type DeviMonAPIBalance = z.infer<typeof deviMonAPIBalanceSchema>
+
+// The admin key never reaches the console; only whether one is stored.
+export const deviMonOpenAIAccountSchema = z.object({
+  email: z.string(),
+  configured: z.boolean(),
+  limit_usd: z.number(),
+})
+export type DeviMonOpenAIAccount = z.infer<typeof deviMonOpenAIAccountSchema>
+
 const exhaustionActionSchema = z.enum(['disable', 'use_card', 'silent'])
 const devinQuotaSchema = z.object({
   daily_remaining: z.number().int().min(0).max(100).nullable(),
@@ -73,6 +109,8 @@ export const deviMonAccountSchema = z
     cards: z.array(deviMonCardSchema),
     renew_at: z.string(),
     renew_source: z.string(),
+    renew_start: z.string().optional(),
+    api_balance: deviMonAPIBalanceSchema.nullish(),
     devin_disabled: z.boolean().nullable(),
     devin_routing: deviMonRoutingSchema.nullish(),
     devin_requests: requestsSchema.nullish(),
