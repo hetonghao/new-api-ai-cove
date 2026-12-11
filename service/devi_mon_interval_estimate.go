@@ -12,16 +12,19 @@ import (
 
 const deviMonIncompleteAttribution = model.DeviMonIncompleteAttribution
 
-func estimateDeviMonInterval(ctx context.Context, row, previous *model.DeviMonSettlement, oldReads, newReads []deviMonSettlementObservation) {
+// estimateDeviMonInterval prices one interval over the accounts it could measure.
+// An account this interval cannot measure is left out instead of voiding the
+// interval, so one abnormal account no longer blocks every other account.
+func estimateDeviMonInterval(ctx context.Context, row *model.DeviMonSettlement, oldReads, newReads []deviMonSettlementObservation) {
 	if slices.Contains(row.Issues, model.DeviMonUnconfirmedGPTSettlement) {
 		return
 	}
-	if !row.PoolMatched || !previous.PoolMatched || !deviMonSameObservedPool(oldReads, newReads) {
+	old, next := deviMonMeasuredReads(oldReads), deviMonMeasuredReads(newReads)
+	if !row.PoolMatched || !deviMonSameObservedPool(old, next) {
 		row.Issues = append(row.Issues, "attribution_pool_unverified", deviMonIncompleteAttribution)
 		return
 	}
-	if row.WeeklyUsedPoints == nil || row.CreditUsed == nil || row.WeeklyComparableAccounts != row.EligibleAccounts ||
-		row.CreditComparableAccounts != row.EligibleAccounts {
+	if row.WeeklyUsedPoints == nil || row.CreditUsed == nil {
 		return
 	}
 	weekly, credit := *row.WeeklyUsedPoints, *row.CreditUsed
@@ -32,7 +35,7 @@ func estimateDeviMonInterval(ctx context.Context, row, previous *model.DeviMonSe
 		row.Issues = append(row.Issues, "negative_net_revenue")
 		return
 	}
-	if issue := deviMonRevenueCoverageIssue(ctx, row, oldReads, newReads); issue != "" {
+	if issue := deviMonRevenueCoverageIssue(ctx, row, old, next); issue != "" {
 		row.Issues = append(row.Issues, issue)
 		return
 	}
@@ -46,29 +49,55 @@ func estimateDeviMonInterval(ctx context.Context, row, previous *model.DeviMonSe
 	}
 }
 
-func deviMonSameObservedPool(oldReads, newReads []deviMonSettlementObservation) bool {
-	if len(oldReads) == 0 || len(oldReads) != len(newReads) {
-		return false
+// deviMonPairedReads keeps the accounts a collection can attribute: one unique
+// identity, paired with a Devin credential, read from the full pool.
+func deviMonPairedReads(reads []deviMonSettlementObservation) map[string]deviMonSettlementObservation {
+	counts := make(map[string]int, len(reads))
+	for _, read := range reads {
+		counts[read.Key]++
 	}
-	accounts := make(map[string]deviMonSettlementObservation, len(oldReads))
-	credentials := make(map[string]bool, len(oldReads))
-	for _, read := range oldReads {
-		if !read.FullPool || read.Key == "" || read.DevinCredential == "" || accounts[read.Key].Key != "" || credentials[read.DevinCredential] {
-			return false
+	paired := make(map[string]deviMonSettlementObservation, len(reads))
+	for _, read := range reads {
+		if read.Key == "" || counts[read.Key] != 1 || read.DevinCredential == "" || !read.FullPool {
+			continue
 		}
-		accounts[read.Key], credentials[read.DevinCredential] = read, true
+		paired[read.Key] = read
 	}
-	for _, read := range newReads {
-		old := accounts[read.Key]
-		if !read.FullPool || read.DevinCredential == "" || old.DevinCredential != read.DevinCredential || old.DevinOnlyPool != read.DevinOnlyPool {
-			return false
-		}
-		delete(accounts, read.Key)
-	}
-	return true
+	return paired
 }
 
-func deviMonRevenueCoverageIssue(ctx context.Context, row *model.DeviMonSettlement, oldReads, newReads []deviMonSettlementObservation) string {
+// deviMonMeasuredReads keeps the paired accounts an interval can also place in
+// time, which the revenue coverage window needs.
+func deviMonMeasuredReads(reads []deviMonSettlementObservation) map[string]deviMonSettlementObservation {
+	measured := make(map[string]deviMonSettlementObservation, len(reads))
+	for key, read := range deviMonPairedReads(reads) {
+		if read.ObservedAtUS > 0 {
+			measured[key] = read
+		}
+	}
+	return measured
+}
+
+// deviMonSameObservedPool reports whether the accounts both collections could
+// measure stayed on the same Devin credential over the same Devin-only pool.
+func deviMonSameObservedPool(oldReads, newReads map[string]deviMonSettlementObservation) bool {
+	credentials := make(map[string]bool, len(oldReads))
+	paired := 0
+	for key, read := range oldReads {
+		closing, ok := newReads[key]
+		if !ok {
+			continue
+		}
+		if closing.DevinCredential != read.DevinCredential || closing.DevinOnlyPool != read.DevinOnlyPool || credentials[read.DevinCredential] {
+			return false
+		}
+		credentials[read.DevinCredential] = true
+		paired++
+	}
+	return paired > 0
+}
+
+func deviMonRevenueCoverageIssue(ctx context.Context, row *model.DeviMonSettlement, oldReads, newReads map[string]deviMonSettlementObservation) string {
 	outerStart, outerEnd := *row.StartAt, row.EndAt
 	commonStart, commonEnd := outerStart, outerEnd
 	for _, read := range oldReads {

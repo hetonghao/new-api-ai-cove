@@ -30,18 +30,21 @@ func TestDeviMonSettlementUsesPerAccountDeltas(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		first, second string
+		weeklyUsed    float64
 		creditUsed    float64
 		creditOnly    bool
 	}{
-		{name: "observed weekly-only sample", first: "20", second: "20"},
-		{name: "mixed spend", first: "19.50", second: "20", creditUsed: 0.5},
-		{name: "a top-up cannot cancel another account's spend", first: "19.50", second: "20.50", creditUsed: 0.5},
+		{name: "observed weekly-only sample", first: "20", second: "20", weeklyUsed: 8},
+		{name: "mixed spend", first: "19.50", second: "20", weeklyUsed: 8, creditUsed: 0.5},
+		// The topped-up account cannot be measured, so it is skipped whole: its
+		// 3 weekly points leave with it and it cannot cancel the other spend.
+		{name: "a topped-up account is skipped without cancelling another account's spend", first: "19.50", second: "20.50", weeklyUsed: 5, creditUsed: 0.5},
 		{name: "observed Credit-only sample", first: "19.50", second: "20", creditUsed: 0.5, creditOnly: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			firstUsed, secondUsed, weeklyUsed := 15.0, 23.0, 8.0
+			firstUsed, secondUsed := 15.0, 23.0
 			if test.creditOnly {
-				firstUsed, secondUsed, weeklyUsed = 10, 20, 0
+				firstUsed, secondUsed = 10, 20
 			}
 			accounts := []deviMonSettlementAccount{
 				{Closing: reading("b", end-15, secondUsed, test.second)},
@@ -49,12 +52,13 @@ func TestDeviMonSettlementUsesPerAccountDeltas(t *testing.T) {
 			}
 			row := model.DeviMonSettlement{StartAt: &start, EndAt: end, RevenueUSD: ptrFloat(4), PoolMatched: true}
 			settleDeviMonUsage(&row, previous, accounts)
-			require.Equal(t, weeklyUsed, *row.WeeklyUsedPoints)
+			require.Equal(t, test.weeklyUsed, *row.WeeklyUsedPoints)
 			require.Equal(t, test.creditUsed, *row.CreditUsed)
 			require.Contains(t, row.Issues, "credit_balance_delta_estimate")
 			require.Nil(t, row.AttributableWeeklyRevenueUSD)
 			if test.second == "20.50" {
 				require.Contains(t, row.Issues, "credit_balance_increased")
+				require.Equal(t, 1, row.WeeklyComparableAccounts)
 				require.Equal(t, 1, row.CreditComparableAccounts)
 			}
 		})
@@ -136,6 +140,61 @@ func TestDeviMonSettlementUsesResetEvidenceAndKeepsGaps(t *testing.T) {
 				require.Contains(t, row.Issues, "weekly_window_rolled_over")
 				require.Nil(t, row.USDPerWeeklyPoint)
 			}
+		})
+	}
+}
+
+// An account one interval cannot measure is skipped on its own: the accounts
+// that could be measured still settle and still price the interval.
+func TestDeviMonIntervalSkipsOnlyTheAccountsItCannotMeasure(t *testing.T) {
+	start := time.Now().Add(-2 * time.Hour).Truncate(time.Hour).Unix()
+	end := start + 3600
+	reading := func(key, credential string, at int64, used float64) deviMonSettlementObservation {
+		return deviMonSettlementObservation{Key: key, DevinCredential: credential, FullPool: true, ObservedAtUS: at * 1e6,
+			UsedPercent: &used, WindowEnd: end + 86400, CreditBalance: "20"}
+	}
+	measure := func(t *testing.T, prior, closing deviMonSettlementObservation) model.DeviMonSettlement {
+		t.Helper()
+		truncate(t)
+		quota := int64(500000)
+		require.NoError(t, model.LOG_DB.Create(&model.Log{ChannelId: model.DeviMonRevenueChannel, Type: model.LogTypeConsume,
+			ModelName: "gpt-6-fixture", Quota: int(quota), CreatedAt: start + 1800}).Error)
+		oldReads := []deviMonSettlementObservation{reading("paired", "devin-a", start-20, 10), prior}
+		newReads := []deviMonSettlementObservation{reading("paired", "devin-a", end-15, 15), closing}
+		row := model.DeviMonSettlement{StartAt: &start, EndAt: end, PoolMatched: true, RevenueQuota: &quota,
+			RevenueUSD: ptrFloat(float64(quota) / common.QuotaPerUnit)}
+		settleDeviMonUsage(&row, oldReads, []deviMonSettlementAccount{{Closing: newReads[0]}, {Closing: newReads[1]}})
+		estimateDeviMonInterval(t.Context(), &row, oldReads, newReads)
+		return row
+	}
+	for _, tc := range []struct {
+		name           string
+		prior, closing func() deviMonSettlementObservation
+	}{
+		{name: "account without a Devin credential",
+			prior:   func() deviMonSettlementObservation { return reading("other", "devin-b", start-15, 20) },
+			closing: func() deviMonSettlementObservation { return reading("other", "", end-10, 40) }},
+		{name: "account whose weekly window is not comparable",
+			prior: func() deviMonSettlementObservation { return reading("other", "devin-b", start-15, 20) },
+			closing: func() deviMonSettlementObservation {
+				// A window that has not started slides with every read, so its
+				// two readings cannot be compared.
+				closing := reading("other", "devin-b", end-10, 40)
+				closing.WindowEnd = end + 60
+				return closing
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := measure(t, tc.prior(), tc.closing())
+			require.Equal(t, ptrFloat(5), row.WeeklyUsedPoints)
+			require.Equal(t, ptrFloat(0), row.CreditUsed)
+			require.Equal(t, 2, row.EligibleAccounts)
+			require.Equal(t, 1, row.WeeklyComparableAccounts)
+			require.Equal(t, 1, row.CreditComparableAccounts)
+			require.Equal(t, "partial", row.Status)
+			require.NotContains(t, row.Issues, "attribution_pool_unverified")
+			require.Equal(t, row.RevenueUSD, row.PairedRevenueUSD)
+			require.Equal(t, ptrFloat(0.2), row.USDPerWeeklyPoint)
 		})
 	}
 }
@@ -350,6 +409,11 @@ func TestDeviMonManualCardBoundariesSurviveUntilScheduledSettlement(t *testing.T
 		time.Local = time.UTC
 		require.NoError(t, operation_setting.SetDeviMonSettings(operation_setting.DeviMonSettings{IntervalMinutes: 60}))
 		t.Cleanup(deviMonReplaceBase(t, "http://card-observation.test"))
+		// An account without a Devin credential cannot be measured at all, so
+		// the Devin inventory answers on its own host.
+		devinBase := deviMonDevinBase
+		deviMonDevinBase = "http://devin-card-observation.test"
+		t.Cleanup(func() { deviMonDevinBase = devinBase })
 		originalTransport := http.DefaultTransport
 		t.Cleanup(func() { http.DefaultTransport = originalTransport })
 		day := time.Now().UTC().Truncate(24 * time.Hour)
@@ -359,6 +423,10 @@ func TestDeviMonManualCardBoundariesSurviveUntilScheduledSettlement(t *testing.T
 		http.DefaultTransport = deviMonSettlementTransport(func(req *http.Request) (*http.Response, error) {
 			w := httptest.NewRecorder()
 			if req.URL.Path == "/v0/management/auth-files" {
+				if req.URL.Hostname() == "devin-card-observation.test" {
+					_, _ = fmt.Fprint(w, `{"files":[{"provider":"devin","email":"card@example.test","name":"devin.json","auth_index":"devin-idx"}]}`)
+					return w.Result(), nil
+				}
 				_, _ = fmt.Fprint(w, `{"files":[{"provider":"codex","email":"card@example.test","auth_index":"codex-idx","id_token":{"chatgpt_account_id":"codex-account"}}]}`)
 				return w.Result(), nil
 			}
@@ -532,6 +600,11 @@ func TestDeviMonSettlementUsesOnlyComparableIntervalRevenue(t *testing.T) {
 						wantWeekly = nil
 					}
 				}
+			}
+			if tc.topUp {
+				// A topped-up account cannot report what it spent, so it is
+				// skipped whole instead of cancelling the other accounts.
+				wantWeekly = nil
 			}
 			account.Closing = closing
 			observations, err := common.Marshal([]deviMonSettlementObservation{prior})

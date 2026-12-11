@@ -110,7 +110,7 @@ func GetDeviMonSettlementSummary(ctx context.Context, window string, now time.Ti
 	var rows []model.DeviMonSettlement
 	if latest != nil {
 		var readings []deviMonSettlementObservation
-		latest.PoolMatched = latest.PoolMatched && common.Unmarshal(latest.Observations, &readings) == nil && deviMonSameObservedPool(readings, readings)
+		latest.PoolMatched = latest.PoolMatched && common.Unmarshal(latest.Observations, &readings) == nil && deviMonSameObservedPool(deviMonPairedReads(readings), deviMonPairedReads(readings))
 		rows, err = model.GetDeviMonSettlementWindow(ctx, from, min(to, latest.EndAt))
 		if err != nil {
 			return DeviMonSettlementSummary{}, err

@@ -144,7 +144,7 @@ func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerI
 	}
 	settleDeviMonUsage(&row, baseline, accounts)
 	if previous != nil && row.RevenueUSD != nil {
-		estimateDeviMonInterval(ctx, &row, previous, baseline, readings)
+		estimateDeviMonInterval(ctx, &row, baseline, readings)
 	}
 	return model.FinishDeviMonCollection(ctx, task.TaskID, runnerID, snapshot, &row, collectionErr)
 }
@@ -204,11 +204,7 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 		reading := account.Closing
 		if reading.Key == "" || keys[reading.Key] != 1 {
 			sameAccounts = false
-			row.PoolMatched = false
 			continue
-		}
-		if reading.DevinCredential == "" {
-			row.PoolMatched = false
 		}
 		if reading.UsedPercent != nil {
 			remainingWeekly += 100 - *reading.UsedPercent
@@ -242,13 +238,6 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 				weekly.complete = false
 			}
 		}
-		weeklySpent += weekly.points
-		knownWeekly = knownWeekly || weekly.complete || weekly.points > 0
-		cardResetSeen = cardResetSeen || weekly.cardReset
-		rolloverSeen = rolloverSeen || weekly.rollover
-		if weekly.complete {
-			row.WeeklyComparableAccounts++
-		}
 		used, matched, increased := deviMonCreditChange(prior, before)
 		if account.BeforeReset != nil {
 			after, afterMatched, afterIncreased := deviMonCreditChange(before, reading)
@@ -256,12 +245,19 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 			matched = matched && afterMatched
 			increased = increased || afterIncreased
 		}
-		creditSpent = creditSpent.Add(used)
-		knownCredit = knownCredit || matched || used.IsPositive()
+		cardResetSeen = cardResetSeen || weekly.cardReset
+		rolloverSeen = rolloverSeen || weekly.rollover
 		creditIncrease = creditIncrease || increased
-		if matched {
-			row.CreditComparableAccounts++
+		// An account this interval cannot measure is skipped instead of voiding
+		// the whole interval; the accounts that could be measured still settle.
+		if reading.DevinCredential == "" || !weekly.complete || !matched {
+			continue
 		}
+		weeklySpent += weekly.points
+		creditSpent = creditSpent.Add(used)
+		knownWeekly, knownCredit = true, true
+		row.WeeklyComparableAccounts++
+		row.CreditComparableAccounts++
 	}
 	if weeklyBalanceCount != 0 && weeklyBalanceCount == row.EligibleAccounts {
 		row.WeeklyRemainingPoints = &remainingWeekly

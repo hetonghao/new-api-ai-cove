@@ -141,7 +141,6 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			require.NoError(t, err)
 			require.EqualValues(t, tc.quota, ledgerQuota)
 			require.Equal(t, tc.fundFailed, unconfirmed)
-			previous := model.DeviMonSettlement{EndAt: start, PoolMatched: true}
 			row := model.DeviMonSettlement{StartAt: &start, EndAt: end, PoolMatched: true,
 				RevenueUSD: ptrFloat(float64(ledgerQuota) / 500000), RevenueQuota: &ledgerQuota}
 			prior := deviMonSettlementObservation{FullPool: true, Key: "account", DevinCredential: "paired", ObservedAtUS: start * 1e6,
@@ -150,7 +149,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			next.ObservedAtUS, next.UsedPercent = end*1e6, ptrFloat(15)
 			oldReads := []deviMonSettlementObservation{prior}
 			settleDeviMonUsage(&row, oldReads, []deviMonSettlementAccount{{Closing: next}})
-			estimateDeviMonInterval(t.Context(), &row, &previous, oldReads, []deviMonSettlementObservation{next})
+			estimateDeviMonInterval(t.Context(), &row, oldReads, []deviMonSettlementObservation{next})
 			if tc.fundFailed {
 				require.Contains(t, row.Issues, model.DeviMonIncompleteAttribution)
 				require.Nil(t, row.PairedRevenueUSD)

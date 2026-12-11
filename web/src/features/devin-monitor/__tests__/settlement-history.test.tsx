@@ -49,6 +49,10 @@ vi.mock('recharts', () => ({
       </ul>
     </div>
   ),
+  // A shaded span marks the intervals that carry no sample at all.
+  ReferenceArea: ({ x1, x2 }: { x1?: number; x2?: number }) => (
+    <div data-testid='trend-gap' data-from={x1} data-to={x2} />
+  ),
   ResponsiveContainer: ({ children }: { children?: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -311,7 +315,10 @@ describe('settlement history panel', () => {
     await user.click(
       screen.getByRole('button', { name: 'Revenue per weekly point' })
     )
-    expect(screen.queryByTestId('trend-chart')).toBeNull()
+    // Every interval lacks a weekly sample, so the window stays on screen as
+    // one shaded span instead of leaving an empty chart behind.
+    expect(screen.getByTestId('trend-chart')).toBeVisible()
+    expect(screen.getAllByTestId('trend-gap')).toHaveLength(1)
     expect(
       screen.getAllByText('No weekly price sample in this window.')
     ).toHaveLength(1)
@@ -760,6 +767,9 @@ describe('settlement history panel', () => {
     expect(
       within(screen.getByTestId('trend-points')).getByText(/:null$/)
     ).toBeVisible()
+    // The break is shaded, so the gap reads as a missing sample and not as a
+    // blank stretch of the axis.
+    expect(screen.getAllByTestId('trend-gap')).toHaveLength(1)
 
     await user.click(screen.getByRole('button', { name: 'Go to next page' }))
     const pager = within(
@@ -813,6 +823,28 @@ describe('settlement history panel', () => {
         within(screen.getByTestId('trend-points')).getAllByRole('listitem')
       ).toHaveLength(21)
     )
+  })
+
+  it('shades the whole window when no interval has a Credit sample', async () => {
+    serve({ summary: { window: '7d', trend: wholeWindowTrend() } })
+    renderPanel()
+    const user = userEvent.setup()
+
+    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
+    await user.click(
+      screen.getByRole('button', { name: 'Revenue per $1 of Credit allowance' })
+    )
+
+    // Nothing can be computed after the weekly reset, and the timeline says so
+    // instead of disappearing.
+    expect(screen.getByTestId('trend-chart')).toBeVisible()
+    const gaps = screen.getAllByTestId('trend-gap')
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]).toHaveAttribute('data-from', String(WINDOW_END - 21 * 3_600))
+    expect(gaps[0]).toHaveAttribute('data-to', String(WINDOW_END - 3_600))
+    expect(
+      screen.getAllByText('No credit price sample in this window.')
+    ).toHaveLength(1)
   })
 
   it('treats a rolling backend without trend as no window points', async () => {

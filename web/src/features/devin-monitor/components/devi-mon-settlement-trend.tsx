@@ -23,6 +23,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -58,6 +59,44 @@ const TREND_SERIES = [
   },
 ] as const
 
+type TrendPoint = {
+  readonly price: number | null
+  readonly endAt: number
+  // A flat zero the invisible floor line reads when the window has no sample.
+  readonly floor: number
+}
+
+/**
+ * The spans of the axis that carry no sample at all. A sample-less interval
+ * owns the stretch between the midpoints of its neighbours, so a run of them
+ * reads as one shaded span instead of a blank hole in the curve.
+ */
+function missingSpans(points: readonly TrendPoint[]) {
+  const spans: { from: number; to: number }[] = []
+  let first = -1
+  const close = (last: number) => {
+    const from =
+      first > 0
+        ? (points[first - 1].endAt + points[first].endAt) / 2
+        : points[first].endAt
+    const to =
+      last < points.length - 1
+        ? (points[last].endAt + points[last + 1].endAt) / 2
+        : points[last].endAt
+    if (to > from) spans.push({ from, to })
+    first = -1
+  }
+  for (let index = 0; index < points.length; index++) {
+    if (points[index].price === null) {
+      if (first === -1) first = index
+    } else if (first !== -1) {
+      close(index - 1)
+    }
+  }
+  if (first !== -1) close(points.length - 1)
+  return spans
+}
+
 export function DeviMonSettlementTrend(props: {
   readonly points: readonly DeviMonSettlementPricePoint[]
   readonly pending: boolean
@@ -73,14 +112,18 @@ export function DeviMonSettlementTrend(props: {
     hour: '2-digit',
     minute: '2-digit',
   })
-  const points = props.points.map((point) => ({
+  const points: TrendPoint[] = props.points.map((point) => ({
     price:
       series.key === 'credit_usd_per_unit'
         ? revenuePerCreditAllowanceUSD(point.credit_usd_per_unit)
         : (point[series.key] ?? null),
     endAt: point.end_at,
+    floor: 0,
   }))
   const hasValues = points.some((point) => point.price !== null)
+  // A missing sample stays missing: the line breaks and the span is shaded,
+  // never plotted as zero.
+  const spans = missingSpans(points)
 
   return (
     <figure className='bg-card min-w-0 space-y-3 rounded-xl border p-4'>
@@ -106,82 +149,133 @@ export function DeviMonSettlementTrend(props: {
       </div>
       {props.pending && <Skeleton className='h-52 w-full' />}
       {!props.pending &&
-        (hasValues ? (
-          <div className='h-52 w-full min-w-0'>
-            <ResponsiveContainer width='100%' height='100%'>
-              <LineChart
-                data={points}
-                margin={{ top: 12, right: 15, bottom: 0 }}
-              >
-                <CartesianGrid
-                  vertical={false}
-                  strokeDasharray='3 4'
-                  className='stroke-border'
-                />
-                <XAxis
-                  dataKey='endAt'
-                  type='number'
-                  domain={['dataMin', 'dataMax']}
-                  tickFormatter={(value: number) => date.format(value * 1000)}
-                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                  minTickGap={24}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                  width={70}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(value: number) =>
-                    formatUnitPrice(value, locale, '-')
-                  }
-                />
-                <Tooltip
-                  formatter={(value) =>
-                    formatUnitPrice(
-                      typeof value === 'number' ? value : null,
-                      locale,
-                      t('Pending estimate')
-                    )
-                  }
-                  labelFormatter={(_label, payload) => {
-                    const endAt = payload[0]?.payload?.endAt as
-                      | number
-                      | undefined
-                    if (endAt === undefined) return ''
-                    return t('Interval ending {{at}}', {
-                      at: formatUnixSeconds(endAt),
-                    })
-                  }}
-                />
-                <Line
-                  type='linear'
-                  dataKey='price'
-                  name={t(series.label)}
-                  stroke='var(--chart-1)'
-                  strokeWidth={2}
-                  connectNulls={false}
-                  dot={{ r: points.length > 48 ? 2 : 3 }}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
+        (points.length === 0 ? (
           <figcaption className='text-muted-foreground bg-muted/40 rounded-lg py-6 text-center text-sm'>
-            {points.length === 0
-              ? t('No collection interval in this window.')
-              : t(series.empty)}
+            {t('No collection interval in this window.')}
           </figcaption>
+        ) : (
+          <>
+            {!hasValues && (
+              <p className='text-muted-foreground text-xs'>
+                {t(series.empty)}
+              </p>
+            )}
+            <div className='h-52 w-full min-w-0'>
+              <ResponsiveContainer width='100%' height='100%'>
+                <LineChart
+                  data={points}
+                  margin={{ top: 12, right: 15, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray='3 4'
+                    className='stroke-border'
+                  />
+                  <XAxis
+                    dataKey='endAt'
+                    type='number'
+                    domain={['dataMin', 'dataMax']}
+                    tickFormatter={(value: number) => date.format(value * 1000)}
+                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                    minTickGap={24}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    tick={
+                      hasValues
+                        ? { fontSize: 11, fill: 'var(--muted-foreground)' }
+                        : false
+                    }
+                    width={70}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(value: number) =>
+                      formatUnitPrice(value, locale, '-')
+                    }
+                  />
+                  {spans.map((span) => (
+                    <ReferenceArea
+                      key={`${span.from}-${span.to}`}
+                      x1={span.from}
+                      x2={span.to}
+                      // The band has to read on both themes: the muted
+                      // surface is the card colour in dark mode, so the tint
+                      // comes from the foreground at low opacity instead.
+                      fill='var(--muted-foreground)'
+                      fillOpacity={0.12}
+                      stroke='var(--muted-foreground)'
+                      strokeOpacity={0.35}
+                      strokeDasharray='3 4'
+                    />
+                  ))}
+                  <Tooltip
+                    formatter={(value) =>
+                      formatUnitPrice(
+                        typeof value === 'number' ? value : null,
+                        locale,
+                        t('Pending estimate')
+                      )
+                    }
+                    labelFormatter={(_label, payload) => {
+                      const endAt = payload[0]?.payload?.endAt as
+                        | number
+                        | undefined
+                      if (endAt === undefined) return ''
+                      return t('Interval ending {{at}}', {
+                        at: formatUnixSeconds(endAt),
+                      })
+                    }}
+                  />
+                  <Line
+                    type='linear'
+                    dataKey='price'
+                    name={t(series.label)}
+                    stroke='var(--chart-1)'
+                    strokeWidth={2}
+                    connectNulls={false}
+                    dot={{ r: points.length > 48 ? 2 : 3 }}
+                    isAnimationActive={false}
+                  />
+                  {/*
+                    Recharts builds the y axis from the plotted values, and it
+                    drops every ReferenceArea while that axis has no scale.
+                    A window with no sample at all is exactly the case the
+                    shaded spans exist for, so an invisible flat line keeps the
+                    axis alive. It draws nothing: no stroke, no dot, no tooltip
+                    row, and the axis ticks stay off.
+                  */}
+                  {!hasValues && (
+                    <Line
+                      type='linear'
+                      dataKey='floor'
+                      stroke='none'
+                      dot={false}
+                      activeDot={false}
+                      legendType='none'
+                      tooltipType='none'
+                      isAnimationActive={false}
+                    />
+                  )}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <figcaption className='text-muted-foreground space-y-1 text-xs'>
+              <p>
+                {t(
+                  'Each point is one collection interval. Gaps are missing samples, not zero.'
+                )}
+              </p>
+              {spans.length > 0 && (
+                <p>
+                  {t(
+                    'Shaded spans mark intervals with no sample: nothing was consumed, or nothing could be computed.'
+                  )}
+                </p>
+              )}
+            </figcaption>
+          </>
         ))}
-      {!props.pending && hasValues && (
-        <figcaption className='text-muted-foreground text-xs'>
-          {t(
-            'Each point is one collection interval. Gaps are missing samples, not zero.'
-          )}
-        </figcaption>
-      )}
     </figure>
   )
 }
