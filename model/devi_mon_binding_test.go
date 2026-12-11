@@ -65,6 +65,21 @@ func TestDeviMonBindingAndRemovalDatabaseMatrix(t *testing.T) {
 			removals, err = GetDeviMonRemovals(ctx)
 			require.NoError(t, err)
 			require.Empty(t, removals)
+
+			// Restoring an account drops only the markers of the mailboxes it
+			// serves again, and an empty list deletes nothing.
+			require.NoError(t, SaveDeviMonRemoval(ctx, " Row@Example.com ", 120))
+			require.NoError(t, SaveDeviMonRemoval(ctx, "other@example.com", 120))
+			require.NoError(t, DeleteDeviMonRemovals(ctx, "ROW@example.com", "  "))
+			removals, err = GetDeviMonRemovals(ctx)
+			require.NoError(t, err)
+			require.Len(t, removals, 1)
+			require.Contains(t, removals, "other@example.com")
+
+			require.NoError(t, DeleteDeviMonRemovals(ctx))
+			removals, err = GetDeviMonRemovals(ctx)
+			require.NoError(t, err)
+			require.Len(t, removals, 1)
 		})
 	}
 }

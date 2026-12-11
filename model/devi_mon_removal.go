@@ -51,3 +51,19 @@ func DeleteDeviMonRemovalsBefore(ctx context.Context, snapshotStartedAtUS int64)
 	return DB.WithContext(ctx).Where("snapshot_started_at_us < ?", snapshotStartedAtUS).
 		Delete(&DeviMonRemoval{}).Error
 }
+
+// A marker describes a row the gateway no longer holds. Storing a session for
+// that account again is the operator saying the row is back, so the marker
+// goes instead of hiding a freshly saved row until the next collection.
+func DeleteDeviMonRemovals(ctx context.Context, emails ...string) error {
+	keys := make([]string, 0, len(emails))
+	for _, email := range emails {
+		if key := DeviMonRemovalEmail(email); key != "" {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	return DB.WithContext(ctx).Where("email IN ?", keys).Delete(&DeviMonRemoval{}).Error
+}

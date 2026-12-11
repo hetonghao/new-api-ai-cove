@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -258,7 +259,17 @@ func DeviMonSaveSession(ctx context.Context, raw []byte, devinEmail string) (mod
 			pasted.DevinEmail = target
 		}
 	}
-	return deviMonStoreVerifiedSession(ctx, pasted)
+	stored, err := deviMonStoreVerifiedSession(ctx, pasted)
+	if err != nil {
+		return model.DeviMonChatGPTAccount{}, err
+	}
+	// The row was removed and is now configured again, so the marker that
+	// hides it must go with it. A failed cleanup only delays the row until
+	// the next collection, so it must not turn a stored session into an error.
+	if err := model.DeleteDeviMonRemovals(ctx, pasted.Email, deviMonSessionDevinEmail(stored)); err != nil {
+		logger.LogWarn(ctx, common.LogText("devin monitor: could not clear removal markers for %s: %v", pasted.Email, err))
+	}
+	return stored, nil
 }
 
 // deviMonStoreVerifiedSession re-checks the session against ChatGPT before it is

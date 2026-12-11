@@ -211,15 +211,23 @@ func deviMonAccountFromSession(row model.DeviMonChatGPTAccount) DeviMonAccount {
 }
 
 // applyDeviMonRemovals hides the accounts an operator deleted from the
-// collection they were deleted from.
-func applyDeviMonRemovals(snapshot *DeviMonSnapshot, removals map[string]model.DeviMonRemoval) {
+// collection they were deleted from. A marker written before the account was
+// configured again describes a row that no longer exists, so it must not hide
+// a row the gateway already serves with a stored session.
+func applyDeviMonRemovals(snapshot *DeviMonSnapshot, removals map[string]model.DeviMonRemoval, owned map[string]model.DeviMonChatGPTAccount) {
 	if snapshot == nil || len(removals) == 0 {
 		return
 	}
 	since := deviMonSnapshotSince(snapshot)
+	served := make(map[string]bool, len(owned)*2)
+	for _, row := range owned {
+		served[model.DeviMonRemovalEmail(row.Email)] = true
+		served[model.DeviMonRemovalEmail(deviMonSessionDevinEmail(row))] = true
+	}
 	hidden := func(email string) bool {
-		marker, ok := removals[model.DeviMonRemovalEmail(email)]
-		return ok && marker.SnapshotStartedAtUS >= since
+		key := model.DeviMonRemovalEmail(email)
+		marker, ok := removals[key]
+		return ok && marker.SnapshotStartedAtUS >= since && !served[key]
 	}
 	accounts := make([]DeviMonAccount, 0, len(snapshot.Accounts))
 	for _, account := range snapshot.Accounts {

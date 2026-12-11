@@ -279,7 +279,7 @@ func GetDeviMonState() (DeviMonState, error) {
 	if err != nil {
 		return state, err
 	}
-	applyDeviMonRemovals(state.Snapshot, removals)
+	applyDeviMonRemovals(state.Snapshot, removals, owned)
 	policies, err := model.GetDeviMonResetPolicies(context.Background())
 	if err != nil {
 		return state, err

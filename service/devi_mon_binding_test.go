@@ -249,3 +249,54 @@ func TestDeviMonRemovesAnAccountWhoseDevinCredentialIsGone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, removals)
 }
+
+// Pasting a session into a removed account restores it, so the marker written
+// for the removal must stop hiding the row the gateway serves again. This is
+// the rebound account an operator removes and then configures once more.
+func TestDeviMonRestoredSessionIsNotHiddenByAnEarlierRemoval(t *testing.T) {
+	truncate(t)
+	resetDeviMonChatGPTAccounts(t)
+	var proxied atomic.Int64
+	upstream := deviMonBindingUpstream(t, "session@example.test", "acct-session", func() []any { return nil }, &proxied)
+	t.Cleanup(upstream.Close)
+	t.Cleanup(deviMonReplaceBase(t, upstream.URL))
+	deviMonReplaceChatGPTTargets(t, upstream.URL)
+	ctx := context.Background()
+
+	// The collection the list still shows, and the removal that hides the row.
+	seedDeviMonSnapshot(t, &DeviMonSnapshot{
+		StartedAtUS:   10,
+		Accounts:      []DeviMonAccount{{Email: "session@example.test", Channel: model.DeviMonChannelChatGPT}},
+		UnpairedDevin: []DeviMonDevin{{Email: "devin@example.test"}},
+	})
+	require.NoError(t, model.SaveDeviMonRemoval(ctx, "session@example.test", 10))
+	require.NoError(t, model.SaveDeviMonRemoval(ctx, "devin@example.test", 10))
+
+	state, err := GetDeviMonState()
+	require.NoError(t, err)
+	require.NotNil(t, state.Snapshot)
+	assert.Empty(t, state.Snapshot.Accounts, "a removed account leaves the list")
+	assert.Empty(t, state.Snapshot.UnpairedDevin)
+
+	_, err = DeviMonSaveSession(ctx, deviMonSessionJSON("session@example.test", "acct-session", "paste-me"), "devin@example.test")
+	require.NoError(t, err)
+
+	state, err = GetDeviMonState()
+	require.NoError(t, err)
+	require.Len(t, state.Snapshot.Accounts, 1, "the restored row is back immediately")
+	account := state.Snapshot.Accounts[0]
+	assert.Equal(t, "session@example.test", account.Email)
+	assert.Equal(t, "devin@example.test", account.DevinEmail)
+	assert.Empty(t, state.Snapshot.UnpairedDevin)
+
+	removals, err := model.GetDeviMonRemovals(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, removals, "restoring an account drops its markers")
+
+	// A marker written before the session was stored must not hide it either.
+	require.NoError(t, model.SaveDeviMonRemoval(ctx, "session@example.test", 10))
+	state, err = GetDeviMonState()
+	require.NoError(t, err)
+	require.Len(t, state.Snapshot.Accounts, 1)
+	assert.Equal(t, "devin@example.test", state.Snapshot.Accounts[0].DevinEmail)
+}
