@@ -103,8 +103,15 @@ export function ModelBadge(props: ModelBadgeProps) {
         })
       : ''
   const modelLabel = `${t('Model')}: ${props.modelName}${responseModelLabel ? `, ${responseModelLabel}` : ''}`
+  // A mapped model only counts as a difference when it is really a different
+  // model. The deployment-tier "-free" suffix is ignored just like it is for
+  // response-model differences, so "muse-ember-1.1" mapped to
+  // "muse-ember-1.1-free" stays a plain badge instead of opening details.
+  const hasMappedDifference =
+    !!props.actualModel &&
+    !isSameResponseModelName(props.actualModel, props.modelName)
   const hasDetails =
-    !!props.actualModel ||
+    hasMappedDifference ||
     !!(
       props.responseModel &&
       (mismatch ||
@@ -147,7 +154,7 @@ export function ModelBadge(props: ModelBadgeProps) {
           copyable={false}
         />
       )}
-      {!mismatch && props.actualModel && (
+      {!mismatch && hasMappedDifference && (
         <Route
           className='text-muted-foreground size-3 shrink-0'
           aria-hidden='true'

@@ -395,6 +395,48 @@ it('does not open details for a -free tier suffix on the same model', async () =
   expect(screen.queryByText('muse-ember-1.1-free')).not.toBeInTheDocument()
 })
 
+it('does not open details when the mapped model only adds a -free suffix', async () => {
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  render(
+    <ModelBadge
+      modelName='muse-ember-1.1'
+      actualModel='muse-ember-1.1-free'
+      responseModel={{
+        requested_model: 'muse-ember-1.1',
+        upstream_model: 'muse-ember-1.1-free',
+        returned_model: 'muse-ember-1.1-free',
+      }}
+    />
+  )
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByText('muse-ember-1.1'))
+  expect(copy).toHaveBeenCalledWith('muse-ember-1.1')
+  expect(screen.queryByText('Upstream Model')).not.toBeInTheDocument()
+  expect(screen.queryByText('muse-ember-1.1-free')).not.toBeInTheDocument()
+})
+
+it('checks both mapped and response-model differences before opening details', async () => {
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  // Both sources carry the -free suffix: neither may open details on its own.
+  render(
+    <ModelBadge
+      modelName='muse-ember-1.1'
+      actualModel='muse-ember-1.1-free'
+      responseModel={{
+        requested_model: 'muse-ember-1.1',
+        upstream_model: 'muse-ember-1.1-free',
+        returned_model: 'muse-ember-1.1-free',
+      }}
+    />
+  )
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByText('muse-ember-1.1'))
+  expect(copy).toHaveBeenCalledWith('muse-ember-1.1')
+  expect(screen.queryByText('Request Model')).not.toBeInTheDocument()
+  expect(screen.queryByText('Upstream Model')).not.toBeInTheDocument()
+  expect(screen.queryByText('muse-ember-1.1-free')).not.toBeInTheDocument()
+})
+
 it('keeps mapped model details available when the response matches the upstream model', async () => {
   const user = userEvent.setup()
   render(
