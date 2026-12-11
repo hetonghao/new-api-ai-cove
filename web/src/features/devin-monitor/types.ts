@@ -101,6 +101,10 @@ export type DeviMonPolicyUpdate =
 export const deviMonAccountSchema = z
   .object({
     email: z.string(),
+    // The Devin account this row belongs to. It differs from email only when a
+    // stored session was bound to a rebound account, and it is empty when the
+    // row has no Devin account at all.
+    devin_email: z.string().default(''),
     used_percent: z.number().nullable(),
     reset_at: z.number().int().nullable(),
     plan_type: z.string(),
@@ -187,6 +191,8 @@ export const deviMonSettingsSchema = z.object({
 // One credential the monitor can read through either channel.
 export const deviMonChannelAccountSchema = z.object({
   email: z.string(),
+  // The Devin account this session serves when its mailbox differs.
+  devin_email: z.string().default(''),
   account_id: z.string(),
   channel: z.enum(['cpa', 'chatgpt']),
   signed_in: z.boolean(),

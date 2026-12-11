@@ -171,6 +171,11 @@ func GetDeviMonResetPolicy(ctx context.Context, accountKey string) (DeviMonReset
 	return policy, err
 }
 
+func DeleteDeviMonResetPolicy(ctx context.Context, accountKey string) error {
+	return DB.WithContext(ctx).Where("account_key = ?", accountKey).
+		Delete(&DeviMonResetPolicy{}).Error
+}
+
 func SetDeviMonResumeAfterReset(ctx context.Context, accountKey string, enable bool) error {
 	fields := []string{"keep_disabled_after_reset"}
 	if !enable {

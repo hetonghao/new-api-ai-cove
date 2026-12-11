@@ -17,6 +17,7 @@ func registerDeviMonRoutes(apiRouter *gin.RouterGroup) {
 	routes.PUT("/accounts/channel", controller.SetDeviMonAccountChannel)
 	routes.POST("/accounts/chatgpt/session", middleware.UserCriticalRateLimit("devin-chatgpt-session"), controller.SaveDeviMonChatGPTSession)
 	routes.DELETE("/accounts/chatgpt", controller.ForgetDeviMonChatGPTAccount)
+	routes.DELETE("/accounts", middleware.UserCriticalRateLimit("devin-account-remove"), controller.DeleteDeviMonAccount)
 	routes.PUT("/accounts/devin-status", middleware.UserCriticalRateLimit("devin-account-status"), controller.SetDeviMonDevinStatus)
 	routes.PUT("/accounts/proxy", controller.SetDeviMonAccountProxy)
 	routes.GET("/accounts/openai", controller.GetDeviMonOpenAIAccounts)

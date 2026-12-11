@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { DeviMonResetOffer, DeviMonRouting } from '../types'
@@ -29,15 +29,19 @@ import { DevinRoutingControls } from './devi-mon-status'
 
 export function DeviMonAccountActions(props: {
   readonly email: string
+  // The Devin account this row belongs to. A bound row serves a mailbox that
+  // is not the session's own, so the Devin-side controls cannot use email.
+  readonly devinEmail: string
   readonly disabled: boolean | null
   readonly configured: boolean
   readonly routing?: DeviMonRouting | null
   readonly onOpenSettings: () => void
   readonly refreshButton?: Ref<HTMLButtonElement>
   readonly onResetOffer?: (offer: DeviMonResetOffer) => void
+  readonly trailing?: ReactNode
 }) {
   const { t } = useTranslation()
-  const { email, disabled, configured } = props
+  const { email, devinEmail, disabled, configured } = props
   return (
     <div
       className='min-w-0 overflow-x-auto'
@@ -51,16 +55,16 @@ export function DeviMonAccountActions(props: {
           </span>
         ) : (
           <DevinOperationGroup
-            label={`${t('Devin')} · ${email}`}
+            label={`${t('Devin')} · ${devinEmail}`}
             className='flex items-center gap-1'
           >
             <DevinAccountToggle
-              email={email}
+              email={devinEmail}
               disabled={disabled}
               configured={configured}
             />
             <DevinRoutingControls
-              email={email}
+              email={devinEmail}
               routing={props.routing}
               configured={configured}
             />
@@ -73,6 +77,7 @@ export function DeviMonAccountActions(props: {
           onResetOffer={props.onResetOffer}
         />
         <AccountSettingsButton email={email} onOpen={props.onOpenSettings} />
+        {props.trailing}
       </div>
     </div>
   )

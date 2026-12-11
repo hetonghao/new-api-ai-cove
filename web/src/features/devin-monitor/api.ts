@@ -187,20 +187,45 @@ export async function setDeviMonAccountChannel(
 
 // The pasted blob is the raw response of /api/auth/session, so it is sent as a
 // string and validated on the server; the client only checks it parses.
-export async function saveDeviMonChatGPTSession(sessionJson: string) {
+// devinEmail names the Devin account the operator was editing, so a session
+// whose own mailbox differs is bound to that account instead of leaving the
+// row orphaned.
+export async function saveDeviMonChatGPTSession(
+  sessionJson: string,
+  devinEmail?: string
+) {
   const response = await api.post<unknown>(
     `${BASE_PATH}/accounts/chatgpt/session`,
     sessionJson,
     {
       headers: { 'Content-Type': 'application/json' },
+      ...(devinEmail ? { params: { devin_email: devinEmail } } : {}),
       skipErrorHandler: true,
       skipBusinessError: true,
     }
   )
   return deviMonData(
     response.data,
-    z.object({ email: z.string(), account_id: z.string() })
+    z.object({
+      email: z.string(),
+      account_id: z.string(),
+      devin_email: z.string().default(''),
+    })
   )
+}
+
+// Removing a row is only offered while CPA no longer lists its Devin account,
+// and the gateway refuses it otherwise. CPA credentials are never touched.
+export async function deleteDeviMonAccount(
+  email: string,
+  devinEmail: string
+) {
+  const response = await api.delete<unknown>(`${BASE_PATH}/accounts`, {
+    data: { email, devin_email: devinEmail },
+    skipErrorHandler: true,
+    skipBusinessError: true,
+  })
+  deviMonData(response.data, z.null())
 }
 
 export async function forgetDeviMonChatGPTAccount(email: string) {

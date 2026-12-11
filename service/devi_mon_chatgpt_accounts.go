@@ -16,12 +16,13 @@ var ErrDeviMonChatGPTAccountMissing = model.ErrDeviMonChatGPTAccountMissing
 // DeviMonChatGPTAccountView is what the account dialog shows. Tokens stay out
 // of the response; only the channel switch and sign-in state are exposed.
 type DeviMonChatGPTAccountView struct {
-	Email     string `json:"email"`
-	AccountID string `json:"account_id"`
-	Channel   string `json:"channel"`
-	SignedIn  bool   `json:"signed_in"`
-	ProxyURL  string `json:"proxy_url"`
-	ExpiresAt int64  `json:"expires_at"`
+	Email      string `json:"email"`
+	AccountID  string `json:"account_id"`
+	Channel    string `json:"channel"`
+	SignedIn   bool   `json:"signed_in"`
+	DevinEmail string `json:"devin_email"`
+	ProxyURL   string `json:"proxy_url"`
+	ExpiresAt  int64  `json:"expires_at"`
 }
 
 func GetDeviMonChatGPTAccounts(ctx context.Context) ([]DeviMonChatGPTAccountView, error) {
@@ -32,12 +33,13 @@ func GetDeviMonChatGPTAccounts(ctx context.Context) ([]DeviMonChatGPTAccountView
 	views := make([]DeviMonChatGPTAccountView, 0, len(rows))
 	for _, row := range rows {
 		views = append(views, DeviMonChatGPTAccountView{
-			Email:     row.Email,
-			AccountID: row.AccountID,
-			Channel:   row.Channel,
-			SignedIn:  row.AccessToken != "",
-			ProxyURL:  row.ProxyURL,
-			ExpiresAt: row.ExpiresAt,
+			Email:      row.Email,
+			AccountID:  row.AccountID,
+			Channel:    row.Channel,
+			SignedIn:   row.AccessToken != "",
+			DevinEmail: model.DeviMonChatGPTEmail(row.DevinEmail),
+			ProxyURL:   row.ProxyURL,
+			ExpiresAt:  row.ExpiresAt,
 		})
 	}
 	return views, nil

@@ -31,6 +31,10 @@ type DeviMonChatGPTAccount struct {
 	Channel      string `gorm:"type:varchar(16);not null;default:'chatgpt'"`
 	SessionToken string `gorm:"type:text"`
 	AccessToken  string `gorm:"type:text"`
+	// DevinEmail binds this session to a Devin account whose mailbox differs
+	// from the session's own. Empty means the two are paired by email, which
+	// is what every account that was never rebound looks like.
+	DevinEmail string `gorm:"type:varchar(254);not null;default:'';index"`
 	// ProxyURL is this account's own egress. Empty means direct, which is what
 	// the production hosts do; a per-account value keeps one account behind a
 	// different exit without moving every account.
@@ -67,9 +71,16 @@ func GetDeviMonChatGPTAccount(ctx context.Context, email string) (DeviMonChatGPT
 
 func SaveDeviMonChatGPTAccount(ctx context.Context, row *DeviMonChatGPTAccount) error {
 	row.Email = DeviMonChatGPTEmail(row.Email)
+	row.DevinEmail = DeviMonChatGPTEmail(row.DevinEmail)
+	columns := []string{"account_id", "channel", "session_token", "access_token", "proxy_url", "expires_at", "updated_at"}
+	// A paste without a target keeps whatever the row was already bound to:
+	// saving the same session from another row must not silently unpair it.
+	if row.DevinEmail != "" {
+		columns = append(columns, "devin_email")
+	}
 	return DB.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "email"}},
-		DoUpdates: clause.AssignmentColumns([]string{"account_id", "channel", "session_token", "access_token", "proxy_url", "expires_at", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns(columns),
 	}).Create(row).Error
 }
 

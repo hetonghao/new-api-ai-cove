@@ -40,3 +40,8 @@ func GetDeviMonRefreshesSince(start int64) ([]DeviMonAccountRefresh, error) {
 func DeleteDeviMonRefreshesBefore(start int64) error {
 	return DB.Where("started_at_us < ?", start).Delete(&DeviMonAccountRefresh{}).Error
 }
+
+func DeleteDeviMonAccountRefresh(ctx context.Context, email string) error {
+	return DB.WithContext(ctx).Where("email = ?", DeviMonChatGPTEmail(email)).
+		Delete(&DeviMonAccountRefresh{}).Error
+}

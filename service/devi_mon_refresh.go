@@ -38,13 +38,14 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 	}
 	reading := deviMonReading{}
 	for _, file := range files {
-		if !strings.EqualFold(deviMonString(file["email"]), email) {
+		if !deviMonFileMatchesEmail(file, email) {
 			continue
 		}
 		if uniqueDeviMonCodexAccount(files, email) == nil {
 			return ErrDeviMonAmbiguousAccount
 		}
-		account, candidate := collectDeviMonAccount(ctx, key, file, devins[email])
+		devin := deviMonDevinFor(devins, file)
+		account, candidate := collectDeviMonAccount(ctx, key, file, devin)
 		policy, err := account.observeQuotaPolicy(ctx)
 		if err != nil {
 			return err
@@ -61,12 +62,15 @@ func RefreshDeviMonAccount(ctx context.Context, email string) error {
 			if candidate != nil && policy.AllowsCardUse(candidate.WindowEnd, account.ObservedAtUS) {
 				account.ResetOffer = candidate.offerForPolicy(policy)
 			}
-			if err := reconcileDeviMonAvailability(ctx, key, &account, devins[email], policy, nil); err != nil {
+			if err := reconcileDeviMonAvailability(ctx, key, &account, devin, policy, nil); err != nil {
 				return err
 			}
 		}
 		started = account.ObservedAtUS
 		reading.Account = &account
+		// The reading belongs to the subscription side, which is what the row
+		// is keyed by even when the operator addressed the Devin account.
+		email = model.DeviMonChatGPTEmail(deviMonString(file["email"]))
 		break
 	}
 	if reading.Account == nil {
@@ -107,11 +111,17 @@ func encodeDeviMonReading(email string, started int64, reading deviMonReading) (
 
 // Only update members of the last complete inventory. A removed credential
 // must not reappear just because it has an old manual reading on another node.
-func applyDeviMonRefreshes(snapshot *DeviMonSnapshot) error {
-	since := snapshot.StartedAtUS
-	if since == 0 {
-		since = snapshot.CollectedAt * 1_000_000
+// deviMonSnapshotSince is the moment the displayed collection started, which
+// every reading applied on top of it has to be newer than.
+func deviMonSnapshotSince(snapshot *DeviMonSnapshot) int64 {
+	if snapshot.StartedAtUS != 0 {
+		return snapshot.StartedAtUS
 	}
+	return snapshot.CollectedAt * 1_000_000
+}
+
+func applyDeviMonRefreshes(snapshot *DeviMonSnapshot) error {
+	since := deviMonSnapshotSince(snapshot)
 	rows, err := model.GetDeviMonRefreshesSince(since)
 	if err != nil || len(rows) == 0 {
 		return err
@@ -142,25 +152,27 @@ func applyDeviMonRefreshes(snapshot *DeviMonSnapshot) error {
 		if err != nil {
 			return err
 		}
-		if saved == nil {
-			accounts = append(accounts, acc)
-			continue
+		row := acc
+		if saved != nil {
+			newer := saved.StartedAtUS >= acc.ObservedAtUS
+			switch {
+			case reading.Account != nil && newer:
+				row = *reading.Account
+			case reading.Unpaired != nil && saved.StartedAtUS >= since:
+				unpaired = append(unpaired, *reading.Unpaired)
+				continue
+			case reading.Devin != nil && saved.StartedAtUS >= since:
+				row.DevinDisabled = &reading.Devin.Disabled
+				row.DevinRouting = reading.Devin.Routing
+			case reading.Account != nil || reading.Unpaired != nil || reading.Devin != nil:
+			default:
+				return errors.New("empty Devin monitor account reading")
+			}
 		}
-		newer := saved.StartedAtUS >= acc.ObservedAtUS
-		switch {
-		case reading.Account != nil && newer:
-			accounts = append(accounts, *reading.Account)
-		case reading.Unpaired != nil && saved.StartedAtUS >= since:
-			unpaired = append(unpaired, *reading.Unpaired)
-		case reading.Devin != nil && saved.StartedAtUS >= since:
-			acc.DevinDisabled = &reading.Devin.Disabled
-			acc.DevinRouting = reading.Devin.Routing
-			accounts = append(accounts, acc)
-		case reading.Account != nil || reading.Unpaired != nil || reading.Devin != nil:
-			accounts = append(accounts, acc)
-		default:
-			return errors.New("empty Devin monitor account reading")
+		if err := applyDeviMonDevinReading(&row, load, since); err != nil {
+			return err
 		}
+		accounts = append(accounts, row)
 	}
 	for _, devin := range snapshot.UnpairedDevin {
 		saved, reading, err := load(devin.Email)
@@ -183,5 +195,30 @@ func applyDeviMonRefreshes(snapshot *DeviMonSnapshot) error {
 		}
 	}
 	snapshot.Accounts, snapshot.UnpairedDevin = accounts, unpaired
+	return nil
+}
+
+// applyDeviMonDevinReading overlays a Devin-side reading onto a row whose
+// Devin account is not its subscription mailbox. A bound row keeps its
+// subscription reading under the session email, so the Devin flip or quota
+// reading stored under the Devin account would otherwise be dropped.
+func applyDeviMonDevinReading(row *DeviMonAccount, load func(string) (*model.DeviMonAccountRefresh, *deviMonReading, error), since int64) error {
+	if row.DevinEmail == "" || model.DeviMonChatGPTEmail(row.DevinEmail) == model.DeviMonChatGPTEmail(row.Email) {
+		return nil
+	}
+	saved, reading, err := load(row.DevinEmail)
+	if err != nil || saved == nil || saved.StartedAtUS < since {
+		return err
+	}
+	switch {
+	case reading.Devin != nil:
+		row.DevinDisabled = &reading.Devin.Disabled
+		row.DevinRouting = reading.Devin.Routing
+	case reading.Unpaired != nil:
+		row.DevinDisabled = &reading.Unpaired.Disabled
+		row.DevinRouting = reading.Unpaired.Routing
+		row.DevinRequests = reading.Unpaired.Requests
+		row.DevinQuota = reading.Unpaired.Quota
+	}
 	return nil
 }

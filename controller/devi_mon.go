@@ -368,24 +368,64 @@ func SetDeviMonAccountProxy(c *gin.Context) {
 }
 
 // SaveDeviMonChatGPTSession stores a session pasted from an already signed-in
-// browser. The token is verified against ChatGPT before it is written.
+// browser. The token is verified against ChatGPT before it is written. The
+// devin_email query names the Devin account the operator was editing, so a
+// session whose own mailbox differs is bound to that account instead of
+// leaving the row orphaned.
 func SaveDeviMonChatGPTSession(c *gin.Context) {
 	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonSessionMaxSize))
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Could not read the session JSON"))
 		return
 	}
-	account, err := service.DeviMonSaveSession(c.Request.Context(), raw)
+	devinEmail := strings.TrimSpace(c.Query("devin_email"))
+	if len(devinEmail) > 254 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid account"))
+		return
+	}
+	account, err := service.DeviMonSaveSession(c.Request.Context(), raw, devinEmail)
 	if err != nil {
 		if errors.Is(err, service.ErrDeviMonInvalidSession) {
 			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage(err.Error()))
+			return
+		}
+		if errors.Is(err, service.ErrDeviMonDevinAlreadyBound) {
+			common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Another stored ChatGPT session already serves that Devin account"))
 			return
 		}
 		logger.LogError(c.Request.Context(), common.LogText("devin monitor: could not store the ChatGPT session: %v", err))
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Could not verify the ChatGPT session"))
 		return
 	}
-	common.ApiSuccess(c, gin.H{"email": account.Email, "account_id": account.AccountID})
+	common.ApiSuccess(c, gin.H{"email": account.Email, "account_id": account.AccountID, "devin_email": account.DevinEmail})
+}
+
+// DeleteDeviMonAccount removes one row whose Devin account CPA no longer
+// lists. It never touches CPA, so the Devin credential has to be gone first.
+func DeleteDeviMonAccount(c *gin.Context) {
+	var body struct {
+		Email      string `json:"email"`
+		DevinEmail string `json:"devin_email"`
+	}
+	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonMaxRequestSize), &body); err != nil ||
+		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 ||
+		strings.TrimSpace(body.DevinEmail) == "" || len(body.DevinEmail) > 254 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid account"))
+		return
+	}
+	if err := service.DeleteDeviMonAccount(c.Request.Context(), body.Email, body.DevinEmail); err != nil {
+		switch {
+		case errors.Is(err, service.ErrDeviMonDevinStillPresent):
+			common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("The Devin account is still in CPA"))
+		case errors.Is(err, service.ErrDeviMonAccountMissing):
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid account"))
+		default:
+			logger.LogError(c.Request.Context(), common.LogText("devin monitor: could not remove the account: %v", err))
+			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Could not remove the account"))
+		}
+		return
+	}
+	common.ApiSuccess(c, nil)
 }
 
 func GetDeviMonAccounts(c *gin.Context) {

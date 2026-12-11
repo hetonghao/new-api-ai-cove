@@ -105,7 +105,7 @@ func TestDeviMonSessionIsStoredEncryptedAndReadWithoutCpa(t *testing.T) {
 	t.Cleanup(deviMonReplaceBase(t, upstream.URL))
 	deviMonReplaceChatGPTTargets(t, upstream.URL)
 
-	account, err := DeviMonSaveSession(context.Background(), deviMonSessionJSON("owned@example.test", "acct-owned", "paste-me"))
+	account, err := DeviMonSaveSession(context.Background(), deviMonSessionJSON("owned@example.test", "acct-owned", "paste-me"), "")
 	require.NoError(t, err)
 	assert.Equal(t, "owned@example.test", account.Email)
 	assert.Equal(t, "acct-owned", account.AccountID)
@@ -255,7 +255,7 @@ func TestDeviMonSessionChannelYieldsToTheCpaSwitch(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	t.Cleanup(deviMonReplaceBase(t, upstream.URL))
 	deviMonReplaceChatGPTTargets(t, upstream.URL)
-	_, err := DeviMonSaveSession(context.Background(), deviMonSessionJSON("both@example.test", "acct-both", "paste-me"))
+	_, err := DeviMonSaveSession(context.Background(), deviMonSessionJSON("both@example.test", "acct-both", "paste-me"), "")
 	require.NoError(t, err)
 	swapInventory(t, []any{deviMonTestAccount("both@example.test", "idx-both", "acct-both", "")})
 
@@ -313,7 +313,7 @@ func TestDeviMonAccountChannelSwitchesOnlyWithAStoredSession(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	t.Cleanup(deviMonReplaceBase(t, upstream.URL))
 	deviMonReplaceChatGPTTargets(t, upstream.URL)
-	_, err := DeviMonSaveSession(ctx, deviMonSessionJSON("switch@example.test", "acct-switch", "paste-me"))
+	_, err := DeviMonSaveSession(ctx, deviMonSessionJSON("switch@example.test", "acct-switch", "paste-me"), "")
 	require.NoError(t, err)
 
 	require.NoError(t, SetDeviMonAccountChannel(ctx, "switch@example.test", model.DeviMonChannelCPA))

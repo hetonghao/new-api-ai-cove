@@ -188,7 +188,7 @@ func applyDeviMonAvailability(ctx context.Context, key string, account *DeviMonA
 		return nil
 	}
 	exhausted := *account.UsedPercent >= 100
-	current, err := resolveDeviMonDevin(ctx, account.Email)
+	current, err := resolveDeviMonDevin(ctx, account.devinKey())
 	if err != nil {
 		return err
 	}

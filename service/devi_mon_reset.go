@@ -121,6 +121,7 @@ func SetDeviMonAccountPolicy(ctx context.Context, change DeviMonPolicyChange) (*
 	if accountKey == "" || accountKey != change.ResetKey {
 		return nil, ErrDeviMonAccountMissing
 	}
+	devin := deviMonDevinFor(devins, file)
 	if resume != nil {
 		return nil, model.SetDeviMonResumeAfterReset(ctx, accountKey, *resume)
 	}
@@ -130,7 +131,6 @@ func SetDeviMonAccountPolicy(ctx context.Context, change DeviMonPolicyChange) (*
 
 	probe, cancel := context.WithTimeout(ctx, deviMonRequestTimeout)
 	defer cancel()
-	devin := devins[strings.ToLower(strings.TrimSpace(change.Email))]
 	account := DeviMonAccount{ObservedAtUS: time.Now().UnixMicro()}
 	if change.QuotaWasAvailable {
 		account, _ = readDeviMonCodexAccount(probe, key, file, devin)
@@ -167,10 +167,12 @@ func SetDeviMonAccountPolicy(ctx context.Context, change DeviMonPolicyChange) (*
 	return result, nil
 }
 
+// uniqueDeviMonCodexAccount returns the one credential entry that belongs to
+// the addressed row, or nil when the row has none or more than one.
 func uniqueDeviMonCodexAccount(files []map[string]any, email string) map[string]any {
 	var match map[string]any
 	for _, file := range files {
-		if !strings.EqualFold(strings.TrimSpace(deviMonString(file["email"])), strings.TrimSpace(email)) {
+		if !deviMonFileMatchesEmail(file, email) {
 			continue
 		}
 		if match != nil {
@@ -198,7 +200,8 @@ func ConfirmDeviMonAccountReset(ctx context.Context, email, offerID string) (*De
 	if file == nil {
 		return nil, ErrDeviMonResetOfferChanged
 	}
-	account, candidate := readDeviMonCodexAccount(checkCtx, key, file, devins[strings.ToLower(strings.TrimSpace(email))])
+	devin := deviMonDevinFor(devins, file)
+	account, candidate := readDeviMonCodexAccount(checkCtx, key, file, devin)
 	if candidate == nil {
 		return nil, ErrDeviMonResetOfferChanged
 	}
@@ -209,7 +212,7 @@ func ConfirmDeviMonAccountReset(ctx context.Context, email, offerID string) (*De
 	if !policy.AllowsCardUse(candidate.WindowEnd, account.ObservedAtUS) || candidate.offerForPolicy(policy).ID != offerID {
 		return nil, ErrDeviMonResetOfferChanged
 	}
-	applied, err := redeemDeviMonCard(ctx, key, file, &account, candidate, devins[strings.ToLower(account.Email)], nil)
+	applied, err := redeemDeviMonCard(ctx, key, file, &account, candidate, devin, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -47,6 +47,8 @@ type DeviMonSession struct {
 	AccountID    string
 	SessionToken string
 	AccessToken  string
+	// DevinEmail binds the session to a Devin account with another mailbox.
+	DevinEmail string
 	// ProxyURL applies to this account only; empty means direct.
 	ProxyURL  string
 	ExpiresAt int64
@@ -225,6 +227,7 @@ func deviMonStoreSession(ctx context.Context, session DeviMonSession) error {
 		Email:        session.Email,
 		AccountID:    session.AccountID,
 		Channel:      model.DeviMonChannelChatGPT,
+		DevinEmail:   session.DevinEmail,
 		SessionToken: encryptedSession,
 		AccessToken:  encryptedAccess,
 		ProxyURL:     strings.TrimSpace(session.ProxyURL),
@@ -237,10 +240,23 @@ func deviMonStoreSession(ctx context.Context, session DeviMonSession) error {
 // DeviMonSaveSession stores a pasted session. The token is verified against
 // ChatGPT before anything is written, so an expired paste is rejected instead
 // of silently breaking the next collection.
-func DeviMonSaveSession(ctx context.Context, raw []byte) (model.DeviMonChatGPTAccount, error) {
+//
+// devinEmail is the Devin account the row the operator was editing belongs
+// to. A session whose own mailbox differs is bound to it, so the row shows the
+// pairing as soon as the paste is stored.
+func DeviMonSaveSession(ctx context.Context, raw []byte, devinEmail string) (model.DeviMonChatGPTAccount, error) {
 	pasted, err := ParseDeviMonSession(raw)
 	if err != nil {
 		return model.DeviMonChatGPTAccount{}, err
+	}
+	target := model.DeviMonChatGPTEmail(devinEmail)
+	if target != "" {
+		if err := checkDeviMonDevinBinding(ctx, pasted.Email, target); err != nil {
+			return model.DeviMonChatGPTAccount{}, err
+		}
+		if target != pasted.Email {
+			pasted.DevinEmail = target
+		}
 	}
 	return deviMonStoreVerifiedSession(ctx, pasted)
 }
@@ -378,11 +394,12 @@ func deviMonChatGPTHeaders(accessToken, accountID string) map[string]string {
 // the collector, the reset flow and the snapshot keep one code path.
 func deviMonChatGPTFile(row model.DeviMonChatGPTAccount) map[string]any {
 	return map[string]any{
-		"email":      row.Email,
-		"provider":   "codex",
-		"channel":    model.DeviMonChannelChatGPT,
-		"disabled":   false,
-		"id_token":   map[string]any{"chatgpt_account_id": row.AccountID},
-		"auth_index": "",
+		"email":       row.Email,
+		"devin_email": row.DevinEmail,
+		"provider":    "codex",
+		"channel":     model.DeviMonChannelChatGPT,
+		"disabled":    false,
+		"id_token":    map[string]any{"chatgpt_account_id": row.AccountID},
+		"auth_index":  "",
 	}
 }

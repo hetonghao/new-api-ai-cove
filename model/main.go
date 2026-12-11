@@ -390,6 +390,7 @@ func migrateDB() error {
 		&DeviMonResetPolicy{},
 		&DeviMonChatGPTAccount{},
 		&DeviMonOpenAIAccount{},
+		&DeviMonRemoval{},
 		&CasbinRule{},
 		&AuthzRole{},
 		&ModelQualitySettings{},

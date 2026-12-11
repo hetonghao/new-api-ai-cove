@@ -82,6 +82,10 @@ export function AccountSettingsButton(props: {
 
 export function DeviMonAccountSettings(props: {
   readonly email: string
+  // The Devin account this row belongs to, empty when the row has none. A
+  // session pasted here is bound to it, so a rebound account keeps its row
+  // instead of leaving the Devin account orphaned.
+  readonly devinEmail?: string
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
 }) {
@@ -98,9 +102,24 @@ export function DeviMonAccountSettings(props: {
     enabled: props.open,
     retry: false,
   })
-  const stored = accounts.data?.find(
-    (row) => row.email.toLowerCase() === props.email.toLowerCase()
-  )
+  // A bound session is stored under its own mailbox, so the row that owns it
+  // finds it by the Devin account it serves.
+  const stored =
+    accounts.data?.find(
+      (row) => row.email.toLowerCase() === props.email.toLowerCase()
+    ) ??
+    accounts.data?.find(
+      (row) =>
+        row.devin_email !== '' &&
+        row.devin_email.toLowerCase() === props.devinEmail?.toLowerCase()
+    )
+  // Every session-side write addresses the stored session, which a bound row
+  // reaches through its own mailbox rather than the row's.
+  const sessionEmail = stored?.email ?? props.email
+  const bound =
+    stored !== undefined &&
+    stored.devin_email !== '' &&
+    stored.devin_email.toLowerCase() !== stored.email.toLowerCase()
   const savedChannel: Channel =
     stored?.channel === 'chatgpt' ? 'chatgpt' : 'cpa'
   // Choosing a channel is only a selection. Nothing is written until the
@@ -127,7 +146,7 @@ export function DeviMonAccountSettings(props: {
       } catch {
         throw new Error(t('That is not the session JSON'))
       }
-      return saveDeviMonChatGPTSession(raw)
+      return saveDeviMonChatGPTSession(raw, props.devinEmail || undefined)
     },
     onSuccess: async (saved) => {
       setSessionJson('')
@@ -145,11 +164,11 @@ export function DeviMonAccountSettings(props: {
   })
 
   const saveProxy = useMutation({
-    mutationFn: () => setDeviMonAccountProxy(props.email, shownProxy.trim()),
+    mutationFn: () => setDeviMonAccountProxy(sessionEmail, shownProxy.trim()),
     onSuccess: () => {
       setProxyTouched(false)
       refresh()
-      toast.success(t('Proxy address saved'), { description: props.email })
+      toast.success(t('Proxy address saved'), { description: sessionEmail })
     },
     onError: (error) => {
       toast.error(t('Could not save the proxy address'), {
@@ -160,10 +179,10 @@ export function DeviMonAccountSettings(props: {
 
   const switchChannel = useMutation({
     mutationFn: async (next: Channel) => {
-      await setDeviMonAccountChannel(props.email, next)
+      await setDeviMonAccountChannel(sessionEmail, next)
       // The stored snapshot still holds the old channel's reading. A failed
       // re-read must not turn a completed switch into an error.
-      await refreshDeviMonAccount(props.email).catch(() => undefined)
+      await refreshDeviMonAccount(sessionEmail).catch(() => undefined)
     },
     onSuccess: (_data, next) => {
       setDraft(null)
@@ -179,20 +198,20 @@ export function DeviMonAccountSettings(props: {
         getServerErrorStatus(error) === 400
           ? t('Save a ChatGPT session before selecting that channel')
           : t('Could not change the subscription channel')
-      toast.error(message, { description: props.email })
+      toast.error(message, { description: sessionEmail })
     },
   })
 
   const forget = useMutation({
     mutationFn: async () => {
-      await forgetDeviMonChatGPTAccount(props.email)
-      await refreshDeviMonAccount(props.email).catch(() => undefined)
+      await forgetDeviMonChatGPTAccount(sessionEmail)
+      await refreshDeviMonAccount(sessionEmail).catch(() => undefined)
     },
     onSuccess: () => {
       setConfirmForget(false)
       refresh()
       toast.success(t('ChatGPT session removed'), {
-        description: props.email,
+        description: sessionEmail,
       })
     },
     onError: () =>
@@ -218,6 +237,13 @@ export function DeviMonAccountSettings(props: {
         contentClassName='sm:max-w-lg'
         bodyClassName='space-y-5'
       >
+        {bound && (
+          <p className='text-muted-foreground text-xs'>
+            {t('The stored session is bound to the Devin account {{email}}.', {
+              email: stored.devin_email,
+            })}
+          </p>
+        )}
         <RadioGroup
           value={channel}
           onValueChange={(value) => {
@@ -383,7 +409,7 @@ export function DeviMonAccountSettings(props: {
           </div>
         ) : null}
 
-        <DeviMonOpenAISettings email={props.email} open={props.open} />
+        <DeviMonOpenAISettings email={sessionEmail} open={props.open} />
 
         {accounts.isError && (
           <p role='status' className='text-destructive text-xs'>

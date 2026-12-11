@@ -60,7 +60,7 @@ export function AccountRefreshButton(props: {
       const snapshot =
         client.getQueryData<DeviMonState>(deviMonQueryKey)?.snapshot
       const account = snapshot?.accounts.find(
-        (row) => row.email === props.email
+        (row) => row.email === props.email || row.devin_email === props.email
       )
       const quota =
         account?.devin_quota ??

@@ -65,6 +65,12 @@ function canPollInventory(error: unknown) {
   return status !== 401 && status !== 403
 }
 
+// The Devin account a row belongs to: its binding when a stored session was
+// bound to a rebound account, its own mailbox otherwise.
+function devinKeyOf(row: { email: string; devin_email?: string }) {
+  return (row.devin_email || row.email).toLowerCase()
+}
+
 // The inventory can still contain the observation from before a collection.
 // Keep the collection's failure notice until CPA supplies a newer reading.
 function latestDevinQuota(saved?: DevinQuota | null, live?: DevinQuota | null) {
@@ -76,6 +82,8 @@ function latestDevinQuota(saved?: DevinQuota | null, live?: DevinQuota | null) {
 
 // An account without a Codex twin is exactly the one that may need the other
 // channel, so it carries the same per-account settings button as a normal row.
+// Its dialog lives in the monitor, not in the row: saving a session moves the
+// account into the paired list, and the operator keeps configuring it.
 function UnpairedDevinRow(props: {
   readonly email: string
   readonly now: number
@@ -84,8 +92,8 @@ function UnpairedDevinRow(props: {
   readonly quota?: DevinQuota | null
   readonly routing?: DeviMonRouting | null
   readonly configured: boolean
+  readonly onOpenSettings: () => void
 }) {
-  const [settingsOpen, setSettingsOpen] = useState(false)
   return (
     <li className='grid min-w-0 items-center gap-x-5 gap-y-1.5 px-3 py-2.5 sm:px-4 @2xl/accounts:grid-cols-[minmax(0,1fr)_minmax(10rem,1.35fr)_auto]'>
       <div className='flex min-w-0 items-center gap-1'>
@@ -102,15 +110,11 @@ function UnpairedDevinRow(props: {
       <DevinRequestHistory email={props.email} history={props.requests} />
       <DeviMonAccountActions
         email={props.email}
+        devinEmail={props.email}
         disabled={props.disabled}
         routing={props.routing}
         configured={props.configured}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
-      <DeviMonAccountSettings
-        email={props.email}
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+        onOpenSettings={props.onOpenSettings}
       />
     </li>
   )
@@ -126,6 +130,7 @@ export function DeviMonMonitor(props: {
   const modeId = useId()
   const [operationMode, setOperationMode] = useState(false)
   const [confirmCollect, setConfirmCollect] = useState(false)
+  const [unpairedSettings, setUnpairedSettings] = useState<string | null>(null)
   const collectTrigger = useRef<HTMLButtonElement>(null)
   function requestCollection(event: MouseEvent<HTMLButtonElement>) {
     collectTrigger.current = event.currentTarget
@@ -173,7 +178,7 @@ export function DeviMonMonitor(props: {
       sortDevinAccounts(
         (snapshot?.accounts ?? []).map((row) => {
           if (!live) return row
-          const current = live[row.email.toLowerCase()]
+          const current = live[devinKeyOf(row)]
           return {
             ...row,
             devin_routing: current?.devin_routing,
@@ -188,13 +193,23 @@ export function DeviMonMonitor(props: {
       ),
     [snapshot?.accounts, live, props.sort]
   )
+  // A Devin account that just received a session is no longer orphaned, so the
+  // open dialog follows it into the paired list instead of closing with its row.
+  const unpairedTarget = useMemo(() => {
+    if (unpairedSettings === null) return null
+    const promoted = snapshot?.accounts.find(
+      (row) => row.devin_email.toLowerCase() === unpairedSettings.toLowerCase()
+    )
+    return {
+      email: promoted?.email ?? unpairedSettings,
+      devinEmail: unpairedSettings,
+    }
+  }, [unpairedSettings, snapshot?.accounts])
   const unpaired = useMemo(() => {
     if (!live) {
       return sortDevinAccounts(snapshot?.unpaired_devin ?? [], props.sort)
     }
-    const paired = new Set(
-      (snapshot?.accounts ?? []).map((row) => row.email.toLowerCase())
-    )
+    const paired = new Set((snapshot?.accounts ?? []).map(devinKeyOf))
     const saved = new Map(
       snapshot?.unpaired_devin.map((row) => [
         row.email.toLowerCase(),
@@ -426,6 +441,8 @@ export function DeviMonMonitor(props: {
                 now={now}
                 configured={data.configured}
                 cardWarningDays={data.card_warning_days}
+                // Only a successful live reading may offer to remove a row.
+                devinGone={!!live && !live[devinKeyOf(account)]}
               />
             ))}
           </ul>
@@ -447,10 +464,23 @@ export function DeviMonMonitor(props: {
                   requests={devin.requests}
                   quota={devin.devin_quota}
                   configured={data.configured}
+                  onOpenSettings={() => setUnpairedSettings(devin.email)}
                 />
               ))}
             </ul>
           </div>
+        )}
+
+        {unpairedTarget && (
+          <DeviMonAccountSettings
+            key={unpairedTarget.email}
+            email={unpairedTarget.email}
+            devinEmail={unpairedTarget.devinEmail}
+            open
+            onOpenChange={(open) => {
+              if (!open) setUnpairedSettings(null)
+            }}
+          />
         )}
       </div>
     </DevinOperationMode>

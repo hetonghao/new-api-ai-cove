@@ -52,8 +52,12 @@ type DeviMonCard struct {
 // DeviMonAccount is one Codex account with its weekly allowance, credits and
 // reset cards, paired with the configuration of the same-email Devin account.
 type DeviMonAccount struct {
-	ObservedAtUS         int64                         `json:"observed_at_us,omitempty"`
-	Email                string                        `json:"email"`
+	ObservedAtUS int64  `json:"observed_at_us,omitempty"`
+	Email        string `json:"email"`
+	// DevinEmail is the Devin account this row belongs to. It differs from
+	// Email only when a stored session was bound to a rebound account, and it
+	// is empty when the row has no Devin account at all.
+	DevinEmail           string                        `json:"devin_email"`
 	UsedPercent          *float64                      `json:"used_percent"`
 	ResetAt              *int64                        `json:"reset_at"`
 	PlanType             string                        `json:"plan_type"`
@@ -203,6 +207,9 @@ func (deviMonTask) Run(ctx context.Context, task *model.SystemTask, runnerID str
 	if err := model.DeleteDeviMonRefreshesBefore(snapshot.StartedAtUS); err != nil {
 		logger.LogWarn(ctx, common.LogText("devin monitor: could not prune old account refreshes: %v", err))
 	}
+	if err := model.DeleteDeviMonRemovalsBefore(context.WithoutCancel(ctx), snapshot.StartedAtUS); err != nil {
+		logger.LogWarn(ctx, common.LogText("devin monitor: could not prune old account removals: %v", err))
+	}
 }
 
 func persistScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot, collectionErr error, finishedAt int64) error {
@@ -260,9 +267,19 @@ func GetDeviMonState() (DeviMonState, error) {
 	if err := common.UnmarshalJsonStr(latest.Result, &state.Snapshot); err != nil || state.Snapshot == nil {
 		return state, err
 	}
+	owned, err := model.GetDeviMonChatGPTAccounts(context.Background())
+	if err != nil {
+		return state, err
+	}
+	applyDeviMonBindings(state.Snapshot, owned)
 	if err := applyDeviMonRefreshes(state.Snapshot); err != nil {
 		return state, err
 	}
+	removals, err := model.GetDeviMonRemovals(context.Background())
+	if err != nil {
+		return state, err
+	}
+	applyDeviMonRemovals(state.Snapshot, removals)
 	policies, err := model.GetDeviMonResetPolicies(context.Background())
 	if err != nil {
 		return state, err
@@ -306,7 +323,7 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 	// Pair from both complete credential lists, independently of quota probes.
 	paired := make(map[string]int, len(codexAccounts))
 	for _, file := range codexAccounts {
-		paired[strings.ToLower(strings.TrimSpace(deviMonString(file["email"])))]++
+		paired[deviMonFileDevinEmail(file)]++
 	}
 	for email, devin := range devinByEmail {
 		if paired[email] == 0 {
@@ -346,9 +363,9 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		email := strings.ToLower(deviMonString(file["email"]))
-		devin := devinByEmail[email]
-		if paired[email] != 1 {
+		devinKey := deviMonFileDevinEmail(file)
+		devin := devinByEmail[devinKey]
+		if paired[devinKey] != 1 {
 			devin = DeviMonDevin{}
 		}
 		account, candidate := collectDeviMonAccount(ctx, key, file, devin)
@@ -358,7 +375,7 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		if settle && devin.name != "" && devin.authIndex != "" {
 			devinCredential = devin.pauseID()
 		}
-		if paired[email] != 1 {
+		if paired[devinKey] != 1 {
 			account.ResetKey = ""
 		}
 		policy, err := account.observeQuotaPolicy(ctx)
@@ -493,10 +510,15 @@ func readDeviMonCodexAccount(ctx context.Context, key string, file map[string]an
 		Channel:      deviMonFileChannel(file),
 	}
 	if devin.Email != "" {
+		account.DevinEmail = deviMonFileDevinEmail(file)
 		account.DevinDisabled = &devin.Disabled
 		account.DevinRouting = devin.Routing
 		account.DevinRequests = devin.Requests
 		account.DevinQuota = devin.Quota
+	} else if bound := deviMonFileBoundDevin(file); bound != "" {
+		// A bound account whose Devin credential is gone still says which
+		// Devin account the row belongs to, so the list can offer to remove it.
+		account.DevinEmail = bound
 	}
 	if account.Channel != model.DeviMonChannelChatGPT && deviMonString(file["auth_index"]) == "" {
 		account.Cards = []DeviMonCard{}
@@ -536,10 +558,23 @@ func deviMonMergeOwnedAccounts(codexAccounts []map[string]any, owned map[string]
 	if len(owned) == 0 {
 		return codexAccounts
 	}
+	// A binding declares which Devin account a stored session serves, so the
+	// CPA credential of that mailbox is shadowed the same way the session's
+	// own mailbox is.
+	shadowed := make(map[string]bool, len(owned))
+	for email, row := range owned {
+		if row.Channel != model.DeviMonChannelChatGPT {
+			continue
+		}
+		shadowed[email] = true
+		if devin := model.DeviMonChatGPTEmail(row.DevinEmail); devin != "" && devin != email {
+			shadowed[devin] = true
+		}
+	}
 	merged := make([]map[string]any, 0, len(codexAccounts)+len(owned))
 	for _, file := range codexAccounts {
 		email := strings.ToLower(strings.TrimSpace(deviMonString(file["email"])))
-		if row, ok := owned[email]; ok && row.Channel == model.DeviMonChannelChatGPT {
+		if shadowed[email] {
 			continue
 		}
 		merged = append(merged, file)

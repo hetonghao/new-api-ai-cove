@@ -69,6 +69,7 @@ func TestMain(m *testing.M) {
 		&model.DeviMonResetPolicy{},
 		&model.DeviMonChatGPTAccount{},
 		&model.DeviMonOpenAIAccount{},
+		&model.DeviMonRemoval{},
 	); err != nil {
 		panic("failed to migrate: " + err.Error())
 	}
@@ -95,6 +96,7 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM devi_mon_card_observations")
 		model.DB.Exec("DELETE FROM devi_mon_settlements")
 		model.DB.Exec("DELETE FROM devi_mon_reset_policies")
+		model.DB.Exec("DELETE FROM devi_mon_removals")
 		model.DB.Exec("DELETE FROM system_task_locks")
 		model.DB.Exec("DELETE FROM system_tasks")
 	})

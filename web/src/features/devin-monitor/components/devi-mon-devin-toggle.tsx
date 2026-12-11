@@ -43,8 +43,8 @@ function withDeviMonDisabled(
 ): DeviMonState | undefined {
   const snapshot = state?.snapshot
   if (!snapshot) return state
-  const sameRow = (row: { email: string }) =>
-    row.email.toLowerCase() === email.toLowerCase()
+  const sameRow = (row: { email: string; devin_email?: string }) =>
+    (row.devin_email || row.email).toLowerCase() === email.toLowerCase()
   return {
     ...state,
     snapshot: {
