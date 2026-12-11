@@ -31,7 +31,10 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 import { resolveModelProvider } from '@/lib/model-provider'
 import { cn } from '@/lib/utils'
 
-import { isResponseModelMismatch } from '../lib/response-model'
+import {
+  isResponseModelMismatch,
+  isSameResponseModelName,
+} from '../lib/response-model'
 import type { LogOtherData } from '../types'
 import { DetailRow } from './dialogs/log-detail-layout'
 
@@ -105,11 +108,15 @@ export function ModelBadge(props: ModelBadgeProps) {
     !!(
       props.responseModel &&
       (mismatch ||
-        props.responseModel.returned_model !==
-          props.responseModel.requested_model ||
+        !isSameResponseModelName(
+          props.responseModel.returned_model,
+          props.responseModel.requested_model
+        ) ||
         (props.responseModel.upstream_model &&
-          props.responseModel.upstream_model !==
-            props.responseModel.requested_model))
+          !isSameResponseModelName(
+            props.responseModel.upstream_model,
+            props.responseModel.requested_model
+          )))
     )
 
   if (!hasDetails) {

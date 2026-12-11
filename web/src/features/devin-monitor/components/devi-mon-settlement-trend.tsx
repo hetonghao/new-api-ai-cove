@@ -73,8 +73,18 @@ type TrendPoint = {
  */
 function missingSpans(points: readonly TrendPoint[]) {
   const spans: { from: number; to: number }[] = []
+  const allMissing = points.every((point) => point.price === null)
   let first = -1
   const close = (last: number) => {
+    // A missing run at the very start is not a break between two samples:
+    // it just means the window opened before anything could be measured.
+    // Shading it puts a stray block at the left edge of an otherwise full
+    // chart. The one exception is an entirely empty window, where that band
+    // is the only thing that shows the window was collected at all.
+    if (first === 0 && !allMissing) {
+      first = -1
+      return
+    }
     const from =
       first > 0
         ? (points[first - 1].endAt + points[first].endAt) / 2

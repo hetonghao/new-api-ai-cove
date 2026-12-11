@@ -61,6 +61,8 @@ describe('isResponseModelMismatch', () => {
   })
 
   test.each([
+    ['muse-ember-1.1', 'muse-ember-1.1-free', false],
+    ['muse-ember-1.1-free', 'muse-ember-1.1', false],
     ['gpt-5.6-terra', 'devin/gpt-5-6-terra', false],
     ['gpt-5-6-terra', 'devin/gpt-5.6-terra', false],
     ['gpt-5.6-terra', 'GPT-5-6-TERRA', false],

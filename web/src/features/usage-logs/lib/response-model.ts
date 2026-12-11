@@ -22,6 +22,26 @@ export type ResponseModelObservation = NonNullable<
   LogOtherData['response_model']
 >
 
+function stripFreeSuffix(model: string): string {
+  return model.endsWith('-free') ? model.slice(0, -'-free'.length) : model
+}
+
+/**
+ * Compares two model names for display purposes, with the same equivalence
+ * rule as the mismatch check: case, dot/hyphen and a trailing "-free" tier
+ * suffix are all ignored. An empty name never matches.
+ */
+export function isSameResponseModelName(
+  left: string | undefined,
+  right: string | undefined
+): boolean {
+  const normalize = (value: string) =>
+    stripFreeSuffix(value.toLowerCase().replaceAll('.', '-'))
+  const a = normalize(left ?? '')
+  const b = normalize(right ?? '')
+  return a !== '' && a === b
+}
+
 /**
  * Decide whether an upstream response model deserves a mismatch warning.
  *
@@ -29,22 +49,26 @@ export type ResponseModelObservation = NonNullable<
  * the returned name is
  * compatible when it starts with the requested or upstream model (dated
  * versions, variants), including after a provider path such as
- * "deepseek/deepseek-v4.1-flash". Nothing is stored; every row is judged
- * with the current rule.
+ * "deepseek/deepseek-v4.1-flash". A trailing deployment-tier suffix such as
+ * "-free" is ignored on every side, so "muse-ember-1.1" and
+ * "muse-ember-1.1-free" describe the same model. Nothing is stored; every row
+ * is judged with the current rule.
  */
 export function isResponseModelMismatch(
   observation: ResponseModelObservation | undefined
 ): boolean {
   if (!observation) return false
-  const returned = (observation.returned_model ?? '')
-    .toLowerCase()
-    .replaceAll('.', '-')
+  const returned = stripFreeSuffix(
+    (observation.returned_model ?? '').toLowerCase().replaceAll('.', '-')
+  )
   if (returned.trim() === '') return false
   for (const candidate of [
     observation.requested_model,
     observation.upstream_model,
   ]) {
-    const expected = (candidate ?? '').toLowerCase().replaceAll('.', '-')
+    const expected = stripFreeSuffix(
+      (candidate ?? '').toLowerCase().replaceAll('.', '-')
+    )
     if (expected === '') continue
     if (
       returned.startsWith(expected) ||

@@ -90,7 +90,7 @@ describe('DeviMonSettlementTrend with the real chart', () => {
     )
   })
 
-  it('shades the gap around a single sample without plotting zero', () => {
+  it('shades only the trailing break when the window starts with missing samples', () => {
     const { container } = render(
       <DeviMonSettlementTrend
         pending={false}
@@ -103,8 +103,21 @@ describe('DeviMonSettlementTrend with the real chart', () => {
         ]}
       />
     )
-    expect(spans(container)).toHaveLength(2)
+    // The two leading missing samples are before the first usable interval,
+    // not a break in the curve; only the trailing run gets a band.
+    expect(spans(container)).toHaveLength(1)
     expect(container.querySelectorAll('.recharts-line-dot')).toHaveLength(1)
+  })
+
+  it('draws no span when only the leading intervals are missing', () => {
+    const { container } = render(
+      <DeviMonSettlementTrend
+        pending={false}
+        points={[point(5), point(4), point(3, { revenue_usd: 4 }), point(2, { revenue_usd: 6 })]}
+      />
+    )
+    expect(spans(container)).toHaveLength(0)
+    expect(container.querySelectorAll('.recharts-line-dot')).toHaveLength(2)
   })
 
   it('draws no span when every interval carries a sample', () => {

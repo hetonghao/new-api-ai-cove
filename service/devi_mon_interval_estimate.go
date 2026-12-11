@@ -123,25 +123,37 @@ func deviMonRevenueCoverageIssue(ctx context.Context, row *model.DeviMonSettleme
 			return deviMonUnverifiedRevenue
 		}
 	}
+	// Scan the same interval the revenue quota was written from: the writers
+	// use GetDeviMonRevenueQuota(start_at, end_at), and the two observations
+	// only bound that interval - they are not its edges. The old common-window
+	// check dropped bills that landed after the last observation's start and
+	// before the collection finished, so it could never reproduce the stored
+	// quota and every interval stayed unverified.
 	var quota int64
 	issue := deviMonIncompleteAttribution
 	logCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	covered, err := model.ScanDeviMonBilledEntries(logCtx, outerStart, outerEnd, func(entry model.DeviMonBilledEntry) bool {
+	covered, err := model.ScanDeviMonBilledEntries(logCtx, *row.StartAt, row.EndAt, func(entry model.DeviMonBilledEntry) bool {
 		if ojson.Get(entry.Other, "admin_info.cpa_devin_settlement_unconfirmed").Bool() {
 			return false
 		}
 		if entry.Quota == 0 {
 			return true
 		}
-		if entry.Type != model.LogTypeConsume || entry.Quota < 0 || quota > math.MaxInt64-entry.Quota {
+		switch entry.Type {
+		case model.LogTypeConsume:
+			if entry.Quota < 0 || quota > math.MaxInt64-entry.Quota {
+				return false
+			}
+			quota += entry.Quota
+		case model.LogTypeRefund:
+			if entry.Quota < 0 || quota < math.MinInt64+entry.Quota {
+				return false
+			}
+			quota -= entry.Quota
+		default:
 			return false
 		}
-		if entry.CreatedAt < commonStart || entry.CreatedAt >= commonEnd {
-			issue = deviMonUnverifiedRevenue
-			return false
-		}
-		quota += entry.Quota
 		return true
 	})
 	if err != nil || !covered || row.RevenueQuota == nil || quota != *row.RevenueQuota {

@@ -546,15 +546,21 @@ func TestDeviMonSettlementUsesOnlyComparableIntervalRevenue(t *testing.T) {
 		{name: "credit top-up during rollover", reset: "rollover", topUp: true, issue: "credit_balance_increased", wantQuota: 500000},
 		{name: "mixed resources during rollover", reset: "rollover", mixed: true, issue: "mixed_resource_use", wantQuota: 500000},
 		{name: "credit-only spend with rollover", reset: "rollover", creditOnly: true, wantQuota: 500000},
-		{name: "rollover with a bill outside the observation window", reset: "rollover", outside: time.Minute, issue: deviMonUnverifiedRevenue, wantQuota: 500000},
+		// A bill before the interval belongs to the previous settlement. Both
+		// the quota writer and the coverage check scan from start_at, so it is
+		// excluded on both sides instead of voiding this interval's price.
+		{name: "rollover with a bill from the previous interval", reset: "rollover", outside: time.Minute, wantQuota: 500000},
 		{name: "credit only", creditOnly: true, wantQuota: 500000},
 		{name: "both resources", mixed: true, issue: "mixed_resource_use", wantQuota: 500000},
 		{name: "unverified pool inventory", mixed: true, unpaired: true, issue: "attribution_pool_unverified", wantQuota: 500000},
 		{name: "channel points elsewhere", otherPool: true, issue: "attribution_pool_unverified", wantQuota: 500000},
 		{name: "legacy baseline lacks full pool evidence", oldBaseline: true, issue: "attribution_pool_unverified", wantQuota: 500000},
-		{name: "bill before raw interval", outside: time.Minute, issue: deviMonUnverifiedRevenue, wantQuota: 500000},
-		{name: "bill after the closing reading", outside: time.Hour + time.Minute, issue: deviMonUnverifiedRevenue, wantQuota: 1000000},
-		{name: "refund without comparable usage", refund: true, issue: deviMonIncompleteAttribution, wantQuota: 250000},
+		{name: "bill before the interval belongs to the previous interval", outside: time.Minute, wantQuota: 500000},
+		// A bill after the closing reading is still inside the settlement
+		// interval, and the revenue quota already counts it. The observations
+		// bound when the accounts were seen, not when billing stops.
+		{name: "bill after the closing reading still belongs to the interval", outside: time.Hour + time.Minute, wantQuota: 1000000},
+		{name: "refund reduces net revenue without comparable usage", refund: true, wantQuota: 250000},
 		{name: "refund reduces credit revenue", refund: true, creditOnly: true, wantQuota: 250000},
 		{name: "confirmed zero credit revenue", creditOnly: true, zeroCharge: true},
 		{name: "unconfirmed debit leaves credit revenue unknown", mixed: true, unconfirmed: true, issue: deviMonIncompleteAttribution, wantQuota: 500000},

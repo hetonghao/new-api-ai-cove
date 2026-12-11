@@ -88,6 +88,31 @@ func TestResponseModelComparisonAndLog(t *testing.T) {
 	}
 }
 
+func TestResponseModelFreeSuffixIsIgnored(t *testing.T) {
+	for _, tc := range []struct {
+		name, requested, upstream, returned string
+		mismatch                          bool
+	}{
+		{name: "same model with free suffix", requested: "muse-ember-1.1", upstream: "muse-ember-1.1", returned: "muse-ember-1.1-free"},
+		{name: "free suffix on the upstream model", requested: "muse-ember-1.1", upstream: "muse-ember-1.1-free", returned: "muse-ember-1.1-free"},
+		{name: "free suffix stripped from the returned model", requested: "muse-ember-1.1-free", returned: "muse-ember-1.1"},
+		{name: "different model with free suffix still warns", requested: "muse-ember-1.1", returned: "muse-other-1.1-free", mismatch: true},
+		{name: "free inside a longer variant stays a compatible prefix", requested: "muse-ember-1.1", returned: "muse-ember-1.1-free-pro"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{
+				OriginModelName: tc.requested,
+				ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: tc.upstream},
+			}
+			info.ObserveResponseModel(tc.returned)
+			require.NotNil(t, info.ResponseModel)
+			assert.Equal(t, tc.mismatch, info.ResponseModel.Mismatch())
+			assert.False(t, info.ResponseModel.Alias)
+			assert.Equal(t, tc.returned, info.ResponseModel.ReturnedModel)
+		})
+	}
+}
+
 func TestResponseModelLogOmitsUnchangedModel(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

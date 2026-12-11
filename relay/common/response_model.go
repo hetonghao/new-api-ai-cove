@@ -13,8 +13,20 @@ type ResponseModel struct {
 	Alias          bool   `json:"alias,omitempty"`
 }
 
+const responseModelFreeSuffix = "-free"
+
 func normalizeResponseModelName(model string) string {
-	return strings.ReplaceAll(strings.ToLower(model), ".", "-")
+	return stripFreeSuffix(strings.ReplaceAll(strings.ToLower(model), ".", "-"))
+}
+
+// stripFreeSuffix removes the deployment-tier suffix providers add to the same
+// model, such as requested "muse-ember-1.1" and returned "muse-ember-1.1-free".
+// Only an exact "-free" tail is removed; names that merely contain it stay intact.
+func stripFreeSuffix(model string) string {
+	if strings.HasSuffix(model, responseModelFreeSuffix) {
+		return model[:len(model)-len(responseModelFreeSuffix)]
+	}
+	return model
 }
 
 // matches reports whether an upstream declaration is compatible with the

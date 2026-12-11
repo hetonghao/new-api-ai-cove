@@ -376,6 +376,25 @@ it.each([false, true])(
   }
 )
 
+it('does not open details for a -free tier suffix on the same model', async () => {
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  render(
+    <ModelBadge
+      modelName='muse-ember-1.1'
+      responseModel={{
+        requested_model: 'muse-ember-1.1',
+        upstream_model: 'muse-ember-1.1-free',
+        returned_model: 'muse-ember-1.1-free',
+      }}
+    />
+  )
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByText('muse-ember-1.1'))
+  expect(copy).toHaveBeenCalledWith('muse-ember-1.1')
+  expect(screen.queryByText('Upstream Model')).not.toBeInTheDocument()
+  expect(screen.queryByText('muse-ember-1.1-free')).not.toBeInTheDocument()
+})
+
 it('keeps mapped model details available when the response matches the upstream model', async () => {
   const user = userEvent.setup()
   render(
