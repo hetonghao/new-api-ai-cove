@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
 
+import type { ChannelKeyPolicy } from './lib/channel-form'
+
 // ============================================================================
 // Channel Schema & Types
 // ============================================================================
@@ -272,13 +274,6 @@ export interface CopyChannelResponse {
 // ============================================================================
 // Multi-Key Management Types
 // ============================================================================
-
-export interface ChannelKeyPolicy {
-  name: string
-  priority: number
-  weight: number
-  skip_auto_disable: boolean
-}
 
 export interface KeyStatus {
   key_ref?: string

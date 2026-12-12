@@ -2043,7 +2043,7 @@ func ManageMultiKeys(c *gin.Context) {
 			}
 
 			// Create key preview (first 10 chars); a plugin credential shows its label.
-			keyPreview := key
+			keyPreview := "••••"
 			if preview, ok := service.PluginCredentialPreview(key); ok {
 				keyPreview = preview
 			} else if len(key) > 10 {

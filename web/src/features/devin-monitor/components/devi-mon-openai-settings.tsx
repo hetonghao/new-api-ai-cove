@@ -107,7 +107,6 @@ export function DeviMonOpenAISettings(props: {
     limitValue === savedLimit
 
   const refresh = () => {
-    void client.invalidateQueries({ queryKey: deviMonOpenAIAccountsKey })
     void client.invalidateQueries({ queryKey: deviMonQueryKey })
   }
 

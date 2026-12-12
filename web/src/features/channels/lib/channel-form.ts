@@ -47,6 +47,15 @@ import { supportsResponsesWebSocket } from './responses-websocket'
 // Form Validation Schema
 // ============================================================================
 
+export const channelKeyPolicySchema = z.object({
+  name: z.string().trim().max(64),
+  priority: z.number().int().min(0).max(10000),
+  weight: z.number().int().min(1).max(10000),
+  skip_auto_disable: z.boolean(),
+})
+
+export type ChannelKeyPolicy = z.infer<typeof channelKeyPolicySchema>
+
 const SUPPORTED_PROXY_PROTOCOLS = new Set([
   'http:',
   'https:',

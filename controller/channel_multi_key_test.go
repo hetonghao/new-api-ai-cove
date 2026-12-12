@@ -74,6 +74,7 @@ func TestMultiKeyEnableRestoresOnlyExhaustedChannels(t *testing.T) {
 		}
 		list := MultiKeyManageRequest{Action: "get_key_status"}
 		key := manage(list).Keys[2]
+		assert.NotContains(t, key.KeyPreview, "gamma")
 		policy := model.ChannelKeyPolicy{Name: "primary", Weight: 70, Priority: 10, SkipAutoDisable: true}
 		manage(MultiKeyManageRequest{Action: "update_key_policy", KeyIndex: &key.Index, KeyRef: key.KeyRef, Policy: &policy})
 		manage(MultiKeyManageRequest{Action: "update_key_retries", Retries: common.GetPointer(2)})

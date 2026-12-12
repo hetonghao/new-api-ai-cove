@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw, Trash2, Power, PowerOff } from 'lucide-react'
 import { useState, useEffect, useRef } from 'react'
+import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -80,6 +82,10 @@ import {
   isDestructiveAction,
 } from '../../lib'
 import { formatChannelBalanceSummary } from '../../lib/channel-balance'
+import {
+  channelKeyPolicySchema,
+  type ChannelKeyPolicy,
+} from '../../lib/channel-form'
 import type {
   KeyStatus,
   MultiKeyConfirmAction,
@@ -137,7 +143,6 @@ export function MultiKeyManageDialog({
   const [editing, setEditing] = useState<KeyStatus | null>(null)
   const [retryLimit, setRetryLimit] = useState<number | null>(null)
   const [retryDraft, setRetryDraft] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
   const requestVersion = useRef(0)
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
@@ -226,10 +231,9 @@ export function MultiKeyManageDialog({
     }
   }
 
-  const saveSettings = async (params: MultiKeyManageParams) => {
-    setSaving(true)
-    try {
-      const response = await manageMultiKeys(params)
+  const { mutate: saveSettings, isPending: saving } = useMutation({
+    mutationFn: (params: MultiKeyManageParams) => manageMultiKeys(params),
+    onSuccess: async (response, params) => {
       if (!response.success) {
         handleServerError(response, t('Operation failed'))
         return
@@ -242,12 +246,9 @@ export function MultiKeyManageDialog({
       void queryClient.invalidateQueries({ queryKey: deviMonChannelKeysQuery })
       toast.success(t('Operation successful'))
       await loadKeyStatus()
-    } catch (error) {
-      handleServerError(error, t('Operation failed'))
-    } finally {
-      setSaving(false)
-    }
-  }
+    },
+    onError: (error) => handleServerError(error, t('Operation failed')),
+  })
 
   const handleStatusFilterChange = (value: string) => {
     const newFilter = value === 'all' ? null : Number.parseInt(value)
@@ -596,7 +597,7 @@ export function MultiKeyManageDialog({
                         </div>
                         <div className='text-muted-foreground text-xs'>
                           {key.policy?.name && `#${key.index + 1} · `}
-                          {key.key_preview}
+                          {sensitiveVisible && key.key_preview}
                         </div>
                       </div>
                     ),
@@ -766,6 +767,7 @@ export function MultiKeyManageDialog({
       {editing?.policy && (
         <KeyPolicyEditor
           item={editing}
+          preview={sensitiveVisible ? editing.key_preview : undefined}
           saving={saving}
           onClose={() => setEditing(null)}
           onSave={(policy) =>
@@ -797,22 +799,18 @@ export function MultiKeyManageDialog({
 
 function KeyPolicyEditor(props: {
   item: KeyStatus
+  preview?: string
   saving: boolean
   onClose: () => void
-  onSave: (policy: NonNullable<KeyStatus['policy']>) => void
+  onSave: (policy: ChannelKeyPolicy) => void
 }) {
   const { t } = useTranslation()
-  const [name, setName] = useState(props.item.policy?.name ?? '')
-  const [priority, setPriority] = useState(
-    String(props.item.policy?.priority ?? 0)
-  )
-  const [weight, setWeight] = useState(String(props.item.policy?.weight ?? 1))
-  const [autoDisable, setAutoDisable] = useState(
-    !props.item.policy?.skip_auto_disable
-  )
-  const validPriority = /^\d+$/.test(priority) && Number(priority) <= 10000
-  const validWeight =
-    /^\d+$/.test(weight) && Number(weight) > 0 && Number(weight) <= 10000
+  const form = useForm<ChannelKeyPolicy>({
+    resolver: zodResolver(channelKeyPolicySchema),
+    mode: 'onChange',
+    defaultValues: props.item.policy,
+  })
+  const { errors, isValid } = form.formState
   return (
     <Dialog
       open
@@ -820,7 +818,7 @@ function KeyPolicyEditor(props: {
         if (!next && !props.saving) props.onClose()
       }}
       title={`${t('Channel key')} #${props.item.index + 1}`}
-      description={props.item.key_preview}
+      description={props.preview}
       contentClassName='sm:max-w-md'
       bodyClassName='space-y-4'
       footer={
@@ -834,82 +832,84 @@ function KeyPolicyEditor(props: {
             {t('Cancel')}
           </Button>
           <Button
-            type='button'
-            disabled={props.saving || !validWeight || !validPriority}
-            onClick={() =>
-              props.onSave({
-                name: name.trim(),
-                priority: Number(priority),
-                weight: Number(weight),
-                skip_auto_disable: !autoDisable,
-              })
-            }
+            type='submit'
+            form='channel-key-policy'
+            disabled={props.saving || !isValid}
           >
             {props.saving ? t('Saving...') : t('Save changes')}
           </Button>
         </>
       }
     >
-      <Field>
-        <FieldLabel htmlFor='channel-key-name'>{t('Name')}</FieldLabel>
-        <Input
-          id='channel-key-name'
-          maxLength={64}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </Field>
-      <div className='grid grid-cols-2 gap-3'>
+      <form
+        id='channel-key-policy'
+        className='space-y-4'
+        onSubmit={form.handleSubmit(props.onSave)}
+      >
         <Field>
-          <FieldLabel htmlFor='channel-key-priority'>
-            {t('Priority')}
-          </FieldLabel>
+          <FieldLabel htmlFor='channel-key-name'>{t('Name')}</FieldLabel>
           <Input
-            type='number'
-            min={0}
-            max={10000}
-            id='channel-key-priority'
-            aria-invalid={!validPriority}
-            value={priority}
-            onChange={(event) => setPriority(event.target.value)}
+            id='channel-key-name'
+            maxLength={64}
+            {...form.register('name')}
           />
         </Field>
-        <Field>
-          <FieldLabel htmlFor='channel-key-weight'>{t('Weight')}</FieldLabel>
-          <Input
-            type='number'
-            min={1}
-            max={10000}
-            id='channel-key-weight'
-            aria-invalid={!validWeight}
-            value={weight}
-            onChange={(event) => setWeight(event.target.value)}
-          />
-        </Field>
-      </div>
-      {(!validPriority || !validWeight) && (
-        <p className='text-destructive text-xs' role='alert'>
-          {t('Priority must be 0–10000 and weight 1–10000.')}
-        </p>
-      )}
-      <FieldDescription>
-        {t(
-          'Higher priority goes first. Weight only affects the first pick within a tier.'
+        <div className='grid grid-cols-2 gap-3'>
+          <Field>
+            <FieldLabel htmlFor='channel-key-priority'>
+              {t('Priority')}
+            </FieldLabel>
+            <Input
+              type='number'
+              min={0}
+              max={10000}
+              id='channel-key-priority'
+              aria-invalid={Boolean(errors.priority)}
+              {...form.register('priority', { valueAsNumber: true })}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor='channel-key-weight'>{t('Weight')}</FieldLabel>
+            <Input
+              type='number'
+              min={1}
+              max={10000}
+              id='channel-key-weight'
+              aria-invalid={Boolean(errors.weight)}
+              {...form.register('weight', { valueAsNumber: true })}
+            />
+          </Field>
+        </div>
+        {(errors.priority || errors.weight) && (
+          <p className='text-destructive text-xs' role='alert'>
+            {t('Priority must be 0–10000 and weight 1–10000.')}
+          </p>
         )}
-      </FieldDescription>
-      <div className='flex items-center justify-between gap-2'>
-        <FieldLabel htmlFor='key-auto-disable'>
-          {t('Auto-disable channel')}
-        </FieldLabel>
-        <Switch
-          id='key-auto-disable'
-          checked={autoDisable}
-          onCheckedChange={setAutoDisable}
-        />
-      </div>
-      <FieldDescription>
-        {t('Requires global auto-disable and this channel option.')}
-      </FieldDescription>
+        <FieldDescription>
+          {t(
+            'Higher priority goes first. Weight only affects the first pick within a tier.'
+          )}
+        </FieldDescription>
+        <div className='flex items-center justify-between gap-2'>
+          <FieldLabel htmlFor='key-auto-disable'>
+            {t('Auto-disable channel')}
+          </FieldLabel>
+          <Controller
+            control={form.control}
+            name='skip_auto_disable'
+            render={({ field }) => (
+              <Switch
+                id='key-auto-disable'
+                checked={!field.value}
+                onCheckedChange={(checked) => field.onChange(!checked)}
+              />
+            )}
+          />
+        </div>
+        <FieldDescription>
+          {t('Requires global auto-disable and this channel option.')}
+        </FieldDescription>
+      </form>
     </Dialog>
   )
 }
