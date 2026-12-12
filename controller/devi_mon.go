@@ -34,7 +34,12 @@ func GetDeviMonSnapshot(c *gin.Context) {
 }
 
 func GetDeviMonSettlementSummary(c *gin.Context) {
-	summary, err := service.GetDeviMonSettlementSummary(c.Request.Context(), c.Query("window"), time.Now())
+	var window service.DeviMonSettlementWindow
+	if err := c.ShouldBindQuery(&window); err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	summary, err := service.GetDeviMonSettlementSummary(c.Request.Context(), window, time.Now())
 	if errors.Is(err, service.ErrDeviMonSettlementWindow) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
@@ -49,11 +54,17 @@ func GetDeviMonSettlementSummary(c *gin.Context) {
 
 func GetDeviMonSettlementHistory(c *gin.Context) {
 	page := common.GetPageQuery(c)
-	if page.Page < 1 || page.PageSize < 1 || page.Page > math.MaxInt/page.PageSize {
+	var window service.DeviMonSettlementWindow
+	if c.ShouldBindQuery(&window) != nil || page.Page < 1 || page.PageSize < 1 || page.Page > math.MaxInt/page.PageSize {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
-	rows, total, err := model.ListDeviMonSettlements(c.Request.Context(), page.GetStartIdx(), page.GetPageSize())
+	bounds, err := window.Bounds(time.Now())
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	rows, total, err := bounds.List(c.Request.Context(), page.GetStartIdx(), page.GetPageSize())
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("failed to load Devin settlement history: %v", err))
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to query statistics"))

@@ -18,7 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosAdapter } from 'axios'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -191,15 +198,17 @@ type Server = {
   readonly pages?: readonly (readonly Record<string, unknown>[])[]
   readonly total?: number
   readonly reads?: string[]
+  readonly requests?: { url: string; params: unknown }[]
 }
 
 function serve(server: Server = {}) {
   api.defaults.adapter = (async (config) => {
     const url = config.url ?? ''
     server.reads?.push(`${config.method ?? 'get'} ${url}`)
+    server.requests?.push({ url, params: config.params })
     let data: unknown
     if (url.endsWith('/settlements/summary')) {
-      data = summary(server.summary)
+      data = summary({ window: config.params?.window, ...server.summary })
     } else if (url.endsWith('/settlements/history')) {
       const requestedPage = Number(config.params?.p ?? 1)
       const pages = server.pages
@@ -410,6 +419,117 @@ describe('settlement history panel', () => {
     expect(
       pager.getByRole('button', { name: 'Go to next page' })
     ).toBeDisabled()
+  })
+
+  it('applies local times to the full trend and each history page, resetting pagination when the range changes', async () => {
+    const requests: { url: string; params: unknown }[] = []
+    serve({ requests, total: 21, pages: twoPagesOfRecords() })
+    renderPanel()
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Go to next page' })
+    )
+    await screen.findByText('2 / 2')
+    const custom = screen.getByRole('button', { name: 'Custom' })
+    await user.click(custom)
+    fireEvent.change(screen.getByLabelText('Start Time'), {
+      target: { value: '2026-10-02T08:30:12' },
+    })
+    fireEvent.change(screen.getByLabelText('End Time'), {
+      target: { value: '2026-10-12T17:45:56' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await screen.findByText('1 / 2')
+    expect(await screen.findByTestId('trend-chart')).toBeVisible()
+    expect(custom).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByText('2026-10-02 08:30:12 → 2026-10-12 17:45:56')
+    ).toBeVisible()
+    const range = {
+      window: 'custom',
+      start_timestamp: new Date(2026, 9, 2, 8, 30, 12).getTime() / 1000,
+      end_timestamp: new Date(2026, 9, 12, 17, 45, 56).getTime() / 1000,
+    }
+    expect(requests).toContainEqual({
+      url: '/api/devin-monitor/settlements/summary',
+      params: range,
+    })
+    const history = '/api/devin-monitor/settlements/history'
+    expect(requests).toContainEqual({
+      url: history,
+      params: { ...range, p: 1, page_size: 20 },
+    })
+    await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+    await screen.findByText('2 / 2')
+    expect(requests).toContainEqual({
+      url: history,
+      params: { ...range, p: 2, page_size: 20 },
+    })
+    await user.click(screen.getByRole('button', { name: 'Last 7 days' }))
+    await screen.findByText('1 / 2')
+    expect(custom).toHaveAttribute('aria-pressed', 'false')
+    expect(requests).toContainEqual({
+      url: history,
+      params: { window: '7d', p: 1, page_size: 20 },
+    })
+  })
+
+  it('keeps the active range when a draft is incomplete, reversed or dismissed', async () => {
+    const reads: string[] = []
+    serve({ reads })
+    renderPanel()
+    const user = userEvent.setup()
+    await screen.findByRole('table')
+    const before = reads.length
+    const custom = screen.getByRole('button', { name: 'Custom' })
+    await user.click(custom)
+    const start = screen.getByLabelText('Start Time')
+    const end = screen.getByLabelText('End Time')
+    const confirm = screen.getByRole('button', { name: 'Confirm' })
+    fireEvent.change(start, { target: { value: '' } })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(start, { target: { value: '2026-10-02T08:30' } })
+    fireEvent.change(end, { target: { value: '2026-10-02T08:30' } })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(end, { target: { value: '2026-10-01T08:30' } })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'End time must be after start time'
+    )
+    expect(confirm).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(custom).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.getByRole('button', { name: 'Last 24 hours' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(reads).toHaveLength(before)
+  })
+
+  it('updates the clipping notice and records when one custom range replaces another', async () => {
+    serve({ summary: { issues: ['window_start_clipped'] } })
+    renderPanel()
+    const user = userEvent.setup()
+    const pick = async (start: string) => {
+      await user.click(screen.getByRole('button', { name: 'Custom' }))
+      fireEvent.change(screen.getByLabelText('Start Time'), {
+        target: { value: start },
+      })
+      fireEvent.change(screen.getByLabelText('End Time'), {
+        target: { value: '2026-10-02T12:00' },
+      })
+      await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    }
+    await pick('2026-10-02T08:30')
+    expect(await screen.findByText(/excluded from the totals/)).toBeVisible()
+    expect(await screen.findByRole('table')).toBeVisible()
+
+    serve({ summary: { latest: null, trend: [] }, items: [] })
+    await pick('2026-10-02T11:59')
+    expect(
+      await screen.findByText('No records found. Try adjusting your filters.')
+    ).toBeVisible()
+    expect(screen.queryByText(/excluded from the totals/)).toBeNull()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByTestId('trend-chart')).toBeNull()
   })
 
   it('opens from the weekly icon and returns to the monitor', async () => {

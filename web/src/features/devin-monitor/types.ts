@@ -287,7 +287,7 @@ const nullableNumber = z.number().nullable()
 const nullableTimestamp = z.number().int().nullable()
 
 export const deviMonSettlementSummarySchema = z.object({
-  window: z.enum(['24h', '7d']),
+  window: z.enum(['24h', '7d', 'custom']),
   // A rolling backend may omit the array while versions differ.
   trend: z.array(deviMonSettlementPricePointSchema).optional(),
   window_start_at: z.number().int(),
@@ -337,4 +337,7 @@ export const deviMonSettlementSummarySchema = z.object({
 export type DeviMonSettlementSummary = z.infer<
   typeof deviMonSettlementSummarySchema
 >
-export type DeviMonSettlementWindow = '24h' | '7d'
+export type DeviMonSettlementWindow =
+  | '24h'
+  | '7d'
+  | { readonly start_timestamp: number; readonly end_timestamp: number }

@@ -9031,7 +9031,7 @@
     "No collection has been recorded yet.": "还没有任何采集记录。",
     "No collection interval falls inside this window.": "本窗口内没有采集区间。",
     "Only the first baseline collection exists in this window.": "本窗口内只有首轮基线采集。",
-    "The first interval in this window starts before the window.": "本窗口首个区间起点早于窗口。",
+    "The earliest interval started before the selected range and is excluded from the totals.": "最早一条记录的采集区间跨过了所选起点，仅展示明细，不计入汇总。",
     "Billed revenue does not cover the whole window.": "计费收入未覆盖整个窗口。",
     "Last valid balance at": "上次有效余额时间",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "本页 {{total}} 条记录中有 {{shown}} 条落在所选范围内。",

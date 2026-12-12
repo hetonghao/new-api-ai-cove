@@ -9031,7 +9031,7 @@
     "No collection has been recorded yet.": "Записей сбора ещё нет.",
     "No collection interval falls inside this window.": "В периоде нет интервалов сбора.",
     "Only the first baseline collection exists in this window.": "В периоде есть только первый базовый сбор.",
-    "The first interval in this window starts before the window.": "Первый интервал периода начинается раньше окна.",
+    "The earliest interval started before the selected range and is excluded from the totals.": "Первый интервал начался до выбранного периода и не учитывается в итогах.",
     "Billed revenue does not cover the whole window.": "Выручка не покрывает весь период.",
     "Last valid balance at": "Последний действительный баланс",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} из {{total}} записей страницы попадают в выбранный период.",

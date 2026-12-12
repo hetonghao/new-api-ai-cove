@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
@@ -93,6 +94,21 @@ func TestDeviMonSettlementDatabaseMatrix(t *testing.T) {
 			require.NotNil(t, observed)
 			require.Equal(t, now-1, observed.BalanceObservedAt)
 			require.Equal(t, 80.0, *observed.WeeklyRemainingPoints)
+			bounds := DeviMonSettlementRange{StartAt: now - 60, EndAt: now}
+			latest, err = bounds.Latest(ctx)
+			require.NoError(t, err)
+			require.NotNil(t, latest)
+			assert.Equal(t, task.TaskID, latest.TaskID)
+			rows, total, err = bounds.List(ctx, 0, 1)
+			require.NoError(t, err)
+			assert.EqualValues(t, 1, total)
+			require.Len(t, rows, 1)
+			assert.Equal(t, task.TaskID, rows[0].TaskID)
+			bounds = DeviMonSettlementRange{StartAt: now, EndAt: now + 1}
+			rows, err = bounds.Intervals(ctx)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, next.TaskID, rows[0].TaskID)
 		})
 	}
 }

@@ -11,7 +11,37 @@ import (
 	"github.com/QuantumNous/new-api/model"
 )
 
-var ErrDeviMonSettlementWindow = errors.New("settlement window must be 24h or 7d")
+var ErrDeviMonSettlementWindow = errors.New("invalid settlement time range")
+
+type DeviMonSettlementWindow struct {
+	Window string `form:"window"`
+	Start  *int64 `form:"start_timestamp"`
+	End    *int64 `form:"end_timestamp"`
+}
+
+func (w DeviMonSettlementWindow) Bounds(now time.Time) (model.DeviMonSettlementRange, error) {
+	if w.Window == "custom" {
+		if w.Start == nil || w.End == nil || *w.Start <= 0 || *w.End <= *w.Start {
+			return model.DeviMonSettlementRange{}, ErrDeviMonSettlementWindow
+		}
+		return model.DeviMonSettlementRange{StartAt: *w.Start, EndAt: *w.End}, nil
+	}
+	if w.Start != nil || w.End != nil {
+		return model.DeviMonSettlementRange{}, ErrDeviMonSettlementWindow
+	}
+	var period time.Duration
+	switch w.Window {
+	case "":
+		return model.DeviMonSettlementRange{}, nil
+	case "24h":
+		period = 24 * time.Hour
+	case "7d":
+		period = 7 * 24 * time.Hour
+	default:
+		return model.DeviMonSettlementRange{}, ErrDeviMonSettlementWindow
+	}
+	return model.DeviMonSettlementRange{StartAt: now.Add(-period).Unix(), EndAt: now.Unix()}, nil
+}
 
 type DeviMonSettlementSummary struct {
 	Trend                        []DeviMonPricePoint      `json:"trend"`
@@ -92,18 +122,22 @@ func (coverage *deviMonWindowCoverage) total() *float64 {
 	return &coverage.sum
 }
 
-func GetDeviMonSettlementSummary(ctx context.Context, window string, now time.Time) (DeviMonSettlementSummary, error) {
-	period := 24 * time.Hour
-	switch window {
-	case "", "24h":
-		window = "24h"
-	case "7d":
-		period = 7 * 24 * time.Hour
-	default:
-		return DeviMonSettlementSummary{}, ErrDeviMonSettlementWindow
+func GetDeviMonSettlementSummary(ctx context.Context, filter DeviMonSettlementWindow, now time.Time) (DeviMonSettlementSummary, error) {
+	if filter.Window == "" {
+		filter.Window = "24h"
 	}
-	from, to := now.Add(-period).Unix(), now.Unix()
-	latest, err := model.GetLatestDeviMonSettlement(ctx)
+	bounds, err := filter.Bounds(now)
+	if err != nil {
+		return DeviMonSettlementSummary{}, err
+	}
+	var balanceRange model.DeviMonSettlementRange
+	if filter.Window == "custom" {
+		balanceRange = bounds
+		if bounds.EndAt < now.Unix() {
+			now = time.Unix(bounds.EndAt, 0).In(now.Location())
+		}
+	}
+	latest, err := balanceRange.Latest(ctx)
 	if err != nil {
 		return DeviMonSettlementSummary{}, err
 	}
@@ -111,18 +145,20 @@ func GetDeviMonSettlementSummary(ctx context.Context, window string, now time.Ti
 	if latest != nil {
 		var readings []deviMonSettlementObservation
 		latest.PoolMatched = latest.PoolMatched && common.Unmarshal(latest.Observations, &readings) == nil && deviMonSameObservedPool(deviMonPairedReads(readings), deviMonPairedReads(readings))
-		rows, err = model.GetDeviMonSettlementWindow(ctx, from, min(to, latest.EndAt))
+		intervals := bounds
+		intervals.EndAt = min(bounds.EndAt, latest.EndAt)
+		rows, err = intervals.Intervals(ctx)
 		if err != nil {
 			return DeviMonSettlementSummary{}, err
 		}
 	}
-	summary := summarizeDeviMonSettlements(window, from, to, latest, rows)
+	summary := summarizeDeviMonSettlements(filter.Window, bounds.StartAt, bounds.EndAt, latest, rows)
 	if latest != nil && latest.BalanceObservedAt == 0 {
 		observed, err := model.GetLastObservedDeviMonBalance(ctx, latest.EndAt)
 		if err != nil {
 			return DeviMonSettlementSummary{}, err
 		}
-		if observed != nil {
+		if observed != nil && observed.BalanceObservedAt > balanceRange.StartAt {
 			summary.BalanceObservedAt = &observed.BalanceObservedAt
 			summary.WeeklyRemainingPoints, summary.CreditRemaining = observed.WeeklyRemainingPoints, observed.CreditRemaining
 			summary.Issues = append(summary.Issues, "balance_stale")

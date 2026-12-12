@@ -9031,7 +9031,7 @@
     "No collection has been recorded yet.": "No collection has been recorded yet.",
     "No collection interval falls inside this window.": "No collection interval falls inside this window.",
     "Only the first baseline collection exists in this window.": "Only the first baseline collection exists in this window.",
-    "The first interval in this window starts before the window.": "The first interval in this window starts before the window.",
+    "The earliest interval started before the selected range and is excluded from the totals.": "The earliest interval started before the selected range and is excluded from the totals.",
     "Billed revenue does not cover the whole window.": "Billed revenue does not cover the whole window.",
     "Last valid balance at": "Last valid balance at",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} of {{total}} records on this page fall inside the selected range.",

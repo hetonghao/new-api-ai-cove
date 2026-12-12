@@ -1,6 +1,7 @@
 package router
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -65,12 +67,22 @@ func TestDeviMonSettlementsRequireRootAndKeepSummaryIndependentOfPaging(t *testi
 	require.Equal(t, []string{"no_history"}, before.Issues)
 	require.Equal(t, http.StatusBadRequest, request("summary?window=forever", root).Code)
 	require.Equal(t, http.StatusBadRequest, request("history?p=-1", root).Code)
+	for _, params := range []string{
+		"window=custom", "window=custom&start_timestamp=1", "window=custom&end_timestamp=5",
+		"window=custom&start_timestamp=abc&end_timestamp=5", "window=custom&start_timestamp=-1&end_timestamp=5",
+		"window=custom&start_timestamp=5&end_timestamp=5", "window=custom&start_timestamp=6&end_timestamp=5",
+		"window=7d&start_timestamp=1&end_timestamp=5", "start_timestamp=1&end_timestamp=5",
+	} {
+		for _, endpoint := range []string{"summary", "history"} {
+			assert.Equal(t, http.StatusBadRequest, request(endpoint+"?"+params, root).Code, params)
+		}
+	}
 	now := time.Now().Unix()
 	olderStart, newStart := now-49*3600, now-60
 	olderEnd, newEnd := now-48*3600, now-30
 	olderRevenue, zero, remaining := 12.0, 0.0, 95.0
 	require.NoError(t, db.Create(&[]model.DeviMonSettlement{
-		{TaskID: "older", StartAt: &olderStart, EndAt: olderEnd, RevenueUSD: &olderRevenue, Status: "partial", Issues: []string{model.DeviMonGPTRevenueScope}},
+		{TaskID: "older", StartAt: &olderStart, EndAt: olderEnd, RevenueUSD: &olderRevenue, Status: "partial", BalanceObservedAt: olderEnd - 1, Issues: []string{model.DeviMonGPTRevenueScope}},
 		{TaskID: "latest", StartAt: &newStart, EndAt: newEnd, RevenueUSD: &zero, Status: "complete",
 			BalanceObservedAt: newEnd - 1, WeeklyRemainingPoints: &remaining, Observations: []byte("hidden"), Issues: []string{model.DeviMonGPTRevenueScope}},
 	}).Error)
@@ -82,7 +94,30 @@ func TestDeviMonSettlementsRequireRootAndKeepSummaryIndependentOfPaging(t *testi
 	require.Equal(t, 12.0, *weekly.RevenueUSD)
 	require.Equal(t, 95.0, *daily.WeeklyRemainingPoints)
 	require.Equal(t, daily.BalanceObservedAt, weekly.BalanceObservedAt)
-	for _, test := range []struct{ query, task string }{{"?p=1&page_size=1", "latest"}, {"?p=2&page_size=1", "older"}} {
+	custom := fmt.Sprintf("window=custom&start_timestamp=%d&end_timestamp=%d", olderStart, olderEnd)
+	historical := summary("summary?" + custom)
+	assert.Equal(t, "custom", historical.Window)
+	assert.Equal(t, olderStart, historical.WindowStartAt)
+	assert.Equal(t, olderEnd, historical.WindowEndAt)
+	assert.Equal(t, &olderRevenue, historical.RevenueUSD)
+	require.Len(t, historical.Trend, 1)
+	assert.Equal(t, olderEnd, historical.Trend[0].EndAt)
+	require.NotNil(t, historical.Latest)
+	assert.Equal(t, "older", historical.Latest.TaskID)
+	assert.Nil(t, historical.WeeklyRemainingPoints)
+	empty := fmt.Sprintf("window=custom&start_timestamp=%d&end_timestamp=%d", olderEnd, newStart)
+	gap := summary("summary?" + empty)
+	assert.Empty(t, gap.Trend)
+	assert.Nil(t, gap.Latest)
+	assert.Nil(t, gap.RevenueUSD)
+	for _, test := range []struct {
+		query, task string
+		total       int
+	}{
+		{"?p=1&page_size=1", "latest", 2}, {"?p=2&page_size=1", "older", 2},
+		{"?window=24h", "latest", 1}, {"?window=7d&p=2&page_size=1", "older", 2},
+		{"?" + custom, "older", 1}, {"?" + empty, "", 0},
+	} {
 		res := request("history"+test.query, root)
 		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
 		var body struct {
@@ -92,7 +127,11 @@ func TestDeviMonSettlementsRequireRootAndKeepSummaryIndependentOfPaging(t *testi
 			} `json:"data"`
 		}
 		require.NoError(t, common.Unmarshal(res.Body.Bytes(), &body))
-		require.Equal(t, 2, body.Data.Total)
+		assert.Equal(t, test.total, body.Data.Total, test.query)
+		if test.total == 0 {
+			assert.Empty(t, body.Data.Items)
+			continue
+		}
 		require.Len(t, body.Data.Items, 1)
 		require.Equal(t, test.task, body.Data.Items[0].TaskID)
 		require.NotContains(t, res.Body.String(), "observations")

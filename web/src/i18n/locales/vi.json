@@ -9031,7 +9031,7 @@
     "No collection has been recorded yet.": "Chưa có bản ghi thu thập nào.",
     "No collection interval falls inside this window.": "Không có khoảng thu thập nào trong phạm vi này.",
     "Only the first baseline collection exists in this window.": "Chỉ có lần thu thập mốc đầu tiên trong phạm vi này.",
-    "The first interval in this window starts before the window.": "Khoảng đầu tiên bắt đầu trước phạm vi này.",
+    "The earliest interval started before the selected range and is excluded from the totals.": "Khoảng thu thập đầu tiên bắt đầu trước thời gian đã chọn nên không được tính vào tổng.",
     "Billed revenue does not cover the whole window.": "Doanh thu không bao phủ toàn bộ khoảng thời gian.",
     "Last valid balance at": "Số dư hợp lệ gần nhất lúc",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} trong {{total}} bản ghi của trang này nằm trong phạm vi đã chọn.",

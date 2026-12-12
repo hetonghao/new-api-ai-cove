@@ -59,8 +59,12 @@ export const deviMonChannelKeysQuery = [
 ] as const
 export const deviMonSettlementSummaryKey = (window: DeviMonSettlementWindow) =>
   ['devin-monitor', 'settlements', 'summary', window] as const
-export const deviMonSettlementHistoryKey = (page: number, pageSize: number) =>
-  ['devin-monitor', 'settlements', 'history', page, pageSize] as const
+export const deviMonSettlementHistoryKey = (
+  window: DeviMonSettlementWindow,
+  page: number,
+  pageSize: number
+) =>
+  ['devin-monitor', 'settlements', 'history', window, page, pageSize] as const
 
 export async function getDeviMonInventory(signal?: AbortSignal) {
   const response = await api.get<unknown>(`${BASE_PATH}/accounts/devin`, {
@@ -298,12 +302,18 @@ export async function saveDeviMonSettings(settings: DeviMonSettings) {
   return deviMonData(response.data, deviMonSettingsSchema)
 }
 
+function settlementWindowParams(window: DeviMonSettlementWindow) {
+  return typeof window === 'string'
+    ? { window }
+    : { window: 'custom', ...window }
+}
+
 export async function getDeviMonSettlementSummary(
   window: DeviMonSettlementWindow,
   signal?: AbortSignal
 ) {
   const response = await api.get<unknown>(`${BASE_PATH}/settlements/summary`, {
-    params: { window },
+    params: settlementWindowParams(window),
     signal,
     disableDuplicate: true,
   })
@@ -311,12 +321,13 @@ export async function getDeviMonSettlementSummary(
 }
 
 export async function getDeviMonSettlementHistory(
+  window: DeviMonSettlementWindow,
   page: number,
   pageSize: number,
   signal?: AbortSignal
 ) {
   const response = await api.get<unknown>(`${BASE_PATH}/settlements/history`, {
-    params: { p: page, page_size: pageSize },
+    params: { ...settlementWindowParams(window), p: page, page_size: pageSize },
     signal,
     disableDuplicate: true,
   })

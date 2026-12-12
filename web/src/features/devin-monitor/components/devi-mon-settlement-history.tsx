@@ -28,6 +28,8 @@ import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
+import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
+import { dateToUnixTimestamp, getRollingDateRange } from '@/lib/time'
 
 import {
   deviMonSettlementHistoryKey,
@@ -36,6 +38,7 @@ import {
   getDeviMonSettlementSummary,
 } from '../api'
 import type { DeviMonSettlement, DeviMonSettlementWindow } from '../types'
+import { formatIntervalRange } from './devi-mon-settlement-format'
 import { DeviMonSettlementMetrics } from './devi-mon-settlement-metrics'
 import { DeviMonSettlementTable } from './devi-mon-settlement-table'
 import { DeviMonSettlementTrend } from './devi-mon-settlement-trend'
@@ -49,21 +52,33 @@ export function DeviMonSettlementHistoryPanel(props: {
   const { t } = useTranslation()
   const [window, setWindow] = useState<DeviMonSettlementWindow>('24h')
   const [pageIndex, setPageIndex] = useState(0)
+  const custom = typeof window === 'object' ? window : null
+  function selectWindow(next: DeviMonSettlementWindow) {
+    setWindow(next)
+    setPageIndex(0)
+  }
+
   const summary = useQuery({
     queryKey: deviMonSettlementSummaryKey(window),
     queryFn: ({ signal }) => getDeviMonSettlementSummary(window, signal),
     retry: false,
   })
   const history = useQuery({
-    queryKey: deviMonSettlementHistoryKey(pageIndex + 1, PAGE_SIZE),
+    queryKey: deviMonSettlementHistoryKey(window, pageIndex + 1, PAGE_SIZE),
     queryFn: ({ signal }) =>
-      getDeviMonSettlementHistory(pageIndex + 1, PAGE_SIZE, signal),
+      getDeviMonSettlementHistory(window, pageIndex + 1, PAGE_SIZE, signal),
     retry: false,
     // A collection can land while the panel is open, so a cached page would
     // keep showing records the metric blocks already replaced.
     staleTime: 0,
     refetchOnMount: 'always',
   })
+  const pickerRange = custom
+    ? {
+        start: new Date(custom.start_timestamp * 1000),
+        end: new Date(custom.end_timestamp * 1000),
+      }
+    : getRollingDateRange(window === '7d' ? 7 : 1)
   const rows = history.data?.items ?? []
   // The table instance exists only to drive the shared compact pagination;
   // the rows themselves stay server-paged.
@@ -84,16 +99,29 @@ export function DeviMonSettlementHistoryPanel(props: {
   return (
     <TitledCard
       title={t('Collection history')}
-      description={t(
-        'Per-interval channel 37 GPT revenue, weekly allowance and credit usage.'
-      )}
+      description={
+        <>
+          {t(
+            'Per-interval channel 37 GPT revenue, weekly allowance and credit usage.'
+          )}
+          {custom && (
+            <span className='text-foreground mt-1 block text-xs tabular-nums'>
+              {formatIntervalRange(
+                custom.start_timestamp,
+                custom.end_timestamp
+              )}
+            </span>
+          )}
+        </>
+      }
+      headerClassName='[&>div]:flex-wrap'
       disableHoverEffect
       action={
         <div className='flex flex-wrap items-center gap-2'>
           <div
             role='group'
             aria-label={t('Time range')}
-            className='flex items-center gap-1'
+            className='flex flex-wrap items-center gap-1'
           >
             {(['24h', '7d'] as const).map((option) => (
               <Button
@@ -101,11 +129,32 @@ export function DeviMonSettlementHistoryPanel(props: {
                 size='sm'
                 variant={window === option ? 'outline' : 'ghost'}
                 aria-pressed={window === option}
-                onClick={() => setWindow(option)}
+                onClick={() => selectWindow(option)}
               >
                 {option === '24h' ? t('Last 24 hours') : t('Last 7 days')}
               </Button>
             ))}
+            <CompactDateTimeRangePicker
+              {...pickerRange}
+              requireRange
+              showPresets={false}
+              trigger={
+                <Button
+                  size='sm'
+                  variant={custom ? 'outline' : 'ghost'}
+                  aria-pressed={!!custom}
+                >
+                  {t('Custom')}
+                </Button>
+              }
+              onChange={({ start, end }) => {
+                if (!start || !end) return
+                selectWindow({
+                  start_timestamp: dateToUnixTimestamp(start),
+                  end_timestamp: dateToUnixTimestamp(end),
+                })
+              }}
+            />
           </div>
           <Button variant='ghost' size='sm' onClick={props.onClose}>
             {t('Back to monitor')}
@@ -132,6 +181,13 @@ export function DeviMonSettlementHistoryPanel(props: {
 
         <section className='min-w-0 space-y-2'>
           <h3 className='text-sm font-medium'>{t('Per-interval records')}</h3>
+          {summary.data?.issues.includes('window_start_clipped') && (
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'The earliest interval started before the selected range and is excluded from the totals.'
+              )}
+            </p>
+          )}
           {history.isPending && <Skeleton className='h-40 w-full' />}
           {!history.isPending && !history.data && (
             <ErrorState
@@ -141,10 +197,16 @@ export function DeviMonSettlementHistoryPanel(props: {
           )}
           {history.data && rows.length === 0 && (
             <EmptyState
-              title={t('No collection record yet')}
-              description={t(
-                'The monitor writes one record per scheduled collection.'
-              )}
+              title={
+                custom
+                  ? t('No records found. Try adjusting your filters.')
+                  : t('No collection record yet')
+              }
+              description={
+                custom
+                  ? undefined
+                  : t('The monitor writes one record per scheduled collection.')
+              }
             />
           )}
           {history.data && rows.length > 0 && (

@@ -9031,7 +9031,7 @@
     "No collection has been recorded yet.": "収集記録がまだありません。",
     "No collection interval falls inside this window.": "この期間に収集区間はありません。",
     "Only the first baseline collection exists in this window.": "この期間には最初のベースライン収集のみ存在します。",
-    "The first interval in this window starts before the window.": "この期間の最初の区間は期間より前に始まります。",
+    "The earliest interval started before the selected range and is excluded from the totals.": "最初の集計区間は選択期間より前に始まっているため、合計に含まれません。",
     "Billed revenue does not cover the whole window.": "請求収益が期間全体をカバーしていません。",
     "Last valid balance at": "直近の有効残高時刻",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "このページの {{total}} 件中 {{shown}} 件が選択期間内にあります。",

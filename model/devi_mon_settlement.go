@@ -104,9 +104,27 @@ func (row *DeviMonSettlement) AfterFind(_ *gorm.DB) error {
 	return nil
 }
 
+// Settlements are indexed by the collection that closed each interval.
+// The zero value selects the entire history.
+type DeviMonSettlementRange struct {
+	StartAt, EndAt int64
+}
+
+func (r DeviMonSettlementRange) query(ctx context.Context) *gorm.DB {
+	query := DB.WithContext(ctx).Model(&DeviMonSettlement{})
+	if r.EndAt != 0 {
+		query = query.Where("end_at > ? AND end_at <= ?", r.StartAt, r.EndAt)
+	}
+	return query
+}
+
 func GetLatestDeviMonSettlement(ctx context.Context) (*DeviMonSettlement, error) {
+	return DeviMonSettlementRange{}.Latest(ctx)
+}
+
+func (r DeviMonSettlementRange) Latest(ctx context.Context) (*DeviMonSettlement, error) {
 	var rows []DeviMonSettlement
-	result := DB.WithContext(ctx).Order("end_at DESC").Limit(1).Find(&rows)
+	result := r.query(ctx).Order("end_at DESC").Limit(1).Find(&rows)
 	if result.Error != nil || result.RowsAffected == 0 {
 		return nil, result.Error
 	}
@@ -125,7 +143,11 @@ func GetLastObservedDeviMonBalance(ctx context.Context, before int64) (*DeviMonS
 }
 
 func ListDeviMonSettlements(ctx context.Context, offset, limit int) ([]DeviMonSettlement, int64, error) {
-	query := DB.WithContext(ctx).Model(&DeviMonSettlement{})
+	return DeviMonSettlementRange{}.List(ctx, offset, limit)
+}
+
+func (r DeviMonSettlementRange) List(ctx context.Context, offset, limit int) ([]DeviMonSettlement, int64, error) {
+	query := r.query(ctx)
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -138,10 +160,9 @@ func ListDeviMonSettlements(ctx context.Context, offset, limit int) ([]DeviMonSe
 	return rows, total, err
 }
 
-func GetDeviMonSettlementWindow(ctx context.Context, from, to int64) ([]DeviMonSettlement, error) {
+func (r DeviMonSettlementRange) Intervals(ctx context.Context) ([]DeviMonSettlement, error) {
 	var rows []DeviMonSettlement
-	err := DB.WithContext(ctx).Omit("observations", "credential_snapshot").Where("end_at > ? AND end_at <= ?", from, to).
-		Order("end_at").Find(&rows).Error
+	err := r.query(ctx).Omit("observations", "credential_snapshot").Order("end_at").Find(&rows).Error
 	if err == nil {
 		applyDeviMonCreditEstimates(ctx, rows)
 	}

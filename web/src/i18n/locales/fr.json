@@ -9031,7 +9031,7 @@
     "No collection has been recorded yet.": "Aucune collecte n'a encore été enregistrée.",
     "No collection interval falls inside this window.": "Aucun intervalle de collecte ne tombe dans cette plage.",
     "Only the first baseline collection exists in this window.": "Seule la première collecte de base existe dans cette plage.",
-    "The first interval in this window starts before the window.": "Le premier intervalle de cette plage commence avant la plage.",
+    "The earliest interval started before the selected range and is excluded from the totals.": "Le premier intervalle a commencé avant la période sélectionnée et est exclu des totaux.",
     "Billed revenue does not cover the whole window.": "Le revenu facturé ne couvre pas toute la plage.",
     "Last valid balance at": "Dernier solde valide à",
     "{{shown}} of {{total}} records on this page fall inside the selected range.": "{{shown}} des {{total}} enregistrements de cette page sont dans la plage sélectionnée.",
