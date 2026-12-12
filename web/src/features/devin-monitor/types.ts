@@ -190,6 +190,7 @@ export const deviMonSnapshotSchema = z.object({
 const cardWarningDaysSchema = z.number().nonnegative()
 
 export const deviMonStateSchema = z.object({
+  account_remarks: z.record(z.string(), z.string()).optional(),
   snapshot: deviMonSnapshotSchema.nullable(),
   collecting: z.boolean(),
   next_run_at: z.number().int(),

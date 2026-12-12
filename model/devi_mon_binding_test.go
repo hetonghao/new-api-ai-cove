@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -14,13 +15,24 @@ func TestDeviMonBindingAndRemovalDatabaseMatrix(t *testing.T) {
 		t.Run(dialect, func(t *testing.T) {
 			db := useSystemTaskMatrixDB(t, dialect)
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&DeviMonChatGPTAccount{}, &DeviMonRemoval{}))
+				require.NoError(t, db.AutoMigrate(&DeviMonChatGPTAccount{}, &DeviMonRemoval{}, &DeviMonAccountRemark{}))
 			}
 			ctx := context.Background()
 			t.Cleanup(func() {
 				require.NoError(t, db.Where("1 = 1").Delete(&DeviMonChatGPTAccount{}).Error)
 				require.NoError(t, db.Where("1 = 1").Delete(&DeviMonRemoval{}).Error)
+				require.NoError(t, db.Migrator().DropTable(&DeviMonAccountRemark{}))
 			})
+			require.NoError(t, SetDeviMonAccountRemark(ctx, " Devin@Example.com ", "first"))
+			require.NoError(t, SetDeviMonAccountRemark(ctx, "devin@example.com", "  续费\n待确认  "))
+			require.NoError(t, SetDeviMonAccountRemark(ctx, "other@example.com", "independent"))
+			remarks, err := GetDeviMonAccountRemarks(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{"devin@example.com": "续费\n待确认", "other@example.com": "independent"}, remarks)
+			require.NoError(t, SetDeviMonAccountRemark(ctx, "DEVIN@example.com", "  "))
+			remarks, err = GetDeviMonAccountRemarks(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{"other@example.com": "independent"}, remarks)
 
 			require.NoError(t, SaveDeviMonChatGPTAccount(ctx, &DeviMonChatGPTAccount{
 				Email: " Session@Example.com ", AccountID: "acct", Channel: DeviMonChannelChatGPT,
@@ -29,6 +41,17 @@ func TestDeviMonBindingAndRemovalDatabaseMatrix(t *testing.T) {
 			saved, err := GetDeviMonChatGPTAccount(ctx, "session@example.com")
 			require.NoError(t, err)
 			require.Equal(t, "devin@example.com", saved.DevinEmail)
+
+			require.NoError(t, db.Migrator().DropTable(&DeviMonAccountRemark{}))
+			require.NoError(t, db.AutoMigrate(&DeviMonChatGPTAccount{}, &DeviMonRemoval{}, &DeviMonAccountRemark{}))
+			require.NoError(t, SetDeviMonAccountRemark(ctx, saved.DevinEmail, "after upgrade"))
+			require.NoError(t, db.AutoMigrate(&DeviMonChatGPTAccount{}, &DeviMonRemoval{}, &DeviMonAccountRemark{}))
+			reloaded, err := GetDeviMonChatGPTAccount(ctx, saved.Email)
+			require.NoError(t, err)
+			assert.Equal(t, saved, reloaded)
+			remarks, err = GetDeviMonAccountRemarks(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{saved.DevinEmail: "after upgrade"}, remarks)
 
 			// A paste without a target must not silently unpair the row.
 			require.NoError(t, SaveDeviMonChatGPTAccount(ctx, &DeviMonChatGPTAccount{

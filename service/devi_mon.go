@@ -230,13 +230,14 @@ func persistScheduledDeviMon(ctx context.Context, task *model.SystemTask, runner
 }
 
 type DeviMonState struct {
-	IntervalMinutes int              `json:"interval_minutes"`
-	CardWarningDays float64          `json:"card_warning_days"`
-	Snapshot        *DeviMonSnapshot `json:"snapshot"`
-	Collecting      bool             `json:"collecting"`
-	NextRunAt       int64            `json:"next_run_at"`
-	Configured      bool             `json:"configured"`
-	LastError       string           `json:"last_error,omitempty"`
+	AccountRemarks  map[string]string `json:"account_remarks,omitempty"`
+	IntervalMinutes int               `json:"interval_minutes"`
+	CardWarningDays float64           `json:"card_warning_days"`
+	Snapshot        *DeviMonSnapshot  `json:"snapshot"`
+	Collecting      bool              `json:"collecting"`
+	NextRunAt       int64             `json:"next_run_at"`
+	Configured      bool              `json:"configured"`
+	LastError       string            `json:"last_error,omitempty"`
 }
 
 // The primary writes task results; every gateway reads them. The scheduler
@@ -249,6 +250,11 @@ func GetDeviMonState() (DeviMonState, error) {
 		Configured:      handler.Enabled(),
 		IntervalMinutes: settings.IntervalMinutes,
 		CardWarningDays: settings.CardWarningDays,
+	}
+	var err error
+	state.AccountRemarks, err = model.GetDeviMonAccountRemarks(context.Background())
+	if err != nil {
+		return state, err
 	}
 	latest, err := model.GetLatestSystemTask(handler.Type())
 	if err != nil || latest == nil {

@@ -141,7 +141,7 @@ func TestDeviMonSettlementsRequireRootAndKeepSummaryIndependentOfPaging(t *testi
 
 func TestDeviMonAccountActionsRequireRootAndValidTarget(t *testing.T) {
 	db := setupTransportAckRouteTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.UserSession{}, &model.AuditLog{}))
+	require.NoError(t, db.AutoMigrate(&model.UserSession{}, &model.AuditLog{}, &model.DeviMonAccountRemark{}))
 	engine := gin.New()
 	registerDeviMonRoutes(engine.Group("/api"))
 	request := func(method, endpoint, token, body string) int {
@@ -156,8 +156,14 @@ func TestDeviMonAccountActionsRequireRootAndValidTarget(t *testing.T) {
 		return w.Code
 	}
 	t.Setenv("CPA_MANAGEMENT_KEY", "")
-	routes := map[string]string{"refresh": http.MethodPost, "reset": http.MethodPost, "auto-reset": http.MethodPut, "devin-routing": http.MethodPut}
-	routes["openai"] = http.MethodPut
+	routes := map[string]string{
+		"refresh":       http.MethodPost,
+		"reset":         http.MethodPost,
+		"auto-reset":    http.MethodPut,
+		"devin-routing": http.MethodPut,
+		"openai":        http.MethodPut,
+		"remark":        http.MethodPut,
+	}
 	require.Equal(t, http.StatusUnauthorized, request(http.MethodGet, "openai/channel-keys", "", ""))
 	require.Equal(t, http.StatusUnauthorized, request(http.MethodGet, "devin", "", ""))
 	for endpoint, method := range routes {
@@ -180,6 +186,15 @@ func TestDeviMonAccountActionsRequireRootAndValidTarget(t *testing.T) {
 			}
 			continue
 		}
+		remark := `{"email":"ops@example.test","remark":"` + strings.Repeat("备", 255) + `"}`
+		require.Equal(t, http.StatusOK, request(http.MethodPut, "remark", session.AccessToken, remark))
+		for _, invalid := range []string{`{"email":"ops@example.test"}`, `{"email":"ops@example.test","remark":null}`, strings.Replace(remark, "备", "备注", 1)} {
+			assert.Equal(t, http.StatusBadRequest, request(http.MethodPut, "remark", session.AccessToken, invalid))
+		}
+		remarks, err := model.GetDeviMonAccountRemarks(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, strings.Repeat("备", 255), remarks["ops@example.test"])
+		assert.Equal(t, http.StatusOK, request(http.MethodPut, "remark", session.AccessToken, `{"email":"ops@example.test","remark":""}`))
 		prefix := `{"email":"ops@example.test","reset_key":"` + strings.Repeat("a", 64) + `",`
 		for _, fields := range []string{`"exhaustion_action":"typo"`, `"exhaustion_action":"silent","enabled":true`, `"exhaustion_action":"silent","enable_after_reset":true`} {
 			require.Equal(t, http.StatusBadRequest, request(http.MethodPut, "auto-reset", session.AccessToken, prefix+fields+"}"))

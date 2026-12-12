@@ -20,6 +20,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { QuotaWindow } from '@/features/upstream-subscriptions/components/quota-window'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, unixSecondsToIso } from '@/lib/format'
@@ -36,14 +41,36 @@ import { DevinRequestHistory } from './devi-mon-request-history'
 import { DeviMonResetCards } from './devi-mon-reset-cards'
 import { DeviMonResetControls } from './devi-mon-reset-controls'
 
+export function DeviMonAccountName(props: { email: string; remark?: string }) {
+  if (!props.remark) return props.email
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span tabIndex={0} />}
+        className='cursor-help underline decoration-dotted underline-offset-4'
+      >
+        {props.email}
+      </TooltipTrigger>
+      <TooltipContent
+        role='tooltip'
+        className='max-w-[min(20rem,90vw)] [overflow-wrap:anywhere] whitespace-pre-wrap'
+      >
+        {props.remark}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function DeviMonRow({
   account,
+  remark,
   now,
   configured,
   cardWarningDays,
   devinGone,
 }: {
   readonly account: DeviMonAccount
+  readonly remark?: string
   readonly now: number
   readonly configured: boolean
   readonly cardWarningDays: number
@@ -71,11 +98,12 @@ export function DeviMonRow({
     <li className='grid min-w-0 gap-x-5 gap-y-1.5 px-3 py-2.5 sm:px-4 @3xl/accounts:grid-cols-[minmax(0,1fr)_auto]'>
       <div className='col-start-1 row-start-1 flex min-w-0 flex-wrap items-baseline gap-x-2 self-center'>
         <h3 className='min-w-0 text-sm font-semibold [overflow-wrap:anywhere]'>
-          {account.email}
+          <DeviMonAccountName email={account.email} remark={remark} />
         </h3>
         {bound && (
           <span className='text-muted-foreground min-w-0 text-xs [overflow-wrap:anywhere]'>
-            {t('Devin account')}: {devinEmail}
+            {t('Devin account')}:{' '}
+            <DeviMonAccountName email={devinEmail} remark={remark} />
           </span>
         )}
       </div>
@@ -110,6 +138,7 @@ export function DeviMonRow({
           <div className='min-w-0 space-y-1'>
             <DeviMonAccountSettings
               email={account.email}
+              remark={remark}
               devinEmail={account.devin_email || undefined}
               open={settingsOpen}
               onOpenChange={setSettingsOpen}

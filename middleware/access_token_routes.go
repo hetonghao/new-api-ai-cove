@@ -63,6 +63,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"DELETE /api/devin-monitor/accounts/chatgpt":                   accessTokenSessionRule,
 	"PUT /api/devin-monitor/accounts/devin-status":                 accessTokenSessionRule,
 	"PUT /api/devin-monitor/accounts/proxy":                        accessTokenSessionRule,
+	"PUT /api/devin-monitor/accounts/remark":                       accessTokenSessionRule,
 	"POST /api/devin-monitor/accounts/refresh":                     accessTokenSessionRule,
 	"POST /api/devin-monitor/accounts/reset":                       accessTokenSessionRule,
 	"PUT /api/devin-monitor/accounts/auto-reset":                   accessTokenSessionRule,

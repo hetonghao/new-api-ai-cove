@@ -12,6 +12,7 @@ func registerDeviMonRoutes(apiRouter *gin.RouterGroup) {
 	routes.GET("/settlements/summary", controller.GetDeviMonSettlementSummary)
 	routes.GET("/settlements/history", controller.GetDeviMonSettlementHistory)
 	routes.GET("/accounts", controller.GetDeviMonAccounts)
+	routes.PUT("/accounts/remark", controller.SetDeviMonAccountRemark)
 	routes.GET("/accounts/devin", controller.GetDeviMonDevinInventory)
 	routes.PUT("/accounts/devin-routing", middleware.UserCriticalRateLimit("devin-account-routing"), controller.SetDeviMonRouting)
 	routes.PUT("/accounts/channel", controller.SetDeviMonAccountChannel)

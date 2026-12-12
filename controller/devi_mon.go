@@ -458,6 +458,24 @@ func DeleteDeviMonAccount(c *gin.Context) {
 	common.ApiSuccess(c, nil)
 }
 
+func SetDeviMonAccountRemark(c *gin.Context) {
+	var body struct {
+		Email  string  `json:"email"`
+		Remark *string `json:"remark"`
+	}
+	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonMaxRequestSize), &body); err != nil ||
+		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 || body.Remark == nil ||
+		common.Validate.Var(*body.Remark, "max=255") != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	if err := model.SetDeviMonAccountRemark(c.Request.Context(), body.Email, *body.Remark); err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to save"))
+		return
+	}
+	common.ApiSuccess(c, nil)
+}
+
 func GetDeviMonAccounts(c *gin.Context) {
 	accounts, err := service.GetDeviMonChatGPTAccounts(c.Request.Context())
 	if err != nil {

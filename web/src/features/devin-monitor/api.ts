@@ -150,6 +150,15 @@ export async function getDeviMonChannelAccounts(signal?: AbortSignal) {
   return deviMonData(response.data, z.array(deviMonChannelAccountSchema))
 }
 
+export async function setDeviMonAccountRemark(email: string, remark: string) {
+  const response = await api.put<unknown>(
+    `${BASE_PATH}/accounts/remark`,
+    { email, remark },
+    { skipErrorHandler: true, skipBusinessError: true }
+  )
+  deviMonData(response.data, z.null())
+}
+
 export async function getDeviMonOpenAIAccounts(signal?: AbortSignal) {
   const response = await api.get<unknown>(`${BASE_PATH}/accounts/openai`, {
     signal,

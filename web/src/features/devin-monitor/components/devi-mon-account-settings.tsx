@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Settings } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Textarea } from '@/components/ui/textarea'
 import { getServerErrorStatus } from '@/lib/server-error-message'
 
 import { DeviMonOpenAISettings } from './devi-mon-openai-settings'
@@ -47,7 +48,9 @@ import {
   saveDeviMonChatGPTSession,
   setDeviMonAccountChannel,
   setDeviMonAccountProxy,
+  setDeviMonAccountRemark,
 } from '../api'
+import type { DeviMonState } from '../types'
 
 type Channel = 'cpa' | 'chatgpt'
 
@@ -80,8 +83,57 @@ export function AccountSettingsButton(props: {
   )
 }
 
+function AccountRemarkField(props: { email: string; remark: string }) {
+  const { t } = useTranslation()
+  const id = useId()
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<string | null>(null)
+  const value = draft ?? props.remark
+  const save = useMutation({
+    mutationFn: (remark: string) => setDeviMonAccountRemark(props.email, remark),
+    onSuccess: async (_, remark) => {
+      await client.cancelQueries({ queryKey: deviMonQueryKey, exact: true })
+      client.setQueryData<DeviMonState>(deviMonQueryKey, (state) => {
+        if (!state) return state
+        const remarks = { ...state.account_remarks }
+        if (remark) remarks[props.email] = remark
+        else delete remarks[props.email]
+        return { ...state, account_remarks: remarks }
+      })
+      setDraft(null)
+      toast.success(t('Saved successfully'), { description: props.email })
+    },
+  })
+
+  return (
+    <Field>
+      <div className='flex items-center justify-between gap-2'>
+        <FieldLabel htmlFor={id}>{t('Remark')}</FieldLabel>
+        <Button
+          type='button'
+          size='sm'
+          variant='outline'
+          disabled={save.isPending || value.trim() === props.remark}
+          onClick={() => save.mutate(value.trim())}
+        >
+          {save.isPending ? t('Saving...') : t('Save')}
+        </Button>
+      </div>
+      <Textarea
+        id={id}
+        rows={2}
+        maxLength={255}
+        value={value}
+        disabled={save.isPending}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+    </Field>
+  )
+}
+
 export function DeviMonAccountSettings(props: {
   readonly email: string
+  readonly remark?: string
   // The Devin account this row belongs to, empty when the row has none. A
   // session pasted here is bound to it, so a rebound account keeps its row
   // instead of leaving the Devin account orphaned.
@@ -116,6 +168,7 @@ export function DeviMonAccountSettings(props: {
   // Every session-side write addresses the stored session, which a bound row
   // reaches through its own mailbox rather than the row's.
   const sessionEmail = stored?.email ?? props.email
+  const remarkEmail = (props.devinEmail || props.email).trim().toLowerCase()
   const bound =
     stored !== undefined &&
     stored.devin_email !== '' &&
@@ -243,6 +296,13 @@ export function DeviMonAccountSettings(props: {
               email: stored.devin_email,
             })}
           </p>
+        )}
+        {props.open && (
+          <AccountRemarkField
+            key={remarkEmail}
+            email={remarkEmail}
+            remark={props.remark ?? ''}
+          />
         )}
         <RadioGroup
           value={channel}

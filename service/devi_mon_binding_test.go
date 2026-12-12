@@ -219,10 +219,14 @@ func TestDeviMonRemovesAnAccountWhoseDevinCredentialIsGone(t *testing.T) {
 	})
 
 	// A temporary removal must not be mistaken for a deletion.
+	require.NoError(t, model.SetDeviMonAccountRemark(ctx, "devin@example.test", "renewal pending"))
 	devinFiles = []any{map[string]any{"email": "devin@example.test", "auth_index": "d-1", "name": "devin.json", "provider": "devin"}}
 	require.ErrorIs(t, DeleteDeviMonAccount(ctx, "session@example.test", "devin@example.test"), ErrDeviMonDevinStillPresent)
 	_, err := model.GetDeviMonChatGPTAccount(ctx, "session@example.test")
 	require.NoError(t, err, "a refused removal must not delete anything")
+	before, err := GetDeviMonState()
+	require.NoError(t, err)
+	assert.Equal(t, "renewal pending", before.AccountRemarks["devin@example.test"])
 
 	devinFiles = nil
 	require.NoError(t, DeleteDeviMonAccount(ctx, "session@example.test", "devin@example.test"))
@@ -242,6 +246,7 @@ func TestDeviMonRemovesAnAccountWhoseDevinCredentialIsGone(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, state.Snapshot)
 	assert.Empty(t, state.Snapshot.Accounts, "the row leaves the list immediately")
+	assert.NotContains(t, state.AccountRemarks, "devin@example.test")
 
 	// The marker only describes the snapshot it was written for.
 	require.NoError(t, model.DeleteDeviMonRemovalsBefore(ctx, 20))

@@ -54,7 +54,7 @@ import { DeviMonAccountActions } from './devi-mon-account-actions'
 import { DeviMonAccountSettings } from './devi-mon-account-settings'
 import { DevinQuotaDetails } from './devi-mon-quota-details'
 import { DevinRequestHistory } from './devi-mon-request-history'
-import { DeviMonRow } from './devi-mon-row'
+import { DeviMonAccountName, DeviMonRow } from './devi-mon-row'
 import { DeviMonWeeklyQuota } from './devi-mon-weekly-quota'
 
 // Match the four-minute auth-files refresh in CPA Management Center.
@@ -68,7 +68,7 @@ function canPollInventory(error: unknown) {
 // The Devin account a row belongs to: its binding when a stored session was
 // bound to a rebound account, its own mailbox otherwise.
 function devinKeyOf(row: { email: string; devin_email?: string }) {
-  return (row.devin_email || row.email).toLowerCase()
+  return (row.devin_email || row.email).trim().toLowerCase()
 }
 
 // The inventory can still contain the observation from before a collection.
@@ -86,6 +86,7 @@ function latestDevinQuota(saved?: DevinQuota | null, live?: DevinQuota | null) {
 // account into the paired list, and the operator keeps configuring it.
 function UnpairedDevinRow(props: {
   readonly email: string
+  readonly remark?: string
   readonly now: number
   readonly disabled: boolean
   readonly requests?: DevinRequests | null
@@ -98,7 +99,7 @@ function UnpairedDevinRow(props: {
     <li className='grid min-w-0 items-center gap-x-5 gap-y-1.5 px-3 py-2.5 sm:px-4 @2xl/accounts:grid-cols-[minmax(0,1fr)_minmax(10rem,1.35fr)_auto]'>
       <div className='flex min-w-0 items-center gap-1'>
         <span className='min-w-0 text-sm font-semibold [overflow-wrap:anywhere]'>
-          {props.email}
+          <DeviMonAccountName email={props.email} remark={props.remark} />
         </span>
         <DevinQuotaDetails
           email={props.email}
@@ -438,6 +439,7 @@ export function DeviMonMonitor(props: {
               <DeviMonRow
                 key={account.email}
                 account={account}
+                remark={data.account_remarks?.[devinKeyOf(account)]}
                 now={now}
                 configured={data.configured}
                 cardWarningDays={data.card_warning_days}
@@ -458,6 +460,7 @@ export function DeviMonMonitor(props: {
                 <UnpairedDevinRow
                   key={devin.email}
                   email={devin.email}
+                  remark={data.account_remarks?.[devinKeyOf(devin)]}
                   now={now}
                   disabled={devin.disabled}
                   routing={devin.devin_routing}
@@ -476,6 +479,9 @@ export function DeviMonMonitor(props: {
             key={unpairedTarget.email}
             email={unpairedTarget.email}
             devinEmail={unpairedTarget.devinEmail}
+            remark={
+              data.account_remarks?.[unpairedTarget.devinEmail.trim().toLowerCase()]
+            }
             open
             onOpenChange={(open) => {
               if (!open) setUnpairedSettings(null)

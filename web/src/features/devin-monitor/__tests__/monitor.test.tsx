@@ -115,6 +115,75 @@ function serveState(snapshot: unknown) {
 }
 
 describe('devin monitor', () => {
+  it('saves and clears a remark for the bound Devin mailbox and shows it on the account name', async () => {
+    const user = userEvent.setup()
+    const writes: unknown[] = []
+    const snapshot = {
+      ...SNAPSHOT,
+      accounts: [{ ...SNAPSHOT.accounts[0], devin_email: 'Devin@example.com' }],
+    }
+    api.defaults.adapter = async (config) => {
+      let data: unknown = []
+      if (config.method === 'put') {
+        writes.push({ url: config.url, body: JSON.parse(config.data) })
+        data = null
+      } else if (config.url === '/api/devin-monitor') {
+        data = {
+          snapshot,
+          configured: false,
+          collecting: false,
+          next_run_at: 0,
+          account_remarks: { 'orphan@example.com': 'Unpaired note' },
+        }
+      }
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }
+    renderMonitor()
+    const settings = await screen.findByRole('button', {
+      name: 'Subscription channel for busy@example.com',
+    })
+    expect(screen.getByText('busy@example.com')).not.toHaveAttribute('tabindex')
+    await user.click(settings)
+    const input = await screen.findByRole('textbox', { name: 'Remark' })
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+    await user.type(input, '  Renewal pending  ')
+    await user.click(save)
+    await waitFor(() => expect(input).toHaveValue('Renewal pending'))
+    const url = '/api/devin-monitor/accounts/remark'
+    expect(writes).toEqual([
+      { url, body: { email: 'devin@example.com', remark: 'Renewal pending' } },
+    ])
+    await user.keyboard('{Escape}')
+    const name = screen.getByText('busy@example.com')
+    await user.hover(name)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Renewal pending'
+    )
+    await user.unhover(name)
+    await user.click(settings)
+    const saved = await screen.findByRole('textbox', { name: 'Remark' })
+    expect(saved).toHaveValue('Renewal pending')
+    await user.clear(saved)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(writes[1]).toEqual({
+      url,
+      body: { email: 'devin@example.com', remark: '' },
+    })
+    await user.keyboard('{Escape}')
+    expect(screen.getByText('busy@example.com')).not.toHaveAttribute('tabindex')
+    const unpaired = screen.getByText('orphan@example.com')
+    await user.hover(unpaired)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Unpaired note')
+  })
+
   it('averages the displayed weekly percentages and shows the nearest future reset on hover', async () => {
     const user = userEvent.setup()
     const now = SNAPSHOT.collected_at
