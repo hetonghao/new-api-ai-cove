@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,12 +19,84 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type channelTestTransport func(*http.Request) (*http.Response, error)
+
+func (transport channelTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return transport(req)
+}
+
+func TestOfficialOpenAIChannelTestGPT63AstraTokenLimit(t *testing.T) {
+	oldMode := gin.Mode()
+	t.Cleanup(func() { gin.SetMode(oldMode) })
+	db := setupModelListControllerTestDB(t)
+	user := model.User{Username: "channel-test", Group: "default"}
+	user.SetSetting(dto.UserSetting{AcceptUnsetRatioModel: true})
+	require.NoError(t, db.Create(&user).Error)
+	previousLogConsumeEnabled := common.LogConsumeEnabled
+	common.LogConsumeEnabled = false
+	t.Cleanup(func() { common.LogConsumeEnabled = previousLogConsumeEnabled })
+	if service.GetHttpClient() == nil {
+		service.InitHttpClient()
+	}
+	client := service.GetHttpClient()
+	previousTransport := client.Transport
+	t.Cleanup(func() { client.Transport = previousTransport })
+
+	const astra = "gpt-6.3-astra"
+	for _, tt := range []struct {
+		name, model, upstream, baseURL, endpoint, mapping, override string
+		automatic, modernLimit                                      bool
+		limit                                                       float64
+	}{
+		{name: "default endpoint", model: astra, modernLimit: true, limit: 16},
+		{name: "scheduled test", model: astra, automatic: true, modernLimit: true, limit: 1},
+		{name: "explicit endpoint and mapped snapshot", model: "astra-alias", upstream: "gpt-6.3-astra-2026-12-11", endpoint: string(constant.EndpointTypeOpenAI), mapping: `{"astra-alias":"gpt-6.3-astra-2026-12-11"}`, modernLimit: true, limit: 16},
+		{name: "explicit modern limit takes precedence", model: astra, override: `{"max_tokens":20,"max_completion_tokens":24}`, modernLimit: true, limit: 24},
+		{name: "other host", model: astra, baseURL: "https://openai-compatible.example", limit: 16},
+		{name: "other official model", model: "gpt-4.1", limit: 16},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Models: tt.model, Key: "fixture", BaseURL: &tt.baseURL, ModelMapping: &tt.mapping, ParamOverride: &tt.override}
+			var received map[string]any
+			client.Transport = channelTestTransport(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				assert.Equal(t, "/v1/chat/completions", req.URL.Path)
+				if err := common.DecodeJson(req.Body, &received); err != nil {
+					return nil, err
+				}
+				if _, legacyLimit := received["max_tokens"]; tt.modernLimit && legacyLimit {
+					return &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.","type":"invalid_request_error","param":"max_tokens","code":"unsupported_parameter"}}`))}, nil
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":8,"completion_tokens":1,"total_tokens":9}}`))}, nil
+			})
+
+			result := testChannel(context.Background(), channel, user.Id, tt.model, tt.endpoint, false, tt.automatic)
+
+			require.NoError(t, result.localErr)
+			assert.Nil(t, result.newAPIError)
+			wantModel := tt.model
+			if tt.upstream != "" {
+				wantModel = tt.upstream
+			}
+			assert.Equal(t, wantModel, received["model"])
+			if tt.modernLimit {
+				assert.Equal(t, tt.limit, received["max_completion_tokens"])
+				assert.NotContains(t, received, "max_tokens")
+			} else {
+				assert.Equal(t, tt.limit, received["max_tokens"])
+				assert.NotContains(t, received, "max_completion_tokens")
+			}
+		})
+	}
+}
 
 func convertChatCompatibilityRequest(t *testing.T, request *dto.GeneralOpenAIRequest, channelType int, mapping map[string]string) []byte {
 	t.Helper()

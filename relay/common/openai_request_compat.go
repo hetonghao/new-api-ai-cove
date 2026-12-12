@@ -17,28 +17,23 @@ func IsOfficialOpenAIURL(rawURL, path string) bool {
 		(target.Port() == "" || target.Port() == "443") && target.Path == path
 }
 
-// NormalizeOfficialOpenAIChatRequest disables reasoning only for models whose
-// Chat Completions function calling requires none; Responses keeps reasoning.
-// https://developers.openai.com/api/docs/guides/latest-model#migration-quickstart
 func NormalizeOfficialOpenAIChatRequest(rawURL string, info *RelayInfo, body []byte) ([]byte, error) {
 	if !IsOfficialOpenAIURL(rawURL, "/v1/chat/completions") {
 		return body, nil
 	}
 	model := gjson.GetBytes(body, "model").String()
-	compatible := false
-	for _, base := range []string{"gpt-6-luna", "gpt-6-sol"} {
-		if model == base {
-			compatible = true
-			break
+	if info != nil && info.IsChannelTest && isOpenAIChatModelSnapshot(model, "gpt-6.3-astra") {
+		updated, err := normalizeOpenAIChatTestTokenLimit(body)
+		if err != nil {
+			return nil, fmt.Errorf("normalize OpenAI Chat channel test token limit: %w", err)
 		}
-		if snapshot, ok := strings.CutPrefix(model, base+"-"); ok {
-			_, err := time.Parse(time.DateOnly, snapshot)
-			compatible = err == nil
-			break
-		}
+		return updated, nil
 	}
+
+	// https://developers.openai.com/api/docs/guides/latest-model#migration-quickstart
+	functionCallingRequiresNoReasoning := isOpenAIChatModelSnapshot(model, "gpt-6-luna") || isOpenAIChatModelSnapshot(model, "gpt-6-sol")
 	functions := gjson.GetBytes(body, "functions")
-	if !compatible || (!gjson.GetBytes(body, `tools.#(type=="function")`).Exists() &&
+	if !functionCallingRequiresNoReasoning || (!gjson.GetBytes(body, `tools.#(type=="function")`).Exists() &&
 		(!functions.IsArray() || len(functions.Array()) == 0)) {
 		return body, nil
 	}
@@ -48,4 +43,31 @@ func NormalizeOfficialOpenAIChatRequest(rawURL string, info *RelayInfo, body []b
 	}
 	info.SetReasoningEffort("none")
 	return updated, nil
+}
+
+func normalizeOpenAIChatTestTokenLimit(body []byte) ([]byte, error) {
+	legacyLimit := gjson.GetBytes(body, "max_tokens")
+	if !legacyLimit.Exists() {
+		return body, nil
+	}
+	if !gjson.GetBytes(body, "max_completion_tokens").Exists() {
+		var err error
+		body, err = sjson.SetRawBytes(body, "max_completion_tokens", []byte(legacyLimit.Raw))
+		if err != nil {
+			return nil, err
+		}
+	}
+	return sjson.DeleteBytes(body, "max_tokens")
+}
+
+func isOpenAIChatModelSnapshot(model, base string) bool {
+	if model == base {
+		return true
+	}
+	snapshot, ok := strings.CutPrefix(model, base+"-")
+	if !ok {
+		return false
+	}
+	_, err := time.Parse(time.DateOnly, snapshot)
+	return err == nil
 }
