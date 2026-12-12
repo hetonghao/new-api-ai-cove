@@ -131,6 +131,7 @@ export function NumericSpinnerInput({
       // so commit and onCommit each fire exactly once.
       inputRef.current?.blur()
     } else if (e.key === 'Escape') {
+      e.stopPropagation()
       setEditing(false)
       setLocalValue(String(value ?? 0))
     }

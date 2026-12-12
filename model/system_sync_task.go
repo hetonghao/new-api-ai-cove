@@ -15,6 +15,7 @@ import (
 const (
 	SyncTopicOptions           = "options"
 	SyncTopicCodingPlan        = "coding_plan_schedule"
+	SyncTopicKeyRenewals       = "channel_key_renewals"
 	SyncTopicChannels          = "channels"
 	SyncTopicAuthz             = "authz"
 	SyncTopicPlugins           = "plugins"

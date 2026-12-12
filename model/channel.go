@@ -78,6 +78,7 @@ type ChannelInfo struct {
 	MultiKeyPollingIndex   int                      `json:"multi_key_polling_index"`             // 多Key模式下轮询的key索引
 	MultiKeyMode           constant.MultiKeyMode    `json:"multi_key_mode"`
 	MultiKeyRetries        int                      `json:"multi_key_retries,omitempty"`
+	AutoKeyWeight          bool                     `json:"auto_key_weight,omitempty"`
 	KeyPolicies            map[int]ChannelKeyPolicy `json:"key_policies,omitempty"`
 }
 

@@ -276,6 +276,7 @@ export interface CopyChannelResponse {
 // ============================================================================
 
 export interface KeyStatus {
+  renewal_multiplier?: number
   key_ref?: string
   policy?: ChannelKeyPolicy
   index: number
@@ -303,6 +304,7 @@ export interface MultiKeyStatusResponse {
   data?: {
     keys: KeyStatus[]
     multi_key_retries?: number
+    auto_key_weight?: boolean
     multi_key_mode?: 'random' | 'polling' | 'weighted'
     total: number
     page: number
@@ -369,6 +371,8 @@ export interface MultiKeyManageParams {
     | 'get_key_status'
     | 'update_key_retries'
     | 'update_key_policy'
+    | 'update_key_field'
+    | 'update_auto_key_weight'
     | 'disable_key'
     | 'enable_key'
     | 'enable_all_keys'
@@ -379,6 +383,9 @@ export interface MultiKeyManageParams {
   key_ref?: string
   policy?: ChannelKeyPolicy
   multi_key_retries?: number
+  auto_key_weight?: boolean
+  priority?: number
+  weight?: number
   page?: number
   page_size?: number
   status?: number // 1=enabled, 2=manual_disabled, 3=auto_disabled

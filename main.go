@@ -120,6 +120,10 @@ func main() {
 	// The periodic reloads below stay for writes that do not bump a topic.
 	service.RegisterSyncTopic(model.SyncTopicOptions, func(context.Context) error { return model.LoadOptionsFromDatabase() })
 	service.RegisterSyncTopic(model.SyncTopicCodingPlan, func(context.Context) error { return model.SyncCodingPlanSchedule() })
+	service.RegisterSyncTopic(model.SyncTopicKeyRenewals, service.SyncDeviMonKeyRenewals)
+	if err := service.SyncDeviMonKeyRenewals(context.Background()); err != nil {
+		service.SyncTopicLoadFailed(model.SyncTopicKeyRenewals, err)
+	}
 	service.RegisterSyncTopic(model.SyncTopicChannels, func(ctx context.Context) error {
 		if common.MemoryCacheEnabled {
 			model.InitChannelCache()

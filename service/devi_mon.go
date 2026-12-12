@@ -210,6 +210,7 @@ func (deviMonTask) Run(ctx context.Context, task *model.SystemTask, runnerID str
 	if err := model.DeleteDeviMonRemovalsBefore(context.WithoutCancel(ctx), snapshot.StartedAtUS); err != nil {
 		logger.LogWarn(ctx, common.LogText("devin monitor: could not prune old account removals: %v", err))
 	}
+	model.BumpSyncTopic(model.SyncTopicKeyRenewals)
 }
 
 func persistScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot, collectionErr error, finishedAt int64) error {

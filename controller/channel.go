@@ -1875,26 +1875,30 @@ func CopyChannel(c *gin.Context) {
 
 // MultiKeyManageRequest represents the request for multi-key management operations
 type MultiKeyManageRequest struct {
-	KeyRef    string                  `json:"key_ref,omitempty"`
-	Policy    *model.ChannelKeyPolicy `json:"policy,omitempty"`
-	Retries   *int                    `json:"multi_key_retries,omitempty"`
-	ChannelId int                     `json:"channel_id"`
-	Action    string                  `json:"action"`              // "disable_key", "enable_key", "delete_key", "delete_disabled_keys", "get_key_status"
-	KeyIndex  *int                    `json:"key_index,omitempty"` // for disable_key, enable_key, and delete_key actions
-	Page      int                     `json:"page,omitempty"`      // for get_key_status pagination
-	PageSize  int                     `json:"page_size,omitempty"` // for get_key_status pagination
-	Status    *int                    `json:"status,omitempty"`    // for get_key_status filtering: 1=enabled, 2=manual_disabled, 3=auto_disabled, nil=all
+	Priority      *int                    `json:"priority,omitempty"`
+	Weight        *int                    `json:"weight,omitempty"`
+	AutoKeyWeight *bool                   `json:"auto_key_weight,omitempty"`
+	KeyRef        string                  `json:"key_ref,omitempty"`
+	Policy        *model.ChannelKeyPolicy `json:"policy,omitempty"`
+	Retries       *int                    `json:"multi_key_retries,omitempty"`
+	ChannelId     int                     `json:"channel_id"`
+	Action        string                  `json:"action"`              // "disable_key", "enable_key", "delete_key", "delete_disabled_keys", "get_key_status"
+	KeyIndex      *int                    `json:"key_index,omitempty"` // for disable_key, enable_key, and delete_key actions
+	Page          int                     `json:"page,omitempty"`      // for get_key_status pagination
+	PageSize      int                     `json:"page_size,omitempty"` // for get_key_status pagination
+	Status        *int                    `json:"status,omitempty"`    // for get_key_status filtering: 1=enabled, 2=manual_disabled, 3=auto_disabled, nil=all
 }
 
 // MultiKeyStatusResponse represents the response for key status query
 type MultiKeyStatusResponse struct {
-	Retries    int                   `json:"multi_key_retries"`
-	Mode       constant.MultiKeyMode `json:"multi_key_mode"`
-	Keys       []KeyStatus           `json:"keys"`
-	Total      int                   `json:"total"`
-	Page       int                   `json:"page"`
-	PageSize   int                   `json:"page_size"`
-	TotalPages int                   `json:"total_pages"`
+	AutoKeyWeight *bool                 `json:"auto_key_weight,omitempty"`
+	Retries       int                   `json:"multi_key_retries"`
+	Mode          constant.MultiKeyMode `json:"multi_key_mode"`
+	Keys          []KeyStatus           `json:"keys"`
+	Total         int                   `json:"total"`
+	Page          int                   `json:"page"`
+	PageSize      int                   `json:"page_size"`
+	TotalPages    int                   `json:"total_pages"`
 	// Statistics
 	EnabledCount        int `json:"enabled_count"`
 	ManualDisabledCount int `json:"manual_disabled_count"`
@@ -1902,13 +1906,14 @@ type MultiKeyStatusResponse struct {
 }
 
 type KeyStatus struct {
-	KeyRef       string                 `json:"key_ref"`
-	Policy       model.ChannelKeyPolicy `json:"policy"`
-	Index        int                    `json:"index"`
-	Status       int                    `json:"status"` // 1: enabled, 2: disabled
-	DisabledTime int64                  `json:"disabled_time,omitempty"`
-	Reason       string                 `json:"reason,omitempty"`
-	KeyPreview   string                 `json:"key_preview"` // first 10 chars of key for identification
+	RenewalMultiplier int                    `json:"renewal_multiplier,omitempty"`
+	KeyRef            string                 `json:"key_ref"`
+	Policy            model.ChannelKeyPolicy `json:"policy"`
+	Index             int                    `json:"index"`
+	Status            int                    `json:"status"` // 1: enabled, 2: disabled
+	DisabledTime      int64                  `json:"disabled_time,omitempty"`
+	Reason            string                 `json:"reason,omitempty"`
+	KeyPreview        string                 `json:"key_preview"` // first 10 chars of key for identification
 }
 
 func (request MultiKeyManageRequest) checkKey(stored *model.Channel) error {
@@ -1919,6 +1924,52 @@ func (request MultiKeyManageRequest) checkKey(stored *model.Channel) error {
 	if request.KeyRef != "" && stored.KeyRef(keys[*request.KeyIndex]) != request.KeyRef {
 		return common.NewMessage("The channel key changed. Reload the list.")
 	}
+	return nil
+}
+
+func (request MultiKeyManageRequest) updateSettings(stored *model.Channel) error {
+	info := &stored.ChannelInfo
+	switch request.Action {
+	case "update_auto_key_weight":
+		if request.AutoKeyWeight == nil || !stored.IsOfficialOpenAI() || (*request.AutoKeyWeight && info.MultiKeyMode != constant.MultiKeyModeWeighted) {
+			return common.NewMessage("Invalid parameters")
+		}
+		info.AutoKeyWeight = *request.AutoKeyWeight
+		return nil
+	case "update_key_retries":
+		if request.Retries == nil || *request.Retries < 0 || *request.Retries > 100 {
+			return common.NewMessage("Invalid parameters")
+		}
+		info.MultiKeyRetries = *request.Retries
+		return nil
+	}
+	if err := request.checkKey(stored); err != nil {
+		return err
+	}
+	index := *request.KeyIndex
+	policy := stored.KeyPolicy(index)
+	if request.Action == "update_key_field" {
+		switch {
+		case request.Priority != nil && request.Weight == nil:
+			policy.Priority = *request.Priority
+		case request.Weight != nil && request.Priority == nil:
+			policy.Weight = *request.Weight
+		default:
+			return common.NewMessage("Invalid parameters")
+		}
+	} else if request.Policy != nil {
+		policy = *request.Policy
+	} else {
+		return common.NewMessage("Invalid parameters")
+	}
+	if request.KeyRef == "" || len([]rune(policy.Name)) > 64 || policy.Weight < 1 || policy.Weight > 10000 || policy.Priority < 0 || policy.Priority > 10000 {
+		return common.NewMessage("Invalid parameters")
+	}
+	policy.Name = strings.TrimSpace(policy.Name)
+	if info.KeyPolicies == nil {
+		info.KeyPolicies = make(map[int]model.ChannelKeyPolicy)
+	}
+	info.KeyPolicies[index] = policy
 	return nil
 }
 
@@ -1964,29 +2015,8 @@ func ManageMultiKeys(c *gin.Context) {
 	}
 
 	switch request.Action {
-	case "update_key_policy", "update_key_retries":
-		err := saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
-			if request.Action == "update_key_retries" {
-				if request.Retries == nil || *request.Retries < 0 || *request.Retries > 100 {
-					return common.NewMessage("Invalid parameters")
-				}
-				stored.ChannelInfo.MultiKeyRetries = *request.Retries
-				return nil
-			}
-			if err := request.checkKey(stored); err != nil {
-				return err
-			}
-			policy := request.Policy
-			if request.KeyRef == "" || policy == nil || len([]rune(policy.Name)) > 64 || policy.Weight < 1 || policy.Weight > 10000 || policy.Priority < 0 || policy.Priority > 10000 {
-				return common.NewMessage("Invalid parameters")
-			}
-			policy.Name = strings.TrimSpace(policy.Name)
-			if stored.ChannelInfo.KeyPolicies == nil {
-				stored.ChannelInfo.KeyPolicies = make(map[int]model.ChannelKeyPolicy)
-			}
-			stored.ChannelInfo.KeyPolicies[*request.KeyIndex] = *policy
-			return nil
-		})
+	case "update_key_policy", "update_key_retries", "update_key_field", "update_auto_key_weight":
+		err := saveManagedKeyStatus(channel.Id, request.updateSettings)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -1996,6 +2026,12 @@ func ManageMultiKeys(c *gin.Context) {
 		return
 	case "get_key_status":
 		keys := channel.GetKeys()
+		var autoKeyWeight *bool
+		if channel.IsOfficialOpenAI() {
+			autoKeyWeight = &channel.ChannelInfo.AutoKeyWeight
+		}
+		schedule := channel.KeyRenewalSchedule()
+		now := time.Now()
 
 		// Default pagination parameters
 		page := request.Page
@@ -2050,14 +2086,20 @@ func ManageMultiKeys(c *gin.Context) {
 				keyPreview = key[:10] + "..."
 			}
 
+			ref := channel.KeyRef(key)
+			var multiplier int
+			if status == common.ChannelStatusEnabled {
+				multiplier = schedule.Multiplier(ref, now)
+			}
 			allKeyStatusList = append(allKeyStatusList, KeyStatus{
-				KeyRef:       channel.KeyRef(key),
-				Policy:       channel.KeyPolicy(i),
-				Index:        i,
-				Status:       status,
-				DisabledTime: disabledTime,
-				Reason:       reason,
-				KeyPreview:   keyPreview,
+				KeyRef:            ref,
+				RenewalMultiplier: multiplier,
+				Policy:            channel.KeyPolicy(i),
+				Index:             i,
+				Status:            status,
+				DisabledTime:      disabledTime,
+				Reason:            reason,
+				KeyPreview:        keyPreview,
 			})
 		}
 
@@ -2097,6 +2139,7 @@ func ManageMultiKeys(c *gin.Context) {
 			"success": true,
 			"message": "",
 			"data": MultiKeyStatusResponse{
+				AutoKeyWeight:       autoKeyWeight,
 				Retries:             channel.ChannelInfo.MultiKeyRetries,
 				Mode:                channel.ChannelInfo.MultiKeyMode,
 				Keys:                pageKeyStatusList,
@@ -2347,7 +2390,11 @@ func ManageMultiKeys(c *gin.Context) {
 }
 
 func multiKeyActionRequiresSensitiveWrite(action string) bool {
-	return action == "delete_key" || action == "delete_disabled_keys" || action == "update_key_policy" || action == "update_key_retries"
+	switch action {
+	case "delete_key", "delete_disabled_keys", "update_key_policy", "update_key_retries", "update_key_field", "update_auto_key_weight":
+		return true
+	}
+	return false
 }
 
 // OllamaPullModel 拉取 Ollama 模型

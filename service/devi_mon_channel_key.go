@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -17,6 +18,43 @@ type DeviMonChannelLink struct {
 	UseChannelKey bool   `json:"use_channel_key"`
 }
 
+func SyncDeviMonKeyRenewals(ctx context.Context) error {
+	refs, err := model.DeviMonLinkedKeyRefs(ctx)
+	if err != nil || len(refs) == 0 {
+		model.SetKeyRenewals(nil)
+		return err
+	}
+	state, err := GetDeviMonState()
+	if err != nil || state.Snapshot == nil {
+		model.SetKeyRenewals(nil)
+		return err
+	}
+	renewals := make(map[string]model.KeyRenewal, len(refs))
+	freshFor := 2 * time.Duration(state.IntervalMinutes) * time.Minute
+	for _, account := range state.Snapshot.Accounts {
+		ref := refs[model.DeviMonOpenAIEmail(account.Email)]
+		if ref == "" {
+			continue
+		}
+		if _, duplicate := renewals[ref]; duplicate {
+			renewals[ref] = model.KeyRenewal{}
+			continue
+		}
+		observed := account.ObservedAtUS
+		if observed == 0 {
+			observed = deviMonSnapshotSince(state.Snapshot)
+		}
+		renewAt, err := deviMonOpenAITime(account.RenewAt)
+		if err != nil || account.Error != "" {
+			renewals[ref] = model.KeyRenewal{}
+			continue
+		}
+		renewals[ref] = model.KeyRenewal{At: renewAt, FreshUntil: time.UnixMicro(observed).Add(freshFor)}
+	}
+	model.SetKeyRenewals(renewals)
+	return nil
+}
+
 type DeviMonChannelKey struct {
 	ChannelID    int      `json:"channel_id"`
 	ChannelName  string   `json:"channel_name"`
@@ -25,13 +63,9 @@ type DeviMonChannelKey struct {
 	KeyRef       string   `json:"key_ref"`
 	Disabled     bool     `json:"disabled"`
 	BoundEmail   string   `json:"bound_email,omitempty"`
+	RenewAt      int64    `json:"renew_at,omitempty"`
 	RemainingUSD *float64 `json:"remaining_usd,omitempty"`
 	ObservedAtMS int64    `json:"observed_at_ms,omitempty"`
-}
-
-func isOfficialOpenAIChannel(channel *model.Channel) bool {
-	base := strings.TrimRight(strings.TrimSpace(channel.GetBaseURL()), "/")
-	return base == "" || base == "https://api.openai.com" || base == "https://api.openai.com/v1"
 }
 
 func resolveDeviMonKey(ctx context.Context, ref string) (string, error) {
@@ -44,7 +78,7 @@ func resolveDeviMonKey(ctx context.Context, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(channels) == 1 && isOfficialOpenAIChannel(&channels[0]) {
+	if len(channels) == 1 && channels[0].IsOfficialOpenAI() {
 		for _, key := range channels[0].GetKeys() {
 			if key != "" && channels[0].KeyRef(key) == ref {
 				return key, nil
@@ -76,22 +110,23 @@ func GetDeviMonChannelKeys(ctx context.Context, channelID int) ([]DeviMonChannel
 			bindings[*row.ChannelKeyRef] = row
 		}
 	}
-	balances := make(map[string]*DeviMonAPIBalance)
+	accounts := make(map[string]*DeviMonAccount)
 	if len(bindings) > 0 {
 		state, err := GetDeviMonState()
 		if err != nil && channelID > 0 {
 			return nil, err
 		}
 		if err == nil && state.Snapshot != nil {
-			for _, account := range state.Snapshot.Accounts {
-				balances[model.DeviMonOpenAIEmail(account.Email)] = account.APIBalance
+			for i := range state.Snapshot.Accounts {
+				account := &state.Snapshot.Accounts[i]
+				accounts[model.DeviMonOpenAIEmail(account.Email)] = account
 			}
 		}
 	}
 	options := []DeviMonChannelKey{}
 	for i := range channels {
 		channel := &channels[i]
-		if !isOfficialOpenAIChannel(channel) {
+		if !channel.IsOfficialOpenAI() {
 			continue
 		}
 		for index, key := range channel.GetKeys() {
@@ -103,9 +138,14 @@ func GetDeviMonChannelKeys(ctx context.Context, channelID int) ([]DeviMonChannel
 				Name: channel.KeyPolicy(index).Name, Disabled: set && status != common.ChannelStatusEnabled}
 			if row, ok := bindings[item.KeyRef]; ok {
 				item.BoundEmail = row.Email
-				balance := balances[row.Email]
-				if balance != nil && balance.SourceID == deviMonBalanceSource(row) && balance.LimitUSD == row.LimitUSD {
-					item.RemainingUSD, item.ObservedAtMS = &balance.RemainingUSD, balance.ObservedAtMS
+				if account := accounts[row.Email]; account != nil {
+					if renewal, err := deviMonOpenAITime(account.RenewAt); err == nil {
+						item.RenewAt = renewal.Unix()
+					}
+					balance := account.APIBalance
+					if balance != nil && balance.SourceID == deviMonBalanceSource(row) && balance.LimitUSD == row.LimitUSD {
+						item.RemainingUSD, item.ObservedAtMS = &balance.RemainingUSD, balance.ObservedAtMS
+					}
 				}
 			}
 			options = append(options, item)

@@ -63,6 +63,9 @@ func TestDeviMonOpenAIAccountDatabaseMatrix(t *testing.T) {
 			ref := "8:fake-reference"
 			legacy.ChannelKeyRef = &ref
 			require.NoError(t, SaveDeviMonOpenAIAccount(ctx, &legacy))
+			refs, err := DeviMonLinkedKeyRefs(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{"legacy@example.com": ref}, refs)
 			require.Error(t, SaveDeviMonOpenAIAccount(ctx, &DeviMonOpenAIAccount{Email: "other@example.com", ChannelKeyRef: &ref}))
 			rows, err = GetDeviMonOpenAIAccounts(ctx)
 			require.NoError(t, err)

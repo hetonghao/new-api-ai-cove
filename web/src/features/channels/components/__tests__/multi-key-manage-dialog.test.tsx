@@ -85,6 +85,137 @@ function OpenDialog(props: { channel: Channel }) {
   return <MultiKeyManageDialog open onOpenChange={() => {}} />
 }
 
+test('quick edits save one field at a time and automatic weight shows the effective first pick', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const policy = {
+    name: 'Primary',
+    priority: 5,
+    weight: 10,
+    skip_auto_disable: true,
+  }
+  const item = { index: 0, key_ref: 'ref-one', status: 1, policy }
+  const channel = channelSchema.parse({
+    ...multiKeyChannel,
+    type: 1,
+    channel_info: {
+      ...multiKeyChannel.channel_info,
+      multi_key_mode: 'weighted',
+    },
+  })
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  const success = { data: { success: true } }
+  const result = (enabled: boolean) => {
+    const response = keyStatusResponse([
+      {
+        ...item,
+        policy: { ...policy },
+        renewal_multiplier: enabled ? 3 : undefined,
+      },
+    ])
+    return {
+      data: {
+        success: true,
+        data: {
+          ...response.data.data,
+          auto_key_weight: enabled,
+          multi_key_mode: 'weighted',
+        },
+      },
+    }
+  }
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(result(false))
+    .mockResolvedValue(success)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog channel={channel} />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  const priority = await screen.findByRole('group', { name: 'Priority #1' })
+  await user.click(within(priority).getByRole('button', { name: 'Increment' }))
+  await user.click(within(priority).getByRole('button', { name: 'Increment' }))
+  const weight = screen.getByRole('group', { name: 'Weight #1' })
+  await user.click(within(weight).getByRole('button', { name: /Weight #1/ }))
+  const input = within(weight).getByRole('textbox')
+  await user.clear(input)
+  await user.type(input, '35{Enter}')
+  const request = {
+    action: 'update_key_field',
+    channel_id: 7,
+    key_index: 0,
+    key_ref: 'ref-one',
+  }
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/channel/multi_key/manage',
+      { ...request, weight: 35 },
+      expect.anything()
+    )
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    { ...request, priority: 7 },
+    expect.anything()
+  )
+  expect(post).toHaveBeenCalledTimes(3)
+  policy.weight = 35
+  policy.priority = 7
+  post.mockResolvedValueOnce(success).mockResolvedValueOnce(result(true))
+  await user.click(screen.getByRole('switch', { name: 'Automatic weight' }))
+  expect(await screen.findByText('Effective weight: 105 (3×)')).toBeVisible()
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    { action: 'update_auto_key_weight', channel_id: 7, auto_key_weight: true },
+    expect.anything()
+  )
+  expect(screen.getByRole('button', { name: 'Weight #1: 35' })).toBeEnabled()
+})
+
+test('Escape cancels an inline change without closing the list and failed saves restore the previous weight', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const item = {
+    index: 0,
+    key_ref: 'stable',
+    status: 1,
+    policy: { name: 'A', priority: 5, weight: 10, skip_auto_disable: false },
+  }
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(keyStatusResponse([item]))
+    .mockResolvedValue({
+      data: { success: false, message: 'Operation failed' },
+    })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog channel={channelSchema.parse(multiKeyChannel)} />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  const weight = await screen.findByRole('group', { name: 'Weight #1' })
+  await user.click(within(weight).getByRole('button', { name: /Weight #1/ }))
+  await user.type(within(weight).getByRole('textbox'), '45{Escape}')
+  expect(
+    within(weight).getByRole('button', { name: 'Weight #1: 10' })
+  ).toBeVisible()
+  expect(post).toHaveBeenCalledTimes(1)
+  await user.click(within(weight).getByRole('button', { name: 'Increment' }))
+  await user.tab()
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  expect(
+    await within(weight).findByRole('button', { name: 'Weight #1: 10' })
+  ).toBeEnabled()
+})
+
 test('editing a key validates weight and saves the name and policy against its original reference', async () => {
   useAuthStore
     .getState()

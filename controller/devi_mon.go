@@ -328,6 +328,7 @@ func SetDeviMonOpenAIAccount(c *gin.Context) {
 		}
 		return
 	}
+	model.BumpSyncTopic(model.SyncTopicKeyRenewals)
 	common.ApiSuccess(c, nil)
 }
 
@@ -347,6 +348,7 @@ func DeleteDeviMonOpenAIAccount(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Could not remove the OpenAI admin key"))
 		return
 	}
+	model.BumpSyncTopic(model.SyncTopicKeyRenewals)
 	common.ApiSuccess(c, nil)
 }
 
@@ -441,6 +443,7 @@ func DeleteDeviMonAccount(c *gin.Context) {
 		}
 		return
 	}
+	model.BumpSyncTopic(model.SyncTopicKeyRenewals)
 	common.ApiSuccess(c, nil)
 }
 

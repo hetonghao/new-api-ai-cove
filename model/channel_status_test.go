@@ -1,12 +1,14 @@
 package model
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -134,6 +136,48 @@ func setupChannelStatusTest(t *testing.T) {
 	t.Cleanup(func() {
 		common.MemoryCacheEnabled = memoryCacheEnabled
 	})
+}
+
+func TestChannelKeyRenewalWeights(t *testing.T) {
+	now := time.Now().UTC()
+	channel := Channel{Id: 76, Type: constant.ChannelTypeOpenAI, Key: "alpha\nbeta\ngamma", ChannelInfo: ChannelInfo{
+		IsMultiKey: true, MultiKeyMode: constant.MultiKeyModeWeighted, AutoKeyWeight: true,
+		KeyPolicies:        map[int]ChannelKeyPolicy{0: {Weight: 7}, 1: {Weight: 7}, 2: {Weight: 100, Priority: 0}},
+		MultiKeyStatusList: map[int]int{2: common.ChannelStatusManuallyDisabled},
+	}}
+	ref := channel.KeyRef("alpha")
+	t.Cleanup(func() { SetKeyRenewals(nil) })
+	for _, tc := range []struct {
+		until time.Duration
+		want  int
+	}{
+		{16 * 24 * time.Hour, 1}, {15 * 24 * time.Hour, 2}, {6 * 24 * time.Hour, 3}, {0, 0}, {-time.Hour, 0},
+	} {
+		SetKeyRenewals(map[string]KeyRenewal{ref: {At: now.Add(tc.until), FreshUntil: now.Add(time.Hour)}})
+		schedule := channel.KeyRenewalSchedule()
+		assert.Equal(t, tc.want, schedule.Multiplier(ref, now))
+		assert.Zero(t, schedule.Multiplier(channel.KeyRef("beta"), now))
+	}
+	SetKeyRenewals(map[string]KeyRenewal{ref: {At: now.Add(time.Hour), FreshUntil: now.Add(-time.Minute)}})
+	assert.Zero(t, channel.KeyRenewalSchedule().Multiplier(ref, now))
+	SetKeyRenewals(map[string]KeyRenewal{ref: {At: now.Add(time.Hour), FreshUntil: now.Add(time.Hour)}})
+	channel.ChannelInfo.AutoKeyWeight = false
+	assert.Nil(t, channel.KeyRenewalSchedule())
+	manual, _, ok := channel.SelectUntriedKey("renewal-6", nil)
+	require.True(t, ok)
+	assert.Equal(t, "beta", manual)
+	channel.ChannelInfo.AutoKeyWeight = true
+	weighted, _, ok := channel.SelectUntriedKey("renewal-6", nil)
+	require.True(t, ok)
+	assert.Equal(t, "alpha", weighted)
+	assert.Equal(t, 7, channel.KeyPolicy(0).Weight)
+	retried, _, ok := channel.SelectUntriedKey("renewal-6", map[[32]byte]struct{}{sha256.Sum256([]byte("alpha")): {}})
+	require.True(t, ok)
+	assert.Equal(t, "beta", retried)
+	channel.ChannelInfo.KeyPolicies[1] = ChannelKeyPolicy{Priority: 1}
+	preferred, _, ok := channel.SelectUntriedKey("renewal-6", nil)
+	require.True(t, ok)
+	assert.Equal(t, "beta", preferred)
 }
 
 func TestUpdateChannelStatusPersistsMultiKeyState(t *testing.T) {

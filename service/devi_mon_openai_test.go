@@ -548,12 +548,35 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 	assert.Nil(t, keys[0].RemainingUSD)
 	require.NotNil(t, keys[1].RemainingUSD)
 	assert.InDelta(t, 188.333333333, *keys[1].RemainingUSD, 1e-8)
+	assert.Equal(t, end.Unix(), keys[1].RenewAt)
+	t.Cleanup(func() { model.SetKeyRenewals(nil) })
+	channel.ChannelInfo.AutoKeyWeight = true
+	channel.ChannelInfo.MultiKeyMode = "weighted"
+	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
+	assert.Equal(t, 1, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	account.ObservedAtUS = time.Now().UnixMicro()
+	account.RenewAt = time.Now().Add(48 * time.Hour).Format(time.RFC3339)
+	require.NoError(t, saveDeviMonReading(t.Context(), account.Email, account.ObservedAtUS, deviMonReading{Account: &account}))
+	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
+	assert.Equal(t, 3, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	previousRef := link.KeyRef
 	link.KeyRef = channel.KeyRef("inference-a")
 	require.NoError(t, SaveDeviMonOpenAILink(t.Context(), "owner@example.com", "", 200, link))
 	keys, err = GetDeviMonChannelKeys(t.Context(), channel.Id)
 	require.NoError(t, err)
 	assert.Nil(t, keys[0].RemainingUSD)
 	assert.Nil(t, keys[1].RemainingUSD)
+	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
+	assert.Zero(t, channel.KeyRenewalSchedule().Multiplier(previousRef, time.Now()))
+	assert.Equal(t, 3, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	account.ObservedAtUS++
+	account.RenewAt = time.Now().Add(29 * 24 * time.Hour).Format(time.RFC3339)
+	require.NoError(t, saveDeviMonReading(t.Context(), account.Email, account.ObservedAtUS, deviMonReading{Account: &account}))
+	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
+	assert.Equal(t, 1, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	require.NoError(t, DeviMonForgetOpenAIAccount(t.Context(), account.Email))
+	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
+	assert.Zero(t, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
 }
 
 // An account without a stored key keeps the row it had before this feature.

@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw, Trash2, Power, PowerOff } from 'lucide-react'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -56,6 +56,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { ROLE } from '@/lib/roles'
 import {
   getServerMessage,
+  requireServerSuccess,
   translateServerText,
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
@@ -82,6 +83,7 @@ import {
   isDestructiveAction,
 } from '../../lib'
 import { formatChannelBalanceSummary } from '../../lib/channel-balance'
+import { createChannelFieldUpdateScheduler } from '../../lib/channel-field-update'
 import {
   channelKeyPolicySchema,
   type ChannelKeyPolicy,
@@ -93,6 +95,7 @@ import type {
 } from '../../types'
 import { ChannelBalanceDetails } from '../channel-balance-details'
 import { useChannels } from '../channels-provider'
+import { NumericSpinnerInput } from '../numeric-spinner-input'
 import { StatisticsCard } from './multi-key-statistics-card'
 import { MultiKeyTableRowActions } from './multi-key-table-row-actions'
 
@@ -142,6 +145,8 @@ export function MultiKeyManageDialog({
   const [keys, setKeys] = useState<KeyStatus[]>([])
   const [editing, setEditing] = useState<KeyStatus | null>(null)
   const [retryLimit, setRetryLimit] = useState<number | null>(null)
+  const [autoWeight, setAutoWeight] = useState<boolean>()
+  const [mode, setMode] = useState(currentRow?.channel_info?.multi_key_mode)
   const [retryDraft, setRetryDraft] = useState<string | null>(null)
   const requestVersion = useRef(0)
   const [currentPage, setCurrentPage] = useState(1)
@@ -183,6 +188,8 @@ export function MultiKeyManageDialog({
       setEditing(null)
       setRetryDraft(null)
       setRetryLimit(null)
+      setAutoWeight(undefined)
+      setMode(currentRow.channel_info?.multi_key_mode)
       setKeys([])
       setCurrentPage(1)
       setStatusFilter(null)
@@ -211,6 +218,11 @@ export function MultiKeyManageDialog({
       if (version !== requestVersion.current) return
       if (response.success && response.data) {
         setRetryLimit(response.data.multi_key_retries ?? null)
+        setAutoWeight(response.data.auto_key_weight)
+        setMode(
+          response.data.multi_key_mode ||
+            currentRow.channel_info?.multi_key_mode
+        )
         setKeys(response.data.keys || [])
         setTotal(response.data.total || 0)
         setCurrentPage(response.data.page || 1)
@@ -232,6 +244,7 @@ export function MultiKeyManageDialog({
   }
 
   const { mutate: saveSettings, isPending: saving } = useMutation({
+    scope: { id: `channel-keys:${currentRow?.id}` },
     mutationFn: (params: MultiKeyManageParams) => manageMultiKeys(params),
     onSuccess: async (response, params) => {
       if (!response.success) {
@@ -354,6 +367,33 @@ export function MultiKeyManageDialog({
 
   if (!currentRow) return null
 
+  const renderRoutingField = (key: KeyStatus, field: 'priority' | 'weight') => {
+    if (!key.policy) return '–'
+    const value = key.policy[field]
+    if (!canEditSensitive || !key.key_ref) return value
+    return (
+      <KeyRoutingField
+        channelId={currentRow.id}
+        index={key.index}
+        keyRef={key.key_ref}
+        field={field}
+        value={value}
+        disabled={saving}
+        onChange={(next) => {
+          setKeys((rows) =>
+            rows.map((row) =>
+              row.index === key.index &&
+              row.key_ref === key.key_ref &&
+              row.policy
+                ? { ...row, policy: { ...row.policy, [field]: next } }
+                : row
+            )
+          )
+        }}
+      />
+    )
+  }
+
   const retryInvalid =
     retryDraft !== null &&
     (!/^\d+$/.test(retryDraft) || Number(retryDraft) > 100)
@@ -378,9 +418,9 @@ export function MultiKeyManageDialog({
               variant='neutral'
               copyable={false}
             />
-            {currentRow.channel_info?.multi_key_mode && (
+            {mode && (
               <StatusBadge
-                label={modeLabels[currentRow.channel_info.multi_key_mode]}
+                label={modeLabels[mode]}
                 variant='neutral'
                 copyable={false}
               />
@@ -390,15 +430,12 @@ export function MultiKeyManageDialog({
         description={t(
           'Manage multi-key status and configuration for this channel'
         )}
-        contentClassName='flex max-h-[min(90dvh,var(--dialog-available-height))] flex-col sm:max-w-5xl'
+        contentClassName='flex max-h-[min(90dvh,var(--dialog-available-height))] flex-col sm:max-w-6xl'
         titleClassName='flex min-w-0 flex-wrap items-center gap-2 pr-6'
-        contentHeight='min(72vh, 720px)'
+        contentHeight='min(80vh, 780px)'
         bodyClassName='space-y-4'
       >
-        <div
-          ref={bodyRef}
-          className='flex min-h-0 flex-1 flex-col space-y-3 overflow-auto'
-        >
+        <div ref={bodyRef} className='flex min-w-0 flex-col space-y-3'>
           {/* Statistics */}
           <div className='hidden shrink-0 grid-cols-3 gap-3 sm:grid'>
             <StatisticsCard
@@ -469,6 +506,43 @@ export function MultiKeyManageDialog({
                   {t('Enter an integer from 0 to 100.')}
                 </p>
               )}
+            </div>
+          )}
+          {autoWeight !== undefined && (
+            <div className='flex items-center justify-between gap-4 pr-3'>
+              <div className='space-y-1'>
+                <FieldLabel htmlFor='key-renewal-weight'>
+                  {t('Automatic weight')}
+                </FieldLabel>
+                <FieldDescription id='key-renewal-description'>
+                  {mode === 'weighted'
+                    ? t(
+                        'Linked ChatGPT keys get 2× weight within 15 days of renewal and 3× within 6 days. Otherwise the manual weight applies.'
+                      )
+                    : t(
+                        'Save the channel with the Priority and weight strategy to enable automatic weighting.'
+                      )}
+                </FieldDescription>
+              </div>
+              <Switch
+                id='key-renewal-weight'
+                aria-label={t('Automatic weight')}
+                aria-describedby='key-renewal-description'
+                checked={autoWeight && mode === 'weighted'}
+                disabled={
+                  !canEditSensitive ||
+                  mode !== 'weighted' ||
+                  saving ||
+                  isLoading
+                }
+                onCheckedChange={(checked) =>
+                  saveSettings({
+                    channel_id: currentRow.id,
+                    action: 'update_auto_key_weight',
+                    auto_key_weight: checked,
+                  })
+                }
+              />
             </div>
           )}
           {devinKeys.isError && (
@@ -582,9 +656,9 @@ export function MultiKeyManageDialog({
             {!isLoading && !(keys.length === 0) && (
               <StaticDataTable
                 className='rounded-none border-0'
-                tableClassName='md:min-w-[760px] max-md:block max-md:[&_thead]:sr-only max-md:[&_tbody]:block max-md:[&_tr]:grid max-md:[&_tr]:h-auto! max-md:[&_tr]:grid-cols-2 max-md:[&_tr]:items-center max-md:[&_td]:whitespace-normal max-md:[&_td:last-child]:col-span-full max-md:[&_td:nth-child(even)]:text-right'
+                tableClassName='md:min-w-[820px] max-md:block max-md:[&_thead]:sr-only max-md:[&_tbody]:block max-md:[&_tr]:grid max-md:[&_tr]:h-auto! max-md:[&_tr]:grid-cols-2 max-md:[&_tr]:items-start max-md:[&_td]:whitespace-normal max-md:[&_td:nth-child(n+5)]:col-span-full max-md:[&_td:nth-child(even)]:text-right'
                 data={keys}
-                getRowKey={(key) => key.index}
+                getRowKey={(key) => `${key.index}:${key.key_ref ?? ''}`}
                 columns={[
                   {
                     id: 'index',
@@ -609,6 +683,13 @@ export function MultiKeyManageDialog({
                     cell: (key) => (
                       <div className='space-y-1'>
                         {renderStatusBadge(key.status)}
+                        {key.policy && (
+                          <div className='text-muted-foreground text-xs'>
+                            {key.policy.skip_auto_disable
+                              ? t('Auto-disable disabled')
+                              : t('Auto-disable enabled')}
+                          </div>
+                        )}
                         {key.reason && (
                           <p className='max-w-52 text-xs break-words whitespace-normal'>
                             {translateServerText(t, key.reason)}
@@ -623,22 +704,46 @@ export function MultiKeyManageDialog({
                     ),
                   },
                   {
-                    id: 'policy',
-                    header: t('Priority and weight'),
-                    cell: (key) =>
-                      key.policy && (
-                        <div className='text-xs tabular-nums'>
-                          <div>
-                            {t('Priority')} {key.policy.priority} ·{' '}
-                            {t('Weight')} {key.policy.weight}
-                          </div>
-                          <div className='text-muted-foreground'>
-                            {key.policy.skip_auto_disable
-                              ? t('Auto-disable disabled')
-                              : t('Auto-disable enabled')}
-                          </div>
+                    id: 'priority',
+                    header: t('Priority'),
+                    cell: (key) => (
+                      <div className='space-y-1'>
+                        <div className='text-muted-foreground text-xs md:hidden'>
+                          {t('Priority')}
                         </div>
-                      ),
+                        {renderRoutingField(key, 'priority')}
+                      </div>
+                    ),
+                  },
+                  {
+                    id: 'weight',
+                    header: t('Weight'),
+                    cell: (key) => (
+                      <div className='space-y-1'>
+                        <div className='text-muted-foreground text-xs md:hidden'>
+                          {t('Weight')}
+                        </div>
+                        {renderRoutingField(key, 'weight')}
+                        {autoWeight &&
+                          mode === 'weighted' &&
+                          key.status === 1 &&
+                          key.policy && (
+                            <div className='text-muted-foreground text-xs tabular-nums'>
+                              {key.renewal_multiplier
+                                ? t(
+                                    'Effective weight: {{weight}} ({{factor}}×)',
+                                    {
+                                      weight:
+                                        key.renewal_multiplier *
+                                        key.policy.weight,
+                                      factor: key.renewal_multiplier,
+                                    }
+                                  )
+                                : t('Manual weight')}
+                            </div>
+                          )}
+                      </div>
+                    ),
                   },
                   ...(linkedKeys.size
                     ? [
@@ -650,20 +755,30 @@ export function MultiKeyManageDialog({
                             if (!linked) return '–'
                             return (
                               <div className='text-xs tabular-nums'>
-                                <p className='text-muted-foreground'>
-                                  Devin ·{' '}
-                                  {linked.observed_at_ms &&
-                                    formatTimestamp(
-                                      Math.floor(linked.observed_at_ms / 1000)
-                                    )}
-                                </p>
                                 <p className='font-medium'>
+                                  Devin ·{' '}
                                   {formatUSD(
                                     linked.remaining_usd,
                                     locale ?? 'en',
                                     t('Awaiting refresh')
                                   )}
                                 </p>
+                                {linked.renew_at &&
+                                  autoWeight &&
+                                  mode === 'weighted' && (
+                                    <p className='text-muted-foreground'>
+                                      {t('Renewal time')}{' '}
+                                      {formatTimestamp(linked.renew_at)}
+                                    </p>
+                                  )}
+                                {linked.observed_at_ms && (
+                                  <p className='text-muted-foreground'>
+                                    {t('Updated')}{' '}
+                                    {formatTimestamp(
+                                      Math.floor(linked.observed_at_ms / 1000)
+                                    )}
+                                  </p>
+                                )}
                               </div>
                             )
                           },
@@ -794,6 +909,66 @@ export function MultiKeyManageDialog({
         finalFocus={getConfirmFinalFocus}
       />
     </>
+  )
+}
+
+function KeyRoutingField(props: {
+  channelId: number
+  keyRef: string
+  index: number
+  field: 'priority' | 'weight'
+  value: number
+  disabled: boolean
+  onChange: (next: number) => void
+}) {
+  const { t } = useTranslation()
+  const client = useQueryClient()
+  const previous = useRef<number | null>(null)
+  const label = props.field === 'priority' ? t('Priority') : t('Weight')
+  const { mutate, isPending } = useMutation({
+    scope: { id: `channel-keys:${props.channelId}` },
+    retry: false,
+    mutationFn: async (next: number) =>
+      requireServerSuccess(
+        await manageMultiKeys({
+          channel_id: props.channelId,
+          action: 'update_key_field',
+          key_index: props.index,
+          key_ref: props.keyRef,
+          [props.field]: next,
+        })
+      ),
+    onSuccess: () => {
+      previous.current = null
+      void client.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+    },
+    onError: (error) => {
+      if (previous.current !== null) props.onChange(previous.current)
+      previous.current = null
+      handleServerError(error, t('Operation failed'))
+    },
+  })
+  const scheduler = useMemo(
+    () => createChannelFieldUpdateScheduler(mutate),
+    [mutate]
+  )
+  useEffect(() => () => scheduler.flush(), [scheduler])
+
+  return (
+    <NumericSpinnerInput
+      value={props.value}
+      ariaLabel={`${label} #${props.index + 1}`}
+      min={props.field === 'priority' ? 0 : 1}
+      max={10000}
+      disabled={props.disabled || isPending}
+      onChange={(next) => {
+        previous.current ??= props.value
+        props.onChange(next)
+        scheduler.schedule(next)
+      }}
+      onCommit={scheduler.flush}
+      className='pointer-coarse:[&_button]:text-muted-foreground pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&>div]:h-11'
+    />
   )
 }
 

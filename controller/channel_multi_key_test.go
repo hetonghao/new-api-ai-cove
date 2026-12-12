@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -50,10 +52,11 @@ func TestMultiKeyEnableRestoresOnlyExhaustedChannels(t *testing.T) {
 
 	t.Run("manage settings and enable the channel without resetting its disabled keys", func(t *testing.T) {
 		channel := &model.Channel{Name: t.Name(), Type: 1, Key: "alpha\nbeta\ngamma", Status: common.ChannelStatusManuallyDisabled, Models: "test-model", Group: "default",
-			ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 3, MultiKeyStatusList: map[int]int{0: common.ChannelStatusManuallyDisabled, 1: common.ChannelStatusAutoDisabled}}}
+			ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeyMode: constant.MultiKeyModeWeighted, MultiKeySize: 3, MultiKeyStatusList: map[int]int{0: common.ChannelStatusManuallyDisabled, 1: common.ChannelStatusAutoDisabled}}}
 		require.NoError(t, channel.Insert())
 		t.Cleanup(func() { require.NoError(t, channel.Delete()) })
-		manage := func(request MultiKeyManageRequest) MultiKeyStatusResponse {
+		requestKeys := func(request MultiKeyManageRequest, wantSuccess bool) MultiKeyStatusResponse {
+			t.Helper()
 			request.ChannelId = channel.Id
 			body, err := common.Marshal(request)
 			require.NoError(t, err)
@@ -69,8 +72,12 @@ func TestMultiKeyEnableRestoresOnlyExhaustedChannels(t *testing.T) {
 				Data    MultiKeyStatusResponse `json:"data"`
 			}
 			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
-			require.True(t, response.Success, recorder.Body.String())
+			require.Equal(t, wantSuccess, response.Success, recorder.Body.String())
 			return response.Data
+		}
+		manage := func(request MultiKeyManageRequest) MultiKeyStatusResponse {
+			t.Helper()
+			return requestKeys(request, true)
 		}
 		list := MultiKeyManageRequest{Action: "get_key_status"}
 		key := manage(list).Keys[2]
@@ -84,10 +91,32 @@ func TestMultiKeyEnableRestoresOnlyExhaustedChannels(t *testing.T) {
 		assert.Equal(t, common.ChannelStatusManuallyDisabled, result.Keys[0].Status)
 		assert.Equal(t, common.ChannelStatusAutoDisabled, result.Keys[1].Status)
 		assert.Equal(t, policy, result.Keys[2].Policy)
+		require.NotNil(t, result.AutoKeyWeight)
+		assert.False(t, *result.AutoKeyWeight)
+		manage(MultiKeyManageRequest{Action: "update_key_field", KeyIndex: &key.Index, KeyRef: key.KeyRef, Priority: common.GetPointer(0)})
+		manage(MultiKeyManageRequest{Action: "update_key_field", KeyIndex: &key.Index, KeyRef: key.KeyRef, Weight: common.GetPointer(35)})
+		manage(MultiKeyManageRequest{Action: "update_auto_key_weight", AutoKeyWeight: common.GetPointer(true)})
+		policy.Priority, policy.Weight = 0, 35
+		updated := manage(list)
+		require.NotNil(t, updated.AutoKeyWeight)
+		assert.True(t, *updated.AutoKeyWeight)
+		assert.Equal(t, policy, updated.Keys[2].Policy)
+		assert.Zero(t, updated.Keys[2].RenewalMultiplier)
+		assert.Equal(t, 2, updated.Retries)
+		requestKeys(MultiKeyManageRequest{Action: "update_key_field", KeyIndex: &key.Index, KeyRef: key.KeyRef, Weight: common.GetPointer(0)}, false)
+		requestKeys(MultiKeyManageRequest{Action: "update_key_field", KeyIndex: &key.Index, KeyRef: "stale", Priority: common.GetPointer(9)}, false)
+		until := time.Now().Add(time.Hour)
+		model.SetKeyRenewals(map[string]model.KeyRenewal{key.KeyRef: {At: until, FreshUntil: until}})
+		t.Cleanup(func() { model.SetKeyRenewals(nil) })
 		manage(MultiKeyManageRequest{Action: "delete_key", KeyIndex: common.GetPointer(0)})
 		shifted := manage(list).Keys[1]
 		assert.Equal(t, key.KeyRef, shifted.KeyRef)
 		assert.Equal(t, policy, shifted.Policy)
+		assert.Equal(t, 3, shifted.RenewalMultiplier)
+		manage(MultiKeyManageRequest{Action: "update_auto_key_weight", AutoKeyWeight: common.GetPointer(false)})
+		manual := manage(list).Keys[1]
+		assert.Zero(t, manual.RenewalMultiplier)
+		assert.Equal(t, 35, manual.Policy.Weight)
 	})
 
 	for _, cacheEnabled := range []bool{false, true} {

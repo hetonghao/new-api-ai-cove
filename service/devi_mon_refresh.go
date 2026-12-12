@@ -98,7 +98,13 @@ func saveDeviMonReading(ctx context.Context, email string, started int64, readin
 	if err != nil {
 		return err
 	}
-	return model.SaveDeviMonAccountRefresh(ctx, row)
+	if err := model.SaveDeviMonAccountRefresh(ctx, row); err != nil {
+		return err
+	}
+	if reading.Account != nil {
+		model.BumpSyncTopic(model.SyncTopicKeyRenewals)
+	}
+	return nil
 }
 
 func encodeDeviMonReading(email string, started int64, reading deviMonReading) (*model.DeviMonAccountRefresh, error) {

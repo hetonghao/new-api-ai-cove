@@ -7,9 +7,58 @@ import (
 	"math/rand"
 	"slices"
 	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 )
+
+type KeyRenewal struct {
+	At         time.Time
+	FreshUntil time.Time
+}
+
+type KeyRenewalSchedule struct {
+	byRef map[string]KeyRenewal
+}
+
+var keyRenewals atomic.Pointer[KeyRenewalSchedule]
+
+func SetKeyRenewals(renewals map[string]KeyRenewal) {
+	keyRenewals.Store(&KeyRenewalSchedule{byRef: renewals})
+}
+
+func (channel *Channel) IsOfficialOpenAI() bool {
+	if channel.Type != constant.ChannelTypeOpenAI {
+		return false
+	}
+	base := strings.TrimRight(strings.TrimSpace(channel.GetBaseURL()), "/")
+	return base == "" || base == "https://api.openai.com" || base == "https://api.openai.com/v1"
+}
+
+func (channel *Channel) KeyRenewalSchedule() *KeyRenewalSchedule {
+	if !channel.ChannelInfo.AutoKeyWeight || channel.ChannelInfo.MultiKeyMode != constant.MultiKeyModeWeighted || !channel.IsOfficialOpenAI() {
+		return nil
+	}
+	return keyRenewals.Load()
+}
+
+func (schedule *KeyRenewalSchedule) Multiplier(ref string, now time.Time) int {
+	if schedule == nil {
+		return 0
+	}
+	renewal, ok := schedule.byRef[ref]
+	if !ok {
+		return 0
+	}
+	quota := codingPlanQuota{
+		reason: codingPlanAutomatic, freshUntil: renewal.FreshUntil,
+		window: SubscriptionQuotaWindow{Key: "monthly", ResetsAt: &renewal.At},
+	}
+	return quota.decision(now).halfWeights / 2
+}
 
 type ChannelKeyPolicy struct {
 	Name            string `json:"name"`
@@ -84,6 +133,8 @@ func (channel *Channel) KeyRef(key string) string {
 // sample uniformly from the highest remaining tier, independent of weight.
 func (channel *Channel) selectPriorityKey(keys []string, candidates []int, seed string, first bool) int {
 	best, priority, bestScore := -1, math.MinInt, math.Inf(1)
+	schedule := channel.KeyRenewalSchedule()
+	now := time.Now()
 	for _, index := range candidates {
 		policy := channel.KeyPolicy(index)
 		if policy.Priority < priority {
@@ -96,7 +147,11 @@ func (channel *Channel) selectPriorityKey(keys []string, candidates []int, seed 
 		}
 		score := -math.Log1p(-u)
 		if first {
-			score /= float64(policy.Weight)
+			weight := float64(policy.Weight)
+			if schedule != nil {
+				weight *= float64(max(1, schedule.Multiplier(channel.KeyRef(keys[index]), now)))
+			}
+			score /= weight
 		}
 		if policy.Priority > priority || score < bestScore {
 			best, priority, bestScore = index, policy.Priority, score

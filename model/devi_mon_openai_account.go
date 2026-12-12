@@ -31,6 +31,18 @@ func DeviMonOpenAIEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
+func DeviMonLinkedKeyRefs(ctx context.Context) (map[string]string, error) {
+	var rows []DeviMonOpenAIAccount
+	if err := DB.WithContext(ctx).Select("email", "channel_key_ref").Where("channel_key_ref IS NOT NULL").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	refs := make(map[string]string, len(rows))
+	for _, row := range rows {
+		refs[DeviMonOpenAIEmail(row.Email)] = *row.ChannelKeyRef
+	}
+	return refs, nil
+}
+
 func GetDeviMonOpenAIAccounts(ctx context.Context) (map[string]DeviMonOpenAIAccount, error) {
 	var rows []DeviMonOpenAIAccount
 	if err := DB.WithContext(ctx).Find(&rows).Error; err != nil {
