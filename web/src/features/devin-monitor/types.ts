@@ -77,11 +77,26 @@ export type DeviMonAPIBalance = z.infer<typeof deviMonAPIBalanceSchema>
 
 // The admin key never reaches the console; only whether one is stored.
 export const deviMonOpenAIAccountSchema = z.object({
+  channel_link: z
+    .object({ key_ref: z.string(), use_channel_key: z.boolean() })
+    .optional(),
   email: z.string(),
   configured: z.boolean(),
   limit_usd: z.number(),
 })
 export type DeviMonOpenAIAccount = z.infer<typeof deviMonOpenAIAccountSchema>
+
+export const deviMonChannelKeySchema = z.object({
+  channel_id: z.number().int(),
+  channel_name: z.string(),
+  index: z.number().int(),
+  key_ref: z.string(),
+  name: z.string(),
+  disabled: z.boolean(),
+  bound_email: z.string().optional(),
+  remaining_usd: z.number().optional(),
+  observed_at_ms: z.number().optional(),
+})
 
 const exhaustionActionSchema = z.enum(['disable', 'use_card', 'silent'])
 const devinQuotaSchema = z.object({

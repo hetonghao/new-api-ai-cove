@@ -85,6 +85,72 @@ function OpenDialog(props: { channel: Channel }) {
   return <MultiKeyManageDialog open onOpenChange={() => {}} />
 }
 
+test('editing a key validates weight and saves the name and policy against its original reference', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const policy = {
+    name: 'Primary',
+    priority: 5,
+    weight: 10,
+    skip_auto_disable: false,
+  }
+  const item = { index: 0, key_ref: 'ref-one', status: 1, policy }
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(keyStatusResponse([item]))
+    .mockResolvedValueOnce({ data: { success: true } })
+    .mockResolvedValue(
+      keyStatusResponse([
+        {
+          ...item,
+          policy: {
+            ...policy,
+            name: 'Backup',
+            weight: 20,
+            skip_auto_disable: true,
+          },
+        },
+      ])
+    )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog channel={channelSchema.parse(multiKeyChannel)} />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const weight = screen.getByLabelText('Weight')
+  await user.clear(weight)
+  await user.type(weight, '0')
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  await user.clear(weight)
+  await user.type(weight, '20')
+  await user.clear(screen.getByLabelText('Name'))
+  await user.type(screen.getByLabelText('Name'), 'Backup')
+  await user.click(screen.getByRole('switch'))
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('Backup')).toBeInTheDocument()
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    {
+      action: 'update_key_policy',
+      channel_id: 7,
+      key_index: 0,
+      key_ref: 'ref-one',
+      policy: {
+        name: 'Backup',
+        priority: 5,
+        weight: 20,
+        skip_auto_disable: true,
+      },
+    },
+    expect.anything()
+  )
+})
+
 test('translates the disabled reasons the server writes and shows upstream text as written', async () => {
   i18next.addResourceBundle('zhCN', 'translation', {
     'Plugin credential needs a new login': '插件凭证需要重新登录',

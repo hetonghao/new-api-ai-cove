@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 )
 
 var ErrDeviMonOpenAIAccountMissing = errors.New("the OpenAI admin key is not stored")
@@ -19,11 +19,12 @@ var ErrDeviMonOpenAIAccountMissing = errors.New("the OpenAI admin key is not sto
 // ChatGPT subscription cycle, so the displayed balance is limit minus the
 // spend measured since that cycle started.
 type DeviMonOpenAIAccount struct {
-	Email     string  `gorm:"type:varchar(254);primaryKey"`
-	AdminKey  string  `gorm:"type:text"`
-	LimitUSD  float64 `gorm:"not null;default:0"`
-	CreatedAt int64   `gorm:"not null;default:0"`
-	UpdatedAt int64   `gorm:"not null;default:0"`
+	Email         string  `gorm:"type:varchar(254);primaryKey"`
+	AdminKey      string  `gorm:"type:text"`
+	ChannelKeyRef *string `gorm:"type:varchar(96);uniqueIndex"`
+	LimitUSD      float64 `gorm:"not null;default:0"`
+	CreatedAt     int64   `gorm:"not null;default:0"`
+	UpdatedAt     int64   `gorm:"not null;default:0"`
 }
 
 func DeviMonOpenAIEmail(email string) string {
@@ -58,10 +59,27 @@ func SaveDeviMonOpenAIAccount(ctx context.Context, row *DeviMonOpenAIAccount) er
 		row.CreatedAt = now
 	}
 	row.UpdatedAt = now
-	return DB.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "email"}},
-		DoUpdates: clause.AssignmentColumns([]string{"admin_key", "limit_usd", "updated_at"}),
-	}).Create(row).Error
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current DeviMonOpenAIAccount
+		err := lockForUpdate(tx).Select("email").Where("email = ?", row.Email).Take(&current).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return tx.Create(row).Error
+		}
+		if err != nil {
+			return err
+		}
+		return tx.Model(&current).Select("admin_key", "channel_key_ref", "limit_usd", "updated_at").Updates(row).Error
+	})
+}
+
+func DeviMonOpenAIChannels(ctx context.Context, channelID int) ([]Channel, error) {
+	var rows []Channel
+	query := DB.WithContext(ctx).Select("id", "type", "name", "key", "channel_info", "base_url").Where("type = ?", constant.ChannelTypeOpenAI)
+	if channelID > 0 {
+		query = query.Where("id = ?", channelID)
+	}
+	err := query.Order("id").Find(&rows).Error
+	return rows, err
 }
 
 func DeleteDeviMonOpenAIAccount(ctx context.Context, email string) error {

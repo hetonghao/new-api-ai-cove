@@ -48,6 +48,47 @@ func TestMultiKeyEnableRestoresOnlyExhaustedChannels(t *testing.T) {
 	require.NoError(t, database.Raw(versionQuery).Scan(&version).Error)
 	t.Logf("database=%s version=%s", common.MainDatabaseType(), version)
 
+	t.Run("manage settings and enable the channel without resetting its disabled keys", func(t *testing.T) {
+		channel := &model.Channel{Name: t.Name(), Type: 1, Key: "alpha\nbeta\ngamma", Status: common.ChannelStatusManuallyDisabled, Models: "test-model", Group: "default",
+			ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 3, MultiKeyStatusList: map[int]int{0: common.ChannelStatusManuallyDisabled, 1: common.ChannelStatusAutoDisabled}}}
+		require.NoError(t, channel.Insert())
+		t.Cleanup(func() { require.NoError(t, channel.Delete()) })
+		manage := func(request MultiKeyManageRequest) MultiKeyStatusResponse {
+			request.ChannelId = channel.Id
+			body, err := common.Marshal(request)
+			require.NoError(t, err)
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Set("id", root.Id)
+			c.Set("role", common.RoleRootUser)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/channel/multi_key/manage", bytes.NewReader(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			ManageMultiKeys(c)
+			var response struct {
+				Success bool                   `json:"success"`
+				Data    MultiKeyStatusResponse `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			require.True(t, response.Success, recorder.Body.String())
+			return response.Data
+		}
+		list := MultiKeyManageRequest{Action: "get_key_status"}
+		key := manage(list).Keys[2]
+		policy := model.ChannelKeyPolicy{Name: "primary", Weight: 70, Priority: 10, SkipAutoDisable: true}
+		manage(MultiKeyManageRequest{Action: "update_key_policy", KeyIndex: &key.Index, KeyRef: key.KeyRef, Policy: &policy})
+		manage(MultiKeyManageRequest{Action: "update_key_retries", Retries: common.GetPointer(2)})
+		require.True(t, model.UpdateChannelStatus(channel.Id, "", common.ChannelStatusEnabled, "manual operation"))
+		result := manage(list)
+		assert.Equal(t, 2, result.Retries)
+		assert.Equal(t, common.ChannelStatusManuallyDisabled, result.Keys[0].Status)
+		assert.Equal(t, common.ChannelStatusAutoDisabled, result.Keys[1].Status)
+		assert.Equal(t, policy, result.Keys[2].Policy)
+		manage(MultiKeyManageRequest{Action: "delete_key", KeyIndex: common.GetPointer(0)})
+		shifted := manage(list).Keys[1]
+		assert.Equal(t, key.KeyRef, shifted.KeyRef)
+		assert.Equal(t, policy, shifted.Policy)
+	})
+
 	for _, cacheEnabled := range []bool{false, true} {
 		for _, action := range []string{"enable_key", "enable_all_keys"} {
 			for _, tc := range []struct {

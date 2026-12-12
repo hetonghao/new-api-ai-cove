@@ -21,6 +21,7 @@ func registerDeviMonRoutes(apiRouter *gin.RouterGroup) {
 	routes.PUT("/accounts/devin-status", middleware.UserCriticalRateLimit("devin-account-status"), controller.SetDeviMonDevinStatus)
 	routes.PUT("/accounts/proxy", controller.SetDeviMonAccountProxy)
 	routes.GET("/accounts/openai", controller.GetDeviMonOpenAIAccounts)
+	routes.GET("/accounts/openai/channel-keys", controller.GetDeviMonChannelKeys)
 	routes.PUT("/accounts/openai", middleware.UserCriticalRateLimit("devin-openai-key"), controller.SetDeviMonOpenAIAccount)
 	routes.DELETE("/accounts/openai", controller.DeleteDeviMonOpenAIAccount)
 	routes.POST("/collect", controller.RunDeviMonCollection)

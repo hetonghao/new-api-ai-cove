@@ -409,7 +409,11 @@ export function DeviMonAccountSettings(props: {
           </div>
         ) : null}
 
-        <DeviMonOpenAISettings email={sessionEmail} open={props.open} />
+        <DeviMonOpenAISettings
+          key={sessionEmail}
+          email={sessionEmail}
+          open={props.open}
+        />
 
         {accounts.isError && (
           <p role='status' className='text-destructive text-xs'>

@@ -162,6 +162,22 @@ func TestUpdateChannelStatusPersistsMultiKeyState(t *testing.T) {
 	assert.Equal(t, "provider rejected key", stored.ChannelInfo.MultiKeyDisabledReason[0])
 	assert.NotZero(t, stored.ChannelInfo.MultiKeyDisabledTime[0])
 	assert.Equal(t, 1, stored.ChannelInfo.MultiKeyPollingIndex)
+
+	require.True(t, UpdateChannelStatus(channel.Id, "", common.ChannelStatusManuallyDisabled, "manual operation"))
+	require.True(t, UpdateChannelStatus(channel.Id, "", common.ChannelStatusEnabled, "manual operation"))
+	require.NoError(t, DB.First(&stored, channel.Id).Error)
+	assert.Equal(t, common.ChannelStatusAutoDisabled, stored.ChannelInfo.MultiKeyStatusList[0])
+
+	_, err := UpdateChannelLocked(channel.Id, func(ch *Channel) error {
+		ch.ChannelInfo.KeyPolicies = map[int]ChannelKeyPolicy{1: {Name: "primary", SkipAutoDisable: true}}
+		return nil
+	})
+	require.NoError(t, err)
+	assert.False(t, UpdateChannelStatus(channel.Id, "key-b", common.ChannelStatusAutoDisabled, "late failure"))
+	updated, err := GetChannelById(channel.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, common.ChannelStatusEnabled, updated.Status)
+	assert.NotContains(t, updated.ChannelInfo.MultiKeyStatusList, 1)
 }
 
 // writeAfterNextChannelRead stands for another node: right after the next

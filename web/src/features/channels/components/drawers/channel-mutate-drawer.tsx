@@ -220,6 +220,7 @@ import {
   MissingModelsConfirmationDialog,
   type MissingModelsAction,
 } from '../dialogs/missing-models-confirmation-dialog'
+import { MultiKeyManageDialog } from '../dialogs/multi-key-manage-dialog'
 import { ParamOverrideEditorDialog } from '../dialogs/param-override-editor-dialog'
 import {
   PassthroughWarningDialog,
@@ -455,6 +456,7 @@ export function ChannelMutateDrawer({
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const { setOpen } = useChannels()
+  const [manageKeysOpen, setManageKeysOpen] = useState(false)
   const currentUser = useAuthStore((s) => s.auth.user)
   const canEditSensitive = hasPermission(
     currentUser,
@@ -2451,9 +2453,7 @@ export function ChannelMutateDrawer({
         render={({ field }) => (
           <FormItem className='flex items-center justify-between'>
             <div className='space-y-0.5'>
-              <FormLabel>
-                {t('Channel Status Email Notifications')}
-              </FormLabel>
+              <FormLabel>{t('Channel Status Email Notifications')}</FormLabel>
               <FormDescription>
                 {t(
                   'Send email when this channel is automatically disabled or recovered'
@@ -4909,6 +4909,10 @@ export function ChannelMutateDrawer({
                             value: 'polling',
                             label: t('Polling'),
                           },
+                          {
+                            value: 'weighted',
+                            label: t('Priority and weight'),
+                          },
                         ]}
                         onValueChange={field.onChange}
                         value={field.value}
@@ -4926,6 +4930,9 @@ export function ChannelMutateDrawer({
                             <SelectItem value='polling'>
                               {t('Polling')}
                             </SelectItem>
+                            <SelectItem value='weighted'>
+                              {t('Priority and weight')}
+                            </SelectItem>
                           </SelectGroup>
                         </SelectContent>
                       </Select>
@@ -4936,16 +4943,30 @@ export function ChannelMutateDrawer({
                               'Polling mode requires Redis and memory cache, otherwise performance will be significantly degraded'
                             )}
                           </span>
-                        ) : (
+                        ) : null}
+                        {multiKeyType === 'random' &&
                           t(
                             'Randomly select a key from the pool for each request'
-                          )
-                        )}
+                          )}
+                        {multiKeyType === 'weighted' &&
+                          t(
+                            'Higher priority goes first. Weight only affects the first pick within a tier.'
+                          )}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
+              )}
+              {isMultiKeyChannel && (
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  onClick={() => setManageKeysOpen(true)}
+                >
+                  {t('Manage Keys')}
+                </Button>
               )}
             </ChannelAuthSection>
           </fieldset>
@@ -5332,6 +5353,12 @@ export function ChannelMutateDrawer({
               {formContent}
             </form>
           </Form>
+          {manageKeysOpen && (
+            <MultiKeyManageDialog
+              open={open}
+              onOpenChange={setManageKeysOpen}
+            />
+          )}
 
           <SheetFooter className={sideDrawerFooterClassName()}>
             {showProviderPicker && providerTarget ? (

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /* eslint-disable react-refresh/only-export-components */
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
   AlertTriangle,
@@ -46,6 +46,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import {
+  deviMonChannelKeysQuery,
+  getDeviMonChannelKeys,
+} from '@/features/devin-monitor/api'
+import { formatUSD } from '@/features/devin-monitor/components/devi-mon-settlement-format'
 import { toIntlLocale } from '@/i18n/languages'
 import {
   formatCurrencyFromUSD,
@@ -54,11 +59,13 @@ import {
 } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { ROLE } from '@/lib/roles'
 import {
   createServerError,
   translateServerText,
 } from '@/lib/server-error-message'
 import { truncateText } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getCodexUsage, updateChannelBalance } from '../api'
 import {
@@ -353,6 +360,23 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   const layout = useContext(ChannelRowActionsLayoutContext)
   const { sensitiveVisible, setCurrentRow, setOpen } = useChannels()
   const isTagRow = isTagAggregateRow(channel)
+  const isRoot = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
+  const showSubscriptions =
+    isRoot && !isTagRow && sensitiveVisible && channel.type === 1
+  const subscriptions = useQuery({
+    queryKey: deviMonChannelKeysQuery,
+    queryFn: ({ signal }) => getDeviMonChannelKeys(signal),
+    enabled: showSubscriptions,
+    staleTime: 30000,
+    retry: false,
+    select: (items) =>
+      items.filter(
+        (item) => item.channel_id === channel.id && item.bound_email
+      ),
+  })
+  const linked = showSubscriptions ? subscriptions.data : undefined
   const balance = channel.balance || 0
   const usedQuota = channel.used_quota || 0
   const balanceQueryable = useChannelBalanceQueryable(channel)
@@ -477,6 +501,11 @@ export function BalanceCell({ channel }: { channel: Channel }) {
     channel.type === CHANNEL_TYPE_SGLANG ? t('SGLang status') : t('vLLM status')
 
   const handleClickUpdate = async () => {
+    if (linked?.length && isMultiKeyChannel(channel)) {
+      setCurrentRow(channel)
+      setOpen('multi-key-manage')
+      return
+    }
     if (isInferenceChannel) {
       setCurrentRow(channel)
       setOpen('inference-status')
@@ -558,7 +587,22 @@ export function BalanceCell({ channel }: { channel: Channel }) {
     if (usedPercent >= 70) remainingBadgeVariant = 'warning'
     if (usedPercent >= 90) remainingBadgeVariant = 'danger'
   }
-  const balanceClickable = !isInferenceChannel && balanceQueryable
+  if (linked?.length) {
+    const amount = (value?: number) =>
+      formatUSD(value, locale ?? 'en', t('Awaiting refresh'))
+    const extra = linked.length > 1 ? ` +${linked.length - 1}` : ''
+    remainingBadgeLabel = `Devin · ${amount(linked[0].remaining_usd)}${extra}`
+    remainingTooltipLabel = linked
+      .map(
+        (item) =>
+          `${item.name || `#${item.index + 1}`} · ${amount(item.remaining_usd)}`
+      )
+      .join(' / ')
+    remainingBadgeVariant = 'neutral'
+  }
+  const balanceClickable = linked?.length
+    ? isMultiKeyChannel(channel)
+    : !isInferenceChannel && balanceQueryable
   const remainingBadge = (
     <StatusBadge
       label={remainingBadgeLabel}
@@ -571,7 +615,8 @@ export function BalanceCell({ channel }: { channel: Channel }) {
       onClick={balanceClickable ? handleClickUpdate : undefined}
     />
   )
-  const balanceQueryHint = balanceClickable && channel.type !== 57
+  const balanceQueryHint =
+    !linked?.length && balanceClickable && channel.type !== 57
 
   return (
     <TooltipProvider>
@@ -874,10 +919,11 @@ export function useChannelsColumns(
           const multiKeyMode = channel.channel_info?.multi_key_mode ?? 'random'
           const MultiKeyModeIcon =
             multiKeyMode === 'random' ? Shuffle : ListOrdered
-          const multiKeyTooltip =
-            multiKeyMode === 'random'
-              ? t('Multi-key: Random rotation')
-              : t('Multi-key: Polling rotation')
+          const multiKeyTooltip = {
+            random: t('Multi-key: Random rotation'),
+            polling: t('Multi-key: Polling rotation'),
+            weighted: t('Priority and weight'),
+          }[multiKeyMode]
 
           const ionetMeta = parseIonetMeta(channel.other_info)
           const isIonet = ionetMeta?.source === 'ionet'

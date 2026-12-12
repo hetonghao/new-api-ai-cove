@@ -84,10 +84,14 @@ func TestRelayMultiKeyChannelAffinity(t *testing.T) {
 
 					selectedKeys := make(chan string, 4)
 					var failStatus atomic.Int32
+					var rejectFirstChannel atomic.Bool
 					var pinChannel atomic.Bool
 					upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						selectedKeys <- r.Header.Get("Authorization")
 						w.Header().Set("Content-Type", "application/json")
+						if rejectFirstChannel.Load() && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer primary-") {
+							failStatus.Store(http.StatusTooManyRequests)
+						}
 						if status := failStatus.Swap(0); status != 0 {
 							w.WriteHeader(int(status))
 							_, _ = io.WriteString(w, `{"error":{"message":"rate limited","type":"rate_limit_error","code":"rate_limit_exceeded"}}`)
@@ -227,6 +231,18 @@ func TestRelayMultiKeyChannelAffinity(t *testing.T) {
 					status, strict := send(t.Name())
 					assert.Equal(t, http.StatusTooManyRequests, status)
 					assert.Len(t, strict, 1)
+					affinity.Rules[0].SessionMode = "prefer"
+					common.RetryTimes = 0
+					setKeys("key-b\nkey-a\nkey-c", model.ChannelInfo{
+						IsMultiKey: true, MultiKeySize: 3, MultiKeyMode: constant.MultiKeyModeWeighted, MultiKeyRetries: 1,
+						KeyPolicies: map[int]model.ChannelKeyPolicy{1: {Priority: 10}, 0: {Priority: 5}, 2: {Priority: 1}},
+					})
+					failStatus.Store(http.StatusTooManyRequests)
+					status, local := send("")
+					require.Equal(t, http.StatusOK, status)
+					assert.Equal(t, []string{"Bearer key-a", "Bearer key-b"}, local)
+					common.RetryTimes = 1
+					affinity.Rules[0].SessionMode = "strict"
 
 					setKeys("key-single", model.ChannelInfo{})
 					status, single := send(t.Name())
@@ -258,6 +274,16 @@ func TestRelayMultiKeyChannelAffinity(t *testing.T) {
 					status, rebound := send(t.Name())
 					require.Equal(t, http.StatusOK, status)
 					assert.Equal(t, crossChannel[1:], rebound)
+					rejectFirstChannel.Store(true)
+					setKeys("primary-a\nprimary-b\nprimary-c", model.ChannelInfo{
+						IsMultiKey: true, MultiKeySize: 3, MultiKeyMode: constant.MultiKeyModeWeighted, MultiKeyRetries: 1,
+						KeyPolicies: map[int]model.ChannelKeyPolicy{0: {Priority: 10}, 1: {Priority: 5}},
+					})
+					status, attempts := send("")
+					require.Equal(t, http.StatusOK, status)
+					require.Len(t, attempts, 3)
+					assert.Equal(t, []string{"Bearer primary-a", "Bearer primary-b"}, attempts[:2])
+					assert.Contains(t, []string{"Bearer key-c", "Bearer key-d"}, attempts[2])
 
 					var logs []model.Log
 					require.NoError(t, db.Find(&logs).Error)
@@ -297,10 +323,14 @@ func TestResponsesWebSocketMultiKeyAffinityPreservesChannelBinding(t *testing.T)
 	})
 	primaryKeys, fallbackKeys := make(chan string, 2), make(chan string, 2)
 	var failFallback atomic.Bool
-	var primaryRecovers, failSecondTurn atomic.Bool
+	var primaryRecovers, failSecondTurn, rejectHandshake atomic.Bool
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		primaryKeys <- r.Header.Get("Authorization")
+		if rejectHandshake.Swap(false) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if !assert.NoError(t, err) {
 			return
@@ -402,6 +432,19 @@ func TestResponsesWebSocketMultiKeyAffinityPreservesChannelBinding(t *testing.T)
 	assert.Equal(t, "Bearer primary-a", <-primaryKeys)
 	assert.Equal(t, "Bearer primary-a", <-primaryKeys)
 	assert.Equal(t, "Bearer fallback-a", <-fallbackKeys)
+
+	common.RetryTimes = 0
+	require.NoError(t, operation_setting.AutomaticRetryStatusCodesFromString("429"))
+	info.MultiKeySize, info.MultiKeyRetries = 2, 1
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2401).Updates(map[string]any{"key": "primary-a\nprimary-b", "channel_info": info}).Error)
+	rejectHandshake.Store(true)
+	client = dialResponsesWebSocketTestClientWithContext(t, func(c *gin.Context) { c.Request.Header.Set("X-Session", t.Name()) })
+	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"gpt-4o-mini","input":[]}`)))
+	require.Contains(t, string(readResponsesWebSocketTestEvent(t, client)), `"type":"response.completed"`)
+	closeResponsesWebSocketTestClient(client)
+	require.Len(t, primaryKeys, 2)
+	assert.NotEqual(t, <-primaryKeys, <-primaryKeys)
+	assert.Empty(t, fallbackKeys)
 }
 
 func TestShouldRetryHonorsPinRetryMode(t *testing.T) {

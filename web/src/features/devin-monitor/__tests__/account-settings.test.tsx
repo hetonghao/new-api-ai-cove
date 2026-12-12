@@ -47,16 +47,31 @@ function serveChannels(
   api.defaults.adapter = (async (config) => {
     let data: unknown = null
     if (config.method === 'get') {
-      data = [
-        {
-          email: 'owned@example.com',
-          account_id: 'acct-owned',
-          channel,
-          signed_in: signedIn,
-          proxy_url: proxyUrl,
-          expires_at: 1_795_768_756,
-        },
-      ]
+      if (config.url?.endsWith('/accounts/openai/channel-keys')) {
+        data = [
+          {
+            channel_id: 76,
+            channel_name: 'Official',
+            name: 'Primary',
+            index: 0,
+            disabled: false,
+            key_ref: '76:ref',
+          },
+        ]
+      } else if (config.url?.endsWith('/accounts/openai')) {
+        data = []
+      } else {
+        data = [
+          {
+            email: 'owned@example.com',
+            account_id: 'acct-owned',
+            channel,
+            signed_in: signedIn,
+            proxy_url: proxyUrl,
+            expires_at: 1_795_768_756,
+          },
+        ]
+      }
     } else {
       calls.push({
         method: config.method,
@@ -107,6 +122,37 @@ function renderDialog() {
 }
 
 describe('devin account subscription channel', () => {
+  it('binds the selected OpenAI channel by reference without sending a credential', async () => {
+    const calls: Call[] = []
+    serveChannels(true, calls)
+    renderDialog()
+    const user = userEvent.setup()
+    const mode = await screen.findByLabelText('OpenAI API balance')
+    await waitFor(() => expect(mode).toBeEnabled())
+    await user.selectOptions(mode, 'linked')
+    expect(
+      screen.getByRole('button', { name: 'Save OpenAI key' })
+    ).toBeDisabled()
+    await user.selectOptions(
+      screen.getByLabelText('Channel key'),
+      await screen.findByRole('option', { name: /Official.*Primary/ })
+    )
+    expect(screen.queryByLabelText('OpenAI admin key')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save OpenAI key' }))
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'put',
+        url: '/api/devin-monitor/accounts/openai',
+        body: {
+          email: 'owned@example.com',
+          limit_usd: 200,
+          admin_key: '',
+          channel_link: { key_ref: '76:ref', use_channel_key: true },
+        },
+      })
+    )
+  })
+
   it('switches to the chatgpt channel without asking for a new session when one is stored', async () => {
     const calls: Call[] = []
     serveChannels(true, calls)

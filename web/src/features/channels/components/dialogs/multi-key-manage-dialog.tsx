@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw, Trash2, Power, PowerOff } from 'lucide-react'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +27,8 @@ import { StaticDataTable } from '@/components/data-table'
 import { Dialog } from '@/components/dialog'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import { Field, FieldLabel, FieldDescription } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -36,6 +38,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
+import {
+  deviMonChannelKeysQuery,
+  getDeviMonChannelKeys,
+} from '@/features/devin-monitor/api'
+import { formatUSD } from '@/features/devin-monitor/components/devi-mon-settlement-format'
 import { toIntlLocale } from '@/i18n/languages'
 import {
   ADMIN_PERMISSION_ACTIONS,
@@ -43,15 +51,16 @@ import {
   hasPermission,
 } from '@/lib/admin-permissions'
 import { handleServerError } from '@/lib/handle-server-error'
+import { ROLE } from '@/lib/roles'
 import {
   getServerMessage,
   translateServerText,
 } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
   getMultiKeyStatus,
+  manageMultiKeys,
   enableMultiKey,
   disableMultiKey,
   deleteMultiKey,
@@ -71,7 +80,11 @@ import {
   isDestructiveAction,
 } from '../../lib'
 import { formatChannelBalanceSummary } from '../../lib/channel-balance'
-import type { KeyStatus, MultiKeyConfirmAction } from '../../types'
+import type {
+  KeyStatus,
+  MultiKeyConfirmAction,
+  MultiKeyManageParams,
+} from '../../types'
 import { ChannelBalanceDetails } from '../channel-balance-details'
 import { useChannels } from '../channels-provider'
 import { StatisticsCard } from './multi-key-statistics-card'
@@ -87,7 +100,7 @@ export function MultiKeyManageDialog({
   onOpenChange,
 }: MultiKeyManageDialogProps) {
   const { t, i18n } = useTranslation()
-  const { currentRow } = useChannels()
+  const { currentRow, sensitiveVisible } = useChannels()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   // A plugin channel queries the balance of each key.
   const keyBalances =
@@ -96,6 +109,22 @@ export function MultiKeyManageDialog({
       : undefined
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.auth.user)
+  const showBalances =
+    open &&
+    currentUser?.role === ROLE.SUPER_ADMIN &&
+    currentRow?.type === 1 &&
+    sensitiveVisible
+  const devinKeys = useQuery({
+    queryKey: [...deviMonChannelKeysQuery, currentRow?.id],
+    queryFn: ({ signal }) => getDeviMonChannelKeys(signal, currentRow?.id),
+    enabled: showBalances,
+    retry: false,
+  })
+  const linkedKeys = new Map(
+    devinKeys.data
+      ?.filter((item) => showBalances && item.bound_email)
+      .map((item) => [item.key_ref, item])
+  )
   const canEditSensitive = hasPermission(
     currentUser,
     ADMIN_PERMISSION_RESOURCES.CHANNEL,
@@ -105,6 +134,11 @@ export function MultiKeyManageDialog({
   // Data state
   const [isLoading, setIsLoading] = useState(false)
   const [keys, setKeys] = useState<KeyStatus[]>([])
+  const [editing, setEditing] = useState<KeyStatus | null>(null)
+  const [retryLimit, setRetryLimit] = useState<number | null>(null)
+  const [retryDraft, setRetryDraft] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const requestVersion = useRef(0)
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [total, setTotal] = useState(0)
@@ -139,7 +173,12 @@ export function MultiKeyManageDialog({
 
   // Reset and load data when dialog opens
   useEffect(() => {
+    requestVersion.current++
     if (open && currentRow) {
+      setEditing(null)
+      setRetryDraft(null)
+      setRetryLimit(null)
+      setKeys([])
       setCurrentPage(1)
       setStatusFilter(null)
       loadKeyStatus(1, pageSize, null)
@@ -154,6 +193,7 @@ export function MultiKeyManageDialog({
   ) => {
     if (!currentRow) return
 
+    const version = ++requestVersion.current
     setIsLoading(true)
     try {
       const response = await getMultiKeyStatus(
@@ -163,7 +203,9 @@ export function MultiKeyManageDialog({
         status === null ? undefined : status
       )
 
+      if (version !== requestVersion.current) return
       if (response.success && response.data) {
+        setRetryLimit(response.data.multi_key_retries ?? null)
         setKeys(response.data.keys || [])
         setTotal(response.data.total || 0)
         setCurrentPage(response.data.page || 1)
@@ -176,9 +218,34 @@ export function MultiKeyManageDialog({
         handleServerError(response, t('Failed to load key status'))
       }
     } catch (error: unknown) {
-      handleServerError(error, t('Failed to load key status'))
+      if (version === requestVersion.current) {
+        handleServerError(error, t('Failed to load key status'))
+      }
     } finally {
-      setIsLoading(false)
+      if (version === requestVersion.current) setIsLoading(false)
+    }
+  }
+
+  const saveSettings = async (params: MultiKeyManageParams) => {
+    setSaving(true)
+    try {
+      const response = await manageMultiKeys(params)
+      if (!response.success) {
+        handleServerError(response, t('Operation failed'))
+        return
+      }
+      if (params.action === 'update_key_retries') setRetryDraft(null)
+      setEditing(null)
+      void queryClient.invalidateQueries({
+        queryKey: channelsQueryKeys.lists(),
+      })
+      void queryClient.invalidateQueries({ queryKey: deviMonChannelKeysQuery })
+      toast.success(t('Operation successful'))
+      await loadKeyStatus()
+    } catch (error) {
+      handleServerError(error, t('Operation failed'))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -212,11 +279,23 @@ export function MultiKeyManageDialog({
 
       // Execute the appropriate action
       if (type === 'enable' && keyIndex !== undefined) {
-        response = await enableMultiKey(currentRow.id, keyIndex)
+        response = await enableMultiKey(
+          currentRow.id,
+          keyIndex,
+          confirmAction.keyRef
+        )
       } else if (type === 'disable' && keyIndex !== undefined) {
-        response = await disableMultiKey(currentRow.id, keyIndex)
+        response = await disableMultiKey(
+          currentRow.id,
+          keyIndex,
+          confirmAction.keyRef
+        )
       } else if (type === 'delete' && keyIndex !== undefined) {
-        response = await deleteMultiKey(currentRow.id, keyIndex)
+        response = await deleteMultiKey(
+          currentRow.id,
+          keyIndex,
+          confirmAction.keyRef
+        )
       } else if (type === 'enable-all') {
         response = await enableAllMultiKeys(currentRow.id)
       } else if (type === 'disable-all') {
@@ -226,6 +305,9 @@ export function MultiKeyManageDialog({
       }
 
       if (response?.success) {
+        void queryClient.invalidateQueries({
+          queryKey: deviMonChannelKeysQuery,
+        })
         toast.success(getServerMessage(response) || t('Operation successful'))
         queryClient.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
         // A plugin channel's edit drawer lists the same lines beside this dialog.
@@ -271,11 +353,22 @@ export function MultiKeyManageDialog({
 
   if (!currentRow) return null
 
+  const retryInvalid =
+    retryDraft !== null &&
+    (!/^\d+$/.test(retryDraft) || Number(retryDraft) > 100)
+  const modeLabels = {
+    random: t('Random'),
+    polling: t('Polling'),
+    weighted: t('Priority and weight'),
+  }
+
   return (
     <>
       <Dialog
         open={open}
-        onOpenChange={onOpenChange}
+        onOpenChange={(next) => {
+          if (!saving) onOpenChange(next)
+        }}
         title={
           <>
             {t('Multi-Key Management')}
@@ -286,11 +379,7 @@ export function MultiKeyManageDialog({
             />
             {currentRow.channel_info?.multi_key_mode && (
               <StatusBadge
-                label={
-                  currentRow.channel_info.multi_key_mode === 'random'
-                    ? t('Random')
-                    : t('Polling')
-                }
+                label={modeLabels[currentRow.channel_info.multi_key_mode]}
                 variant='neutral'
                 copyable={false}
               />
@@ -300,21 +389,17 @@ export function MultiKeyManageDialog({
         description={t(
           'Manage multi-key status and configuration for this channel'
         )}
-        // Key balances add a column, which needs the wider dialog.
-        contentClassName={cn(
-          'flex max-h-[min(90dvh,var(--dialog-available-height))] max-w-5xl flex-col',
-          keyBalances && 'sm:max-w-5xl'
-        )}
-        titleClassName='flex items-center gap-2'
+        contentClassName='flex max-h-[min(90dvh,var(--dialog-available-height))] flex-col sm:max-w-5xl'
+        titleClassName='flex min-w-0 flex-wrap items-center gap-2 pr-6'
         contentHeight='min(72vh, 720px)'
         bodyClassName='space-y-4'
       >
         <div
           ref={bodyRef}
-          className='flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden'
+          className='flex min-h-0 flex-1 flex-col space-y-3 overflow-auto'
         >
           {/* Statistics */}
-          <div className='grid shrink-0 grid-cols-3 gap-3'>
+          <div className='hidden shrink-0 grid-cols-3 gap-3 sm:grid'>
             <StatisticsCard
               label={t('Enabled')}
               count={enabledCount}
@@ -332,10 +417,68 @@ export function MultiKeyManageDialog({
             />
           </div>
 
+          {retryLimit !== null && (
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <div className='space-y-1'>
+                <FieldLabel htmlFor='channel-key-retries'>
+                  {t('Retries within this channel')}
+                </FieldLabel>
+                <FieldDescription>
+                  {t(
+                    'Try unused keys before switching channels. Set 0 to skip.'
+                  )}
+                </FieldDescription>
+              </div>
+              <div className='flex items-center gap-2'>
+                <Input
+                  id='channel-key-retries'
+                  type='number'
+                  min={0}
+                  max={100}
+                  className='w-20 tabular-nums'
+                  value={retryDraft ?? retryLimit}
+                  disabled={!canEditSensitive || saving}
+                  aria-invalid={retryInvalid}
+                  onChange={(event) => setRetryDraft(event.target.value)}
+                />
+                {canEditSensitive && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    disabled={
+                      saving ||
+                      retryInvalid ||
+                      retryDraft === null ||
+                      Number(retryDraft) === retryLimit
+                    }
+                    onClick={() =>
+                      saveSettings({
+                        channel_id: currentRow.id,
+                        action: 'update_key_retries',
+                        multi_key_retries: Number(retryDraft),
+                      })
+                    }
+                  >
+                    {t('Save')}
+                  </Button>
+                )}
+              </div>
+              {retryInvalid && (
+                <p role='alert' className='text-destructive text-xs'>
+                  {t('Enter an integer from 0 to 100.')}
+                </p>
+              )}
+            </div>
+          )}
+          {devinKeys.isError && (
+            <p role='alert' className='text-destructive text-sm'>
+              {t('Could not load the account channels')}
+            </p>
+          )}
           <Separator className='shrink-0' />
 
           {/* Toolbar */}
-          <div className='flex shrink-0 items-center justify-between'>
+          <div className='flex shrink-0 flex-wrap items-center justify-between gap-2'>
             <Select
               items={MULTI_KEY_FILTER_OPTIONS.map((option) => ({
                 value: option.value,
@@ -358,11 +501,17 @@ export function MultiKeyManageDialog({
               </SelectContent>
             </Select>
 
-            <div className='flex items-center gap-2'>
+            <div className='flex flex-wrap items-center gap-2'>
               <Button
                 variant='outline'
                 size='sm'
-                onClick={() => loadKeyStatus()}
+                aria-label={t('Refresh')}
+                onClick={() => {
+                  void loadKeyStatus()
+                  void queryClient.invalidateQueries({
+                    queryKey: deviMonChannelKeysQuery,
+                  })
+                }}
                 disabled={isLoading}
               >
                 <RefreshCw className='h-4 w-4' />
@@ -418,7 +567,7 @@ export function MultiKeyManageDialog({
           )}
 
           {/* Table */}
-          <div className='min-h-0 flex-1 overflow-auto rounded-md border'>
+          <div className='min-h-48 flex-1 overflow-auto rounded-md border'>
             {isLoading && (
               <div className='flex items-center justify-center py-12'>
                 <Loader2 className='text-muted-foreground h-8 w-8 animate-spin' />
@@ -432,23 +581,94 @@ export function MultiKeyManageDialog({
             {!isLoading && !(keys.length === 0) && (
               <StaticDataTable
                 className='rounded-none border-0'
-                tableClassName='min-w-[800px]'
+                tableClassName='md:min-w-[760px] max-md:block max-md:[&_thead]:sr-only max-md:[&_tbody]:block max-md:[&_tr]:grid max-md:[&_tr]:h-auto! max-md:[&_tr]:grid-cols-2 max-md:[&_tr]:items-center max-md:[&_td]:whitespace-normal max-md:[&_td:last-child]:col-span-full max-md:[&_td:nth-child(even)]:text-right'
                 data={keys}
                 getRowKey={(key) => key.index}
                 columns={[
                   {
                     id: 'index',
-                    header: t('Index'),
-                    className: 'w-20',
-                    cellClassName: 'font-mono text-sm',
-                    cell: (key) => `#${key.index + 1}`,
+                    header: t('Channel key'),
+                    cellClassName: 'max-w-52 whitespace-normal break-words',
+                    cell: (key) => (
+                      <div>
+                        <div className='font-medium'>
+                          {key.policy?.name || `#${key.index + 1}`}
+                        </div>
+                        <div className='text-muted-foreground text-xs'>
+                          {key.policy?.name && `#${key.index + 1} · `}
+                          {key.key_preview}
+                        </div>
+                      </div>
+                    ),
                   },
                   {
                     id: 'status',
                     header: t('Status'),
                     className: 'w-32',
-                    cell: (key) => renderStatusBadge(key.status),
+                    cell: (key) => (
+                      <div className='space-y-1'>
+                        {renderStatusBadge(key.status)}
+                        {key.reason && (
+                          <p className='max-w-52 text-xs break-words whitespace-normal'>
+                            {translateServerText(t, key.reason)}
+                          </p>
+                        )}
+                        {key.disabled_time && (
+                          <p className='text-muted-foreground text-xs'>
+                            {formatKeyTimestamp(key.disabled_time)}
+                          </p>
+                        )}
+                      </div>
+                    ),
                   },
+                  {
+                    id: 'policy',
+                    header: t('Priority and weight'),
+                    cell: (key) =>
+                      key.policy && (
+                        <div className='text-xs tabular-nums'>
+                          <div>
+                            {t('Priority')} {key.policy.priority} ·{' '}
+                            {t('Weight')} {key.policy.weight}
+                          </div>
+                          <div className='text-muted-foreground'>
+                            {key.policy.skip_auto_disable
+                              ? t('Auto-disable disabled')
+                              : t('Auto-disable enabled')}
+                          </div>
+                        </div>
+                      ),
+                  },
+                  ...(linkedKeys.size
+                    ? [
+                        {
+                          id: 'subscription',
+                          header: t('OpenAI API balance'),
+                          cell: (key: KeyStatus) => {
+                            const linked = linkedKeys.get(key.key_ref ?? '')
+                            if (!linked) return '–'
+                            return (
+                              <div className='text-xs tabular-nums'>
+                                <p className='text-muted-foreground'>
+                                  Devin ·{' '}
+                                  {linked.observed_at_ms &&
+                                    formatTimestamp(
+                                      Math.floor(linked.observed_at_ms / 1000)
+                                    )}
+                                </p>
+                                <p className='font-medium'>
+                                  {formatUSD(
+                                    linked.remaining_usd,
+                                    locale ?? 'en',
+                                    t('Awaiting refresh')
+                                  )}
+                                </p>
+                              </div>
+                            )
+                          },
+                        },
+                      ]
+                    : []),
                   ...(keyBalances
                     ? [
                         {
@@ -481,31 +701,30 @@ export function MultiKeyManageDialog({
                       ]
                     : []),
                   {
-                    id: 'reason',
-                    header: t('Disabled Reason'),
-                    className: 'min-w-[200px]',
-                    cellClassName: 'max-w-xs truncate text-sm',
-                    cell: (key) =>
-                      key.reason ? translateServerText(t, key.reason) : '-',
-                  },
-                  {
-                    id: 'disabled-time',
-                    header: t('Disabled Time'),
-                    className: 'w-44',
-                    cellClassName: 'text-muted-foreground text-sm',
-                    cell: (key) => formatKeyTimestamp(key.disabled_time),
-                  },
-                  {
                     id: 'actions',
                     header: t('Actions'),
                     className: 'text-right',
                     cell: (key) => (
-                      <MultiKeyTableRowActions
-                        keyIndex={key.index}
-                        status={key.status}
-                        canDelete={canEditSensitive}
-                        onAction={openConfirm}
-                      />
+                      <div className='flex flex-wrap items-center justify-end gap-2'>
+                        {canEditSensitive && key.policy && key.key_ref && (
+                          <Button
+                            type='button'
+                            variant='outline'
+                            size='sm'
+                            onClick={() => setEditing(key)}
+                          >
+                            {t('Edit')}
+                          </Button>
+                        )}
+                        <MultiKeyTableRowActions
+                          keyIndex={key.index}
+                          status={key.status}
+                          canDelete={canEditSensitive}
+                          onAction={(action) =>
+                            openConfirm({ ...action, keyRef: key.key_ref })
+                          }
+                        />
+                      </div>
                     ),
                   },
                 ]}
@@ -544,6 +763,22 @@ export function MultiKeyManageDialog({
           )}
         </div>
       </Dialog>
+      {editing?.policy && (
+        <KeyPolicyEditor
+          item={editing}
+          saving={saving}
+          onClose={() => setEditing(null)}
+          onSave={(policy) =>
+            saveSettings({
+              action: 'update_key_policy',
+              channel_id: currentRow.id,
+              key_ref: editing.key_ref,
+              key_index: editing.index,
+              policy,
+            })
+          }
+        />
+      )}
 
       {/* Confirmation Dialog */}
       <ConfirmDialog
@@ -557,5 +792,124 @@ export function MultiKeyManageDialog({
         finalFocus={getConfirmFinalFocus}
       />
     </>
+  )
+}
+
+function KeyPolicyEditor(props: {
+  item: KeyStatus
+  saving: boolean
+  onClose: () => void
+  onSave: (policy: NonNullable<KeyStatus['policy']>) => void
+}) {
+  const { t } = useTranslation()
+  const [name, setName] = useState(props.item.policy?.name ?? '')
+  const [priority, setPriority] = useState(
+    String(props.item.policy?.priority ?? 0)
+  )
+  const [weight, setWeight] = useState(String(props.item.policy?.weight ?? 1))
+  const [autoDisable, setAutoDisable] = useState(
+    !props.item.policy?.skip_auto_disable
+  )
+  const validPriority = /^\d+$/.test(priority) && Number(priority) <= 10000
+  const validWeight =
+    /^\d+$/.test(weight) && Number(weight) > 0 && Number(weight) <= 10000
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !props.saving) props.onClose()
+      }}
+      title={`${t('Channel key')} #${props.item.index + 1}`}
+      description={props.item.key_preview}
+      contentClassName='sm:max-w-md'
+      bodyClassName='space-y-4'
+      footer={
+        <>
+          <Button
+            type='button'
+            variant='outline'
+            disabled={props.saving}
+            onClick={props.onClose}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            type='button'
+            disabled={props.saving || !validWeight || !validPriority}
+            onClick={() =>
+              props.onSave({
+                name: name.trim(),
+                priority: Number(priority),
+                weight: Number(weight),
+                skip_auto_disable: !autoDisable,
+              })
+            }
+          >
+            {props.saving ? t('Saving...') : t('Save changes')}
+          </Button>
+        </>
+      }
+    >
+      <Field>
+        <FieldLabel htmlFor='channel-key-name'>{t('Name')}</FieldLabel>
+        <Input
+          id='channel-key-name'
+          maxLength={64}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </Field>
+      <div className='grid grid-cols-2 gap-3'>
+        <Field>
+          <FieldLabel htmlFor='channel-key-priority'>
+            {t('Priority')}
+          </FieldLabel>
+          <Input
+            type='number'
+            min={0}
+            max={10000}
+            id='channel-key-priority'
+            aria-invalid={!validPriority}
+            value={priority}
+            onChange={(event) => setPriority(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor='channel-key-weight'>{t('Weight')}</FieldLabel>
+          <Input
+            type='number'
+            min={1}
+            max={10000}
+            id='channel-key-weight'
+            aria-invalid={!validWeight}
+            value={weight}
+            onChange={(event) => setWeight(event.target.value)}
+          />
+        </Field>
+      </div>
+      {(!validPriority || !validWeight) && (
+        <p className='text-destructive text-xs' role='alert'>
+          {t('Priority must be 0–10000 and weight 1–10000.')}
+        </p>
+      )}
+      <FieldDescription>
+        {t(
+          'Higher priority goes first. Weight only affects the first pick within a tier.'
+        )}
+      </FieldDescription>
+      <div className='flex items-center justify-between gap-2'>
+        <FieldLabel htmlFor='key-auto-disable'>
+          {t('Auto-disable channel')}
+        </FieldLabel>
+        <Switch
+          id='key-auto-disable'
+          checked={autoDisable}
+          onCheckedChange={setAutoDisable}
+        />
+      </div>
+      <FieldDescription>
+        {t('Requires global auto-disable and this channel option.')}
+      </FieldDescription>
+    </Dialog>
   )
 }

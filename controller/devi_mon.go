@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -286,14 +287,29 @@ func GetDeviMonOpenAIAccounts(c *gin.Context) {
 	common.ApiSuccess(c, views)
 }
 
+func GetDeviMonChannelKeys(c *gin.Context) {
+	channelID, err := strconv.Atoi(c.DefaultQuery("channel_id", "0"))
+	if err != nil || channelID < 0 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	keys, err := service.GetDeviMonChannelKeys(c.Request.Context(), channelID)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Could not load the account channels"))
+		return
+	}
+	common.ApiSuccess(c, keys)
+}
+
 // SetDeviMonOpenAIAccount stores one account's OpenAI admin key after OpenAI
 // accepts it. The key is a credential: it is never echoed back, including in
 // errors.
 func SetDeviMonOpenAIAccount(c *gin.Context) {
 	var body struct {
-		Email    string   `json:"email"`
-		AdminKey string   `json:"admin_key"`
-		LimitUSD *float64 `json:"limit_usd"`
+		Email       string                      `json:"email"`
+		AdminKey    string                      `json:"admin_key"`
+		ChannelLink *service.DeviMonChannelLink `json:"channel_link"`
+		LimitUSD    *float64                    `json:"limit_usd"`
 	}
 	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonMaxRequestSize), &body); err != nil ||
 		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 || body.LimitUSD == nil ||
@@ -301,9 +317,9 @@ func SetDeviMonOpenAIAccount(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid monitor configuration"))
 		return
 	}
-	if err := service.DeviMonSaveOpenAIAccount(c.Request.Context(), body.Email, body.AdminKey, *body.LimitUSD); err != nil {
+	if err := service.SaveDeviMonOpenAILink(c.Request.Context(), body.Email, body.AdminKey, *body.LimitUSD, body.ChannelLink); err != nil {
 		switch {
-		case errors.Is(err, service.ErrDeviMonOpenAIKeyRejected), errors.Is(err, service.ErrDeviMonOpenAIKeyScope),
+		case errors.Is(err, service.ErrDeviMonChannelKeyMissing), errors.Is(err, service.ErrDeviMonOpenAIKeyRejected), errors.Is(err, service.ErrDeviMonOpenAIKeyScope),
 			errors.Is(err, service.ErrDeviMonOpenAIOrganizationMismatch), errors.Is(err, service.ErrDeviMonOpenAIInvalidLimit):
 			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage(err.Error()))
 		default:

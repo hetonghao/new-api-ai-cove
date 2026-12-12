@@ -57,6 +57,7 @@ type RetryParam struct {
 	TriedChannelIDs    map[int]bool
 	LastChannelID      int
 	LastChannelRoute   string
+	KeyRetryChannel    *model.Channel
 	Retry              *int
 	resetNextTry       bool
 }
@@ -85,6 +86,22 @@ func (p *RetryParam) IncreaseRetry() {
 
 func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
+}
+
+func (p *RetryParam) PlanKeyRetry(channel *model.Channel, err *types.NewAPIError, decision PolicyDecision) PolicyDecision {
+	if !channel.ChannelInfo.IsMultiKey || channel.ChannelInfo.MultiKeyRetries <= 0 {
+		return decision
+	}
+	if !p.Ctx.Writer.Written() && PrepareKeyRetry(p.Ctx, channel, err) {
+		p.KeyRetryChannel = channel
+		p.ResetRetryNextTry()
+		return PolicyDecision{Action: "retry", Reason: "retry_channel_key", Source: "channel"}
+	}
+	if p.ExcludedChannelIDs == nil {
+		p.ExcludedChannelIDs = make(map[int]bool)
+	}
+	p.ExcludedChannelIDs[channel.Id] = true
+	return decision
 }
 
 func (p *RetryParam) RecordChannel(channel *model.Channel) {
@@ -128,12 +145,12 @@ func classifyRetryFailureScope(err *types.NewAPIError) string {
 		}
 		return retryFailureScopeKey
 	}
-	if err.GetErrorCode() == types.ErrorCodeDoRequestFailed {
-		return retryFailureScopeRoute
-	}
 	switch err.StatusCode {
 	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusTooManyRequests:
 		return retryFailureScopeKey
+	}
+	if err.GetErrorCode() == types.ErrorCodeDoRequestFailed {
+		return retryFailureScopeRoute
 	}
 	if retryFailureKeyScopedMessage(err) {
 		return retryFailureScopeKey

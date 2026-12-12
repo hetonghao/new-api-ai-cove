@@ -312,6 +312,36 @@ func TestDeviMonSaveOpenAIAccountStoresTheKeyEncrypted(t *testing.T) {
 	assert.Equal(t, "owner@example.com", views[0].Email)
 }
 
+func TestDeviMonChannelKeyFollowsReorderAndRejectsReplacement(t *testing.T) {
+	previous := model.DB
+	model.DB = deviMonOpenAITestDB(t)
+	t.Cleanup(func() { model.DB = previous })
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.Channel{}))
+	server := deviMonOpenAIOrgServer(t, "owner@example.com")
+	defer server.Close()
+	defer deviMonReplaceOpenAIBase(t, server.URL+"/v1")()
+	channel := model.Channel{Type: 1, Key: "first-fake-key\nsecond-fake-key", ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 2}}
+	require.NoError(t, model.DB.Create(&channel).Error)
+	ctx := t.Context()
+	link := &DeviMonChannelLink{KeyRef: channel.KeyRef("second-fake-key"), UseChannelKey: true}
+	require.NoError(t, SaveDeviMonOpenAILink(ctx, "owner@example.com", "", 200, link))
+	row, err := model.GetDeviMonOpenAIAccount(ctx, "owner@example.com")
+	require.NoError(t, err)
+	assert.Empty(t, row.AdminKey)
+	require.NotNil(t, row.ChannelKeyRef)
+	assert.Equal(t, link.KeyRef, *row.ChannelKeyRef)
+	require.NoError(t, model.DB.Model(&channel).Update("key", "second-fake-key\nfirst-fake-key").Error)
+	views, err := GetDeviMonOpenAIAccountViews(ctx)
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	assert.True(t, views[0].Configured)
+	encoded, err := common.Marshal(views)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), "fake-key")
+	require.NoError(t, model.DB.Model(&channel).Update("key", "replacement\nfirst-fake-key").Error)
+	require.ErrorIs(t, SaveDeviMonOpenAILink(ctx, "owner@example.com", "", 300, link), ErrDeviMonChannelKeyMissing)
+}
+
 func TestDeviMonSaveOpenAIAccountRejectsANonPositiveLimit(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
@@ -446,6 +476,8 @@ func TestDeviMonOpenAIBalanceReportsUnattributedBoundarySpend(t *testing.T) {
 }
 
 func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
+	truncate(t)
+	resetDeviMonChatGPTAccounts(t)
 	// The cycle starts mid-day two days ago and renews in a month, so the
 	// collection has to trim the start day and still count yesterday.
 	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2)
@@ -458,6 +490,12 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 	require.NoError(t, model.SaveDeviMonOpenAIAccount(t.Context(), &model.DeviMonOpenAIAccount{
 		Email: "owner@example.com", AdminKey: mustEncryptDeviMonKey(t, "sk-admin-test"), LimitUSD: 200,
 	}))
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
+	channel := model.Channel{Name: "OpenAI test", Type: 1, Key: "inference-a\ninference-b", ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 2}}
+	require.NoError(t, model.DB.Create(&channel).Error)
+	t.Cleanup(func() { require.NoError(t, model.DB.Delete(&channel).Error) })
+	link := &DeviMonChannelLink{KeyRef: channel.KeyRef("inference-b")}
+	require.NoError(t, SaveDeviMonOpenAILink(t.Context(), "owner@example.com", "", 200, link))
 
 	upstream := deviMonFakeUpstream(t, map[string]any{
 		"files": []any{
@@ -503,6 +541,19 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 	assert.InDelta(t, 10*200.0/300.0+5, account.APIBalance.SpentUSD, 1e-9)
 	assert.Equal(t, start.Unix(), account.APIBalance.CycleStartAt)
 	assert.Equal(t, 200.0, account.APIBalance.LimitUSD)
+	seedDeviMonSnapshot(t, snapshot)
+	keys, err := GetDeviMonChannelKeys(t.Context(), channel.Id)
+	require.NoError(t, err)
+	require.Len(t, keys, 2)
+	assert.Nil(t, keys[0].RemainingUSD)
+	require.NotNil(t, keys[1].RemainingUSD)
+	assert.InDelta(t, 188.333333333, *keys[1].RemainingUSD, 1e-8)
+	link.KeyRef = channel.KeyRef("inference-a")
+	require.NoError(t, SaveDeviMonOpenAILink(t.Context(), "owner@example.com", "", 200, link))
+	keys, err = GetDeviMonChannelKeys(t.Context(), channel.Id)
+	require.NoError(t, err)
+	assert.Nil(t, keys[0].RemainingUSD)
+	assert.Nil(t, keys[1].RemainingUSD)
 }
 
 // An account without a stored key keeps the row it had before this feature.

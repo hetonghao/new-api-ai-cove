@@ -9091,6 +9091,19 @@
     "OpenAI cycle credit saved": "Кредит цикла OpenAI сохранён",
     "Not counted: {{amount}} on the cycle boundary days could not be split by hourly usage.": "Не учтено: {{amount}} за граничные дни цикла не удалось разделить по часовому расходу.",
     "Invalid monitor configuration": "Некорректная конфигурация мониторинга",
+    "Priority and weight": "Приоритет и вес",
+    "Higher priority goes first. Weight only affects the first pick within a tier.": "Сначала используются ключи с наибольшим приоритетом. Вес учитывается только при первом выборе на одном уровне.",
+    "Retries within this channel": "Повторы в этом канале",
+    "Try unused keys before switching channels. Set 0 to skip.": "Пробовать другие ключи до смены канала. 0 отключает повторы.",
+    "Enter an integer from 0 to 100.": "Введите целое число от 0 до 100.",
+    "Priority must be 0–10000 and weight 1–10000.": "Приоритет от 0 до 10000, вес от 1 до 10000. Только целые числа.",
+    "Awaiting refresh": "Ожидает обновления",
+    "Link a channel key": "Привязать ключ канала",
+    "Select an OpenAI channel key": "Выберите ключ канала OpenAI",
+    "Use this key for organization costs": "Использовать этот ключ для чтения расходов организации",
+    "For an inference key, use a separate admin key. The channel shows the subscription balance.": "Для ключа вывода используйте отдельный ключ администратора. В канале отобразится баланс подписки.",
+    "Saving replaces the stored admin key with the channel reference.": "Сохранение заменит ключ администратора ссылкой на ключ канала.",
+    "The channel key changed. Reload the list.": "Ключ канала изменён. Обновите список.",
     "Invalid account": "Некорректный аккаунт"
   }
 }

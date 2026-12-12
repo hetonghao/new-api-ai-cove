@@ -29,7 +29,7 @@ export const channelInfoSchema = z.object({
   multi_key_disabled_reason: z.record(z.string(), z.string()).optional(),
   multi_key_disabled_time: z.record(z.string(), z.number()).optional(),
   multi_key_polling_index: z.number().default(0),
-  multi_key_mode: z.enum(['random', 'polling']).default('random'),
+  multi_key_mode: z.enum(['random', 'polling', 'weighted']).default('random'),
 })
 
 export type ChannelInfo = z.infer<typeof channelInfoSchema>
@@ -273,7 +273,16 @@ export interface CopyChannelResponse {
 // Multi-Key Management Types
 // ============================================================================
 
+export interface ChannelKeyPolicy {
+  name: string
+  priority: number
+  weight: number
+  skip_auto_disable: boolean
+}
+
 export interface KeyStatus {
+  key_ref?: string
+  policy?: ChannelKeyPolicy
   index: number
   status: number // 1: enabled, 2: manual disabled, 3: auto disabled
   disabled_time?: number
@@ -282,6 +291,7 @@ export interface KeyStatus {
 }
 
 export type MultiKeyConfirmAction = {
+  keyRef?: string
   type:
     | 'enable'
     | 'disable'
@@ -297,6 +307,8 @@ export interface MultiKeyStatusResponse {
   message?: string
   data?: {
     keys: KeyStatus[]
+    multi_key_retries?: number
+    multi_key_mode?: 'random' | 'polling' | 'weighted'
     total: number
     page: number
     page_size: number
@@ -360,6 +372,8 @@ export interface MultiKeyManageParams {
   channel_id: number
   action:
     | 'get_key_status'
+    | 'update_key_retries'
+    | 'update_key_policy'
     | 'disable_key'
     | 'enable_key'
     | 'enable_all_keys'
@@ -367,6 +381,9 @@ export interface MultiKeyManageParams {
     | 'delete_key'
     | 'delete_disabled_keys'
   key_index?: number
+  key_ref?: string
+  policy?: ChannelKeyPolicy
+  multi_key_retries?: number
   page?: number
   page_size?: number
   status?: number // 1=enabled, 2=manual_disabled, 3=auto_disabled
@@ -419,7 +436,7 @@ export interface ChannelFormData {
   other?: string
   // Multi-key specific
   multi_key_mode?: 'single' | 'batch' | 'multi_to_single'
-  multi_key_type?: 'random' | 'polling'
+  multi_key_type?: 'random' | 'polling' | 'weighted'
   batch_add_set_key_prefix_2_name?: boolean
 }
 
@@ -429,7 +446,7 @@ export interface ChannelFormData {
 
 export interface AddChannelRequest {
   mode: 'single' | 'batch' | 'multi_to_single'
-  multi_key_mode?: 'random' | 'polling'
+  multi_key_mode?: 'random' | 'polling' | 'weighted'
   batch_add_set_key_prefix_2_name?: boolean
   channel: Partial<Channel>
 }

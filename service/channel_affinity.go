@@ -653,6 +653,15 @@ func GetChannelAffinityKey(c *gin.Context, channel *model.Channel) (string, int,
 		return "", 0, false, nil
 	}
 	seed := channelAffinityKeySeed(c)
+	failedValue, _ := c.Get(ginKeyChannelAffinityFailedKeys)
+	failed, _ := failedValue.(map[int]map[[32]byte]struct{})
+	if channel.ChannelInfo.MultiKeyMode == constant.MultiKeyModeWeighted || (channel.ChannelInfo.MultiKeyRetries > 0 && len(failed[channel.Id]) > 0) {
+		key, index, available := channel.SelectUntriedKey(seed, failed[channel.Id])
+		if !available {
+			return "", 0, true, types.NewError(errors.New("no untried keys available"), types.ErrorCodeChannelNoAvailableKey)
+		}
+		return key, index, true, nil
+	}
 	if seed == "" {
 		return "", 0, false, nil
 	}
@@ -661,8 +670,6 @@ func GetChannelAffinityKey(c *gin.Context, channel *model.Channel) (string, int,
 	defer lock.Unlock()
 
 	keys := channel.GetKeys()
-	failedValue, _ := c.Get(ginKeyChannelAffinityFailedKeys)
-	failed, _ := failedValue.(map[int]map[[32]byte]struct{})
 	prefix := seed + "\x00" + strconv.Itoa(channel.Id) + "\x00"
 	selected := -1
 	enabled := 0
@@ -694,7 +701,7 @@ func GetChannelAffinityKey(c *gin.Context, channel *model.Channel) (string, int,
 
 func RecordChannelAffinityKeyFailure(c *gin.Context, channelID int) {
 	if c == nil || channelID != common.GetContextKeyInt(c, constant.ContextKeyChannelId) ||
-		!common.GetContextKeyBool(c, constant.ContextKeyChannelIsMultiKey) || channelAffinityKeySeed(c) == "" {
+		!common.GetContextKeyBool(c, constant.ContextKeyChannelIsMultiKey) {
 		return
 	}
 	value, _ := c.Get(ginKeyChannelAffinityFailedKeys)
@@ -708,6 +715,22 @@ func RecordChannelAffinityKeyFailure(c *gin.Context, channelID int) {
 	}
 	key := common.GetContextKeyString(c, constant.ContextKeyChannelKey)
 	failed[channelID][sha256.Sum256([]byte(key))] = struct{}{}
+}
+
+func PrepareKeyRetry(c *gin.Context, channel *model.Channel, err *types.NewAPIError) bool {
+	if channel == nil || !channel.ChannelInfo.IsMultiKey || channel.ChannelInfo.MultiKeyRetries <= 0 ||
+		c.Request.Context().Err() != nil || classifyRetryFailureScope(err) != retryFailureScopeKey || !ShouldRetryRelayError(c, err, 1) {
+		return false
+	}
+	RecordChannelAffinityKeyFailure(c, channel.Id)
+	value, _ := c.Get(ginKeyChannelAffinityFailedKeys)
+	failed, _ := value.(map[int]map[[32]byte]struct{})
+	tried := failed[channel.Id]
+	if len(tried) == 0 || len(tried) > channel.ChannelInfo.MultiKeyRetries {
+		return false
+	}
+	_, _, available := channel.SelectUntriedKey("", tried)
+	return available
 }
 
 func CopyChannelAffinityForRetry(dst, src *gin.Context) {

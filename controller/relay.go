@@ -383,8 +383,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		service.RecordRelayAttemptError(c, newAPIError)
 
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
+		decision = retryParam.PlanKeyRetry(channel, newAPIError, decision)
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
-		channelError := *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan())
+		channelError := *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), common.GetContextKeyBool(c, constant.ContextKeyChannelAutoBan))
 		service.HandleSevereRiskFromRelay(service.SevereRiskRelayInput{Context: c, Request: relayInfo.Request, Channel: channelError, Model: relayInfo.OriginModelName, UpstreamErr: newAPIError, ChannelTest: relayInfo.IsChannelTest})
 		processChannelError(c, channelError, newAPIError, relayInfo)
 
@@ -460,7 +461,18 @@ var upgrader = websocket.Upgrader{
 }
 
 func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam) (*model.Channel, *types.NewAPIError) {
+	if channel := retryParam.KeyRetryChannel; channel != nil {
+		retryParam.KeyRetryChannel = nil
+		service.RequestPolicy(c).BeginAttempt(channel, info.UsingGroup)
+		return channel, middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)
+	}
 	if info.ChannelMeta == nil {
+		selected, _ := c.Get("selected_multi_key_channel")
+		if channel, ok := selected.(*model.Channel); ok && channel.ChannelInfo.IsMultiKey && channel.Id == c.GetInt("channel_id") {
+			service.RequestPolicy(c).BeginAttempt(channel, info.UsingGroup)
+			retryParam.RecordChannel(channel)
+			return channel, nil
+		}
 		autoBan := c.GetBool("auto_ban")
 		autoBanInt := 1
 		if !autoBan {
@@ -889,11 +901,14 @@ func executeTaskSubmissionWith(
 		taskAPIError := taskSubmissionAPIError(taskErr)
 		relayInfo.LastError = taskAPIError
 		decision := decideTaskRetry(c, taskErr, common.RetryTimes-retryParam.GetRetry())
+		if relayInfo.LockedChannel == nil && !taskErr.LocalError && decideTaskRetry(c, taskErr, 1).Action == "retry" {
+			decision = retryParam.PlanKeyRetry(channel, taskAPIError, decision)
+		}
 		service.RecordPolicyFailure(c, channel.Id, taskAPIError, decision)
 		if !taskErr.LocalError {
 			processChannelError(c,
 				*types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey,
-					common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()),
+					common.GetContextKeyString(c, constant.ContextKeyChannelKey), common.GetContextKeyBool(c, constant.ContextKeyChannelAutoBan)),
 				taskAPIError,
 				relayInfo)
 		} else if requestplugin.Stopped(taskErr) {

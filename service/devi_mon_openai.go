@@ -53,6 +53,7 @@ var (
 // DeviMonAPIBalance is one account's OpenAI spend inside the current ChatGPT
 // subscription cycle. RemainingUSD turns negative when the cycle overspends.
 type DeviMonAPIBalance struct {
+	SourceID     string  `json:"source_id,omitempty"`
 	LimitUSD     float64 `json:"limit_usd"`
 	SpentUSD     float64 `json:"spent_usd"`
 	RemainingUSD float64 `json:"remaining_usd"`
@@ -91,9 +92,10 @@ type DeviMonAPIModelUsage struct {
 // DeviMonOpenAIAccountView is what the settings dialog shows. The key itself
 // never leaves the gateway.
 type DeviMonOpenAIAccountView struct {
-	Email      string  `json:"email"`
-	Configured bool    `json:"configured"`
-	LimitUSD   float64 `json:"limit_usd"`
+	ChannelLink *DeviMonChannelLink `json:"channel_link,omitempty"`
+	Email       string              `json:"email"`
+	Configured  bool                `json:"configured"`
+	LimitUSD    float64             `json:"limit_usd"`
 }
 
 func GetDeviMonOpenAIAccountViews(ctx context.Context) ([]DeviMonOpenAIAccountView, error) {
@@ -103,7 +105,11 @@ func GetDeviMonOpenAIAccountViews(ctx context.Context) ([]DeviMonOpenAIAccountVi
 	}
 	views := make([]DeviMonOpenAIAccountView, 0, len(rows))
 	for email, row := range rows {
-		views = append(views, DeviMonOpenAIAccountView{Email: email, Configured: row.AdminKey != "", LimitUSD: row.LimitUSD})
+		view := DeviMonOpenAIAccountView{Email: email, Configured: row.AdminKey != "" || row.ChannelKeyRef != nil, LimitUSD: row.LimitUSD}
+		if row.ChannelKeyRef != nil {
+			view.ChannelLink = &DeviMonChannelLink{KeyRef: *row.ChannelKeyRef, UseChannelKey: row.AdminKey == ""}
+		}
+		views = append(views, view)
 	}
 	slices.SortFunc(views, func(a, b DeviMonOpenAIAccountView) int { return cmp.Compare(a.Email, b.Email) })
 	return views, nil
@@ -113,22 +119,43 @@ func GetDeviMonOpenAIAccountViews(ctx context.Context) ([]DeviMonOpenAIAccountVi
 // key, a key without usage access or a key from another organization fails now
 // instead of silently reporting another account's spend later.
 func DeviMonSaveOpenAIAccount(ctx context.Context, email, adminKey string, limitUSD float64) error {
+	return SaveDeviMonOpenAILink(ctx, email, adminKey, limitUSD, nil)
+}
+
+func SaveDeviMonOpenAILink(ctx context.Context, email, adminKey string, limitUSD float64, link *DeviMonChannelLink) error {
 	if limitUSD <= 0 || limitUSD > deviMonOpenAIMaxLimitUSD {
 		return ErrDeviMonOpenAIInvalidLimit
 	}
 	adminKey = strings.TrimSpace(adminKey)
+	var ref *string
+	if link != nil && link.KeyRef != "" {
+		key, err := resolveDeviMonKey(ctx, link.KeyRef)
+		if err != nil {
+			return err
+		}
+		ref = &link.KeyRef
+		if link.UseChannelKey {
+			if adminKey != "" {
+				return ErrDeviMonOpenAIKeyRejected
+			}
+			adminKey = key
+		}
+	}
 	if adminKey == "" {
 		// An empty key keeps the stored one: the cycle credit is configurable
 		// on its own and must not force the operator to paste the credential
 		// again.
 		row, err := model.GetDeviMonOpenAIAccount(ctx, email)
-		if errors.Is(err, model.ErrDeviMonOpenAIAccountMissing) || (err == nil && row.AdminKey == "") {
+		if errors.Is(err, model.ErrDeviMonOpenAIAccountMissing) || (err == nil && row.AdminKey == "" && (row.ChannelKeyRef == nil || link != nil)) {
 			return ErrDeviMonOpenAIKeyRejected
 		}
 		if err != nil {
 			return err
 		}
 		row.LimitUSD = limitUSD
+		if link != nil {
+			row.ChannelKeyRef = ref
+		}
 		return model.SaveDeviMonOpenAIAccount(ctx, &row)
 	}
 	var organization struct {
@@ -165,11 +192,17 @@ func DeviMonSaveOpenAIAccount(ctx context.Context, email, adminKey string, limit
 	if complete && !matched {
 		return ErrDeviMonOpenAIOrganizationMismatch
 	}
-	encrypted, err := common.EncryptCredential(adminKey)
-	if err != nil {
-		return err
+	row := model.DeviMonOpenAIAccount{Email: email, ChannelKeyRef: ref, LimitUSD: limitUSD}
+	if link == nil || !link.UseChannelKey {
+		encrypted, err := common.EncryptCredential(adminKey)
+		if err != nil {
+			return err
+		}
+		row.AdminKey = encrypted
+	} else if ref == nil {
+		return ErrDeviMonOpenAIKeyRejected
 	}
-	return model.SaveDeviMonOpenAIAccount(ctx, &model.DeviMonOpenAIAccount{Email: email, AdminKey: encrypted, LimitUSD: limitUSD})
+	return model.SaveDeviMonOpenAIAccount(ctx, &row)
 }
 
 // deviMonOpenAIMember is one row of the organization member list.
@@ -193,15 +226,23 @@ type deviMonOpenAIDayCost struct {
 // an unconfigured row keeps its current layout.
 func readDeviMonOpenAIBalance(ctx context.Context, email, renewAt, renewStart string, now time.Time) (*DeviMonAPIBalance, error) {
 	row, err := model.GetDeviMonOpenAIAccount(ctx, email)
-	if errors.Is(err, model.ErrDeviMonOpenAIAccountMissing) || (err == nil && row.AdminKey == "") {
+	if errors.Is(err, model.ErrDeviMonOpenAIAccountMissing) || (err == nil && row.AdminKey == "" && row.ChannelKeyRef == nil) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	adminKey, err := common.DecryptCredential(row.AdminKey)
-	if err != nil {
-		return nil, errors.New("the stored OpenAI admin key cannot be read")
+	var adminKey string
+	if row.AdminKey == "" {
+		adminKey, err = resolveDeviMonKey(ctx, *row.ChannelKeyRef)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		adminKey, err = common.DecryptCredential(row.AdminKey)
+		if err != nil {
+			return nil, errors.New("the stored OpenAI admin key cannot be read")
+		}
 	}
 	start, end, ok := deviMonOpenAICycle(renewAt, renewStart)
 	if !ok {
@@ -212,6 +253,7 @@ func readDeviMonOpenAIBalance(ctx context.Context, email, renewAt, renewStart st
 		limit = deviMonOpenAIDefaultLimitUSD
 	}
 	balance := &DeviMonAPIBalance{LimitUSD: limit, CycleStartAt: start.Unix(), CycleEndAt: end.Unix(), ObservedAtMS: now.UnixMilli()}
+	balance.SourceID = deviMonBalanceSource(row)
 	until := now
 	if end.Before(until) {
 		until = end

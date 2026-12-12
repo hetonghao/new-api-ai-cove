@@ -28,6 +28,8 @@ import {
   deviMonInventorySchema,
   deviMonChannelAccountSchema,
   deviMonOpenAIAccountSchema,
+  deviMonChannelKeySchema,
+  type DeviMonOpenAIAccount,
   deviMonSettingsSchema,
   deviMonSettlementPageSchema,
   deviMonSettlementSummarySchema,
@@ -51,6 +53,10 @@ export const deviMonSettingsKey = ['devin-monitor', 'config'] as const
 export const deviMonAccountsKey = ['devin-monitor', 'accounts'] as const
 export const deviMonInventoryKey = ['devin-monitor', 'devin'] as const
 export const deviMonOpenAIAccountsKey = ['devin-monitor', 'openai'] as const
+export const deviMonChannelKeysQuery = [
+  'devin-monitor',
+  'channel-keys',
+] as const
 export const deviMonSettlementSummaryKey = (window: DeviMonSettlementWindow) =>
   ['devin-monitor', 'settlements', 'summary', window] as const
 export const deviMonSettlementHistoryKey = (page: number, pageSize: number) =>
@@ -150,15 +156,37 @@ export async function getDeviMonOpenAIAccounts(signal?: AbortSignal) {
   return deviMonData(response.data, z.array(deviMonOpenAIAccountSchema))
 }
 
-// The key is write-only: it is verified by the gateway before it is stored.
+export async function getDeviMonChannelKeys(
+  signal: AbortSignal,
+  channelId?: number
+) {
+  const response = await api.get<unknown>(
+    `${BASE_PATH}/accounts/openai/channel-keys`,
+    {
+      signal,
+      params: { channel_id: channelId },
+      disableDuplicate: true,
+      skipErrorHandler: true,
+      skipBusinessError: true,
+    }
+  )
+  return deviMonData(response.data, z.array(deviMonChannelKeySchema))
+}
+
 export async function saveDeviMonOpenAIAccount(
   email: string,
   adminKey: string,
-  limitUSD: number
+  limitUSD: number,
+  channelLink?: DeviMonOpenAIAccount['channel_link']
 ) {
   const response = await api.put<unknown>(
     `${BASE_PATH}/accounts/openai`,
-    { email, admin_key: adminKey, limit_usd: limitUSD },
+    {
+      email,
+      admin_key: adminKey,
+      limit_usd: limitUSD,
+      channel_link: channelLink,
+    },
     { skipErrorHandler: true, skipBusinessError: true }
   )
   deviMonData(response.data, z.null())
@@ -216,10 +244,7 @@ export async function saveDeviMonChatGPTSession(
 
 // Removing a row is only offered while CPA no longer lists its Devin account,
 // and the gateway refuses it otherwise. CPA credentials are never touched.
-export async function deleteDeviMonAccount(
-  email: string,
-  devinEmail: string
-) {
+export async function deleteDeviMonAccount(email: string, devinEmail: string) {
   const response = await api.delete<unknown>(`${BASE_PATH}/accounts`, {
     data: { email, devin_email: devinEmail },
     skipErrorHandler: true,
@@ -277,14 +302,11 @@ export async function getDeviMonSettlementSummary(
   window: DeviMonSettlementWindow,
   signal?: AbortSignal
 ) {
-  const response = await api.get<unknown>(
-    `${BASE_PATH}/settlements/summary`,
-    {
-      params: { window },
-      signal,
-      disableDuplicate: true,
-    }
-  )
+  const response = await api.get<unknown>(`${BASE_PATH}/settlements/summary`, {
+    params: { window },
+    signal,
+    disableDuplicate: true,
+  })
   return deviMonData(response.data, deviMonSettlementSummarySchema)
 }
 
@@ -293,13 +315,10 @@ export async function getDeviMonSettlementHistory(
   pageSize: number,
   signal?: AbortSignal
 ) {
-  const response = await api.get<unknown>(
-    `${BASE_PATH}/settlements/history`,
-    {
-      params: { p: page, page_size: pageSize },
-      signal,
-      disableDuplicate: true,
-    }
-  )
+  const response = await api.get<unknown>(`${BASE_PATH}/settlements/history`, {
+    params: { p: page, page_size: pageSize },
+    signal,
+    disableDuplicate: true,
+  })
   return deviMonData(response.data, deviMonSettlementPageSchema)
 }

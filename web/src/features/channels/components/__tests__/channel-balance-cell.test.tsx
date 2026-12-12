@@ -79,6 +79,25 @@ beforeEach(() => {
     },
   })
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/devin-monitor/accounts/openai/channel-keys') {
+      return {
+        data: {
+          success: true,
+          data: [
+            {
+              channel_id: 5,
+              channel_name: 'OpenAI',
+              key_ref: '5:reference',
+              index: 0,
+              name: 'Primary',
+              disabled: false,
+              bound_email: 'test@example.org',
+              remaining_usd: 163.57,
+            },
+          ],
+        },
+      }
+    }
     if (url === '/api/task_plugin_options') {
       return { data: { success: true, data: pluginOptions } }
     }
@@ -125,6 +144,11 @@ test('a balance in another currency is shown in that currency, and a query repor
   await waitFor(() =>
     expect(success).toHaveBeenCalledWith('Balance updated: CN¥88')
   )
+})
+
+test('a linked OpenAI channel shows the Devin cycle balance in USD', async () => {
+  renderCell({ ...pluginChannel(''), type: 1, name: 'OpenAI' })
+  expect(await screen.findByText(/Devin .*163\.57/)).toBeVisible()
 })
 
 test('an unlimited balance says so', async () => {

@@ -62,11 +62,15 @@ func prepareFirstResponsesWebSocketRequestWithBilling(baseCtx *gin.Context, payl
 			excluded[channelID] = true
 		}
 	}
-	for attempt := 0; attemptsUsed+attempt <= common.RetryTimes; attempt++ {
+	var retryKeyOn *model.Channel
+	for attempt := 0; attemptsUsed+attempt <= common.RetryTimes; {
 		state.logicalAttempts = attemptsUsed + attempt + 1
 		var selectedChannel *model.Channel
 		var selectErr *types.NewAPIError
-		if retryParam != nil {
+		if retryKeyOn != nil {
+			selectedChannel, retryKeyOn = retryKeyOn, nil
+			selectErr = middleware.SetupContextForSelectedChannel(state.ctx, selectedChannel, state.info.OriginModelName)
+		} else if retryParam != nil {
 			var selectedGroup string
 			selectedChannel, selectedGroup, err = service.CacheGetRandomSatisfiedChannel(retryParam)
 			if err != nil {
@@ -122,6 +126,10 @@ func prepareFirstResponsesWebSocketRequestWithBilling(baseCtx *gin.Context, payl
 			dialAttempted = true
 			response, err := adaptor.DoRequest(state.ctx, state.info, nil)
 			if err != nil {
+				var upstream *types.NewAPIError
+				if selectedChannel.ChannelInfo.MultiKeyRetries > 0 && errors.As(err, &upstream) {
+					return upstream
+				}
 				return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusBadGateway)
 			}
 			var ok bool
@@ -143,7 +151,11 @@ func prepareFirstResponsesWebSocketRequestWithBilling(baseCtx *gin.Context, payl
 		if target != nil {
 			_ = target.Close()
 		}
-		if !service.ShouldRetryRelayError(state.ctx, dialErr, common.RetryTimes-attempt) {
+		if dialAttempted && service.PrepareKeyRetry(state.ctx, selectedChannel, dialErr) {
+			retryKeyOn = selectedChannel
+			continue
+		}
+		if !service.ShouldRetryRelayError(state.ctx, dialErr, common.RetryTimes-attemptsUsed-attempt) {
 			if refundOnFailure {
 				failPreparedResponsesWebSocketRequest(state, nil, dialErr)
 			} else {
@@ -152,7 +164,11 @@ func prepareFirstResponsesWebSocketRequestWithBilling(baseCtx *gin.Context, payl
 			return state, nil, nil, selectedChannel, 0, dialErr
 		}
 		service.RecordChannelAffinityKeyFailure(state.ctx, selectedChannel.Id)
+		attempt++
 		if retryParam != nil {
+			if selectedChannel.ChannelInfo.MultiKeyRetries > 0 {
+				retryParam.ExcludedChannelIDs = excluded
+			}
 			retryParam.IncreaseRetry()
 		}
 	}

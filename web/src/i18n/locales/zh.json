@@ -9091,6 +9091,19 @@
     "OpenAI cycle credit saved": "OpenAI 周期额度已保存",
     "Not counted: {{amount}} on the cycle boundary days could not be split by hourly usage.": "未计入：周期起止日的 {{amount}} 无法按小时用量拆分。",
     "Invalid monitor configuration": "监控配置无效",
+    "Priority and weight": "优先级与权重",
+    "Higher priority goes first. Weight only affects the first pick within a tier.": "优先选择数值较高的密钥。同级权重只用于首次选择，重试时同级随机切换。",
+    "Retries within this channel": "渠道内最大重试次数",
+    "Try unused keys before switching channels. Set 0 to skip.": "切换渠道前，先尝试本次请求未用过的密钥。设为 0 可关闭。",
+    "Enter an integer from 0 to 100.": "请输入 0 到 100 的整数。",
+    "Priority must be 0–10000 and weight 1–10000.": "优先级请输入 0–10000 的整数，权重请输入 1–10000 的整数。",
+    "Awaiting refresh": "等待刷新",
+    "Link a channel key": "关联渠道密钥",
+    "Select an OpenAI channel key": "选择 OpenAI 渠道和密钥",
+    "Use this key for organization costs": "复用渠道密钥查询组织费用",
+    "For an inference key, use a separate admin key. The channel shows the subscription balance.": "关联推理密钥时，请使用独立的管理密钥查询费用。渠道将显示该账号的订阅周期余额。",
+    "Saving replaces the stored admin key with the channel reference.": "保存后将移除已存的管理密钥，改用关联的渠道密钥。",
+    "The channel key changed. Reload the list.": "渠道密钥已变更，请刷新列表后重新选择。",
     "Invalid account": "账号无效"
   }
 }

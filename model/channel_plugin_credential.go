@@ -53,6 +53,10 @@ func sqliteChannelKeyLock(channelID int) *sync.Mutex {
 // stored channel afterwards is returned, a new key is published to this
 // node's channel cache, and a new status to the channel's abilities.
 func UpdateChannelLocked(channelID int, update func(channel *Channel) error) (*Channel, error) {
+	return updateChannelLocked(channelID, true, update)
+}
+
+func updateChannelLocked(channelID int, publish bool, update func(channel *Channel) error) (*Channel, error) {
 	var channel Channel
 	var keyChanged, statusChanged, written bool
 	// changes runs update on channel and returns the columns it changed.
@@ -121,11 +125,14 @@ func UpdateChannelLocked(channelID int, update func(channel *Channel) error) (*C
 			return nil, err
 		}
 	}
+	if !publish {
+		return &channel, nil
+	}
 	if written {
 		defer BumpSyncTopic(SyncTopicChannels)
 	}
 	if keyChanged {
-		CacheUpdateChannelKey(channelID, channel.Key)
+		cacheUpdateChannelKey(channelID, channel.Key, &channel.ChannelInfo)
 	}
 	if statusChanged {
 		if err := UpdateAbilityStatus(channelID, channel.Status == common.ChannelStatusEnabled); err != nil {
@@ -199,6 +206,10 @@ func UpdateTaskPluginChannelLocked(channelID int, update func(channel *Channel, 
 // channel is replaced by a copy, so a request holding the previous one keeps
 // reading a consistent key.
 func CacheUpdateChannelKey(id int, key string) {
+	cacheUpdateChannelKey(id, key, nil)
+}
+
+func cacheUpdateChannelKey(id int, key string, info *ChannelInfo) {
 	if !common.MemoryCacheEnabled {
 		return
 	}
@@ -209,6 +220,9 @@ func CacheUpdateChannelKey(id int, key string) {
 		return
 	}
 	updated := *cached
+	if info != nil {
+		updated.ChannelInfo = *info
+	}
 	updated.Key = key
 	updated.Keys = nil
 	updated.Keys = updated.GetKeys()

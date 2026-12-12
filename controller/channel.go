@@ -148,23 +148,8 @@ func restoreMultiKeyChannelIfAvailable(channel *model.Channel) {
 // another writer, on any node, makes to other_info meanwhile, such as a
 // balance query, is kept.
 func saveManagedKeyStatus(channelID int, change func(stored *model.Channel) error) error {
-	statusChanged, enabled := false, false
-	written, err := model.UpdateChannelOtherInfo(channelID, func(stored *model.Channel) (map[string]any, error) {
-		status := stored.Status
-		if err := change(stored); err != nil {
-			return nil, err
-		}
-		statusChanged, enabled = stored.Status != status, stored.Status == common.ChannelStatusEnabled
-		return map[string]any{"status": stored.Status, "channel_info": stored.ChannelInfo}, nil
-	})
-	if err != nil || !written {
-		return err
-	}
-	model.BumpSyncTopic(model.SyncTopicChannels)
-	if statusChanged {
-		return model.UpdateAbilityStatus(channelID, enabled)
-	}
-	return nil
+	_, err := model.UpdateChannelLocked(channelID, change)
+	return err
 }
 
 func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
@@ -1422,8 +1407,14 @@ func UpdateChannel(c *gin.Context) {
 	// A new key is made from the key stored when the channel's key lock is
 	// held, the lock a credential refresh also takes to write its result.
 	var keyBefore, keyAfter string
-	if keyChanged {
+	if keyChanged || channel.ChannelInfo.MultiKeyMode != originChannel.ChannelInfo.MultiKeyMode {
 		stored, err := model.UpdateChannelLocked(channel.Id, func(stored *model.Channel) error {
+			if channel.MultiKeyMode != nil && *channel.MultiKeyMode != "" {
+				stored.ChannelInfo.MultiKeyMode = channel.ChannelInfo.MultiKeyMode
+			}
+			if !keyChanged {
+				return nil
+			}
 			next, err := nextKey(stored.Key)
 			if err != nil {
 				return err
@@ -1431,7 +1422,9 @@ func UpdateChannel(c *gin.Context) {
 			if err := service.CheckSubmittedPluginCredentials(keptType, keptPluginKey, next, stored.Key); err != nil {
 				return err
 			}
-			keyBefore, stored.Key = stored.Key, next
+			keyBefore = stored.Key
+			stored.ReplaceKeys(next)
+			disableMultiKeyChannelIfUnavailable(stored)
 			return nil
 		})
 		if err != nil {
@@ -1439,6 +1432,7 @@ func UpdateChannel(c *gin.Context) {
 			return
 		}
 		keyAfter = stored.Key
+		channel.ChannelInfo = stored.ChannelInfo
 	}
 	err = channel.Update()
 	if err != nil {
@@ -1881,21 +1875,26 @@ func CopyChannel(c *gin.Context) {
 
 // MultiKeyManageRequest represents the request for multi-key management operations
 type MultiKeyManageRequest struct {
-	ChannelId int    `json:"channel_id"`
-	Action    string `json:"action"`              // "disable_key", "enable_key", "delete_key", "delete_disabled_keys", "get_key_status"
-	KeyIndex  *int   `json:"key_index,omitempty"` // for disable_key, enable_key, and delete_key actions
-	Page      int    `json:"page,omitempty"`      // for get_key_status pagination
-	PageSize  int    `json:"page_size,omitempty"` // for get_key_status pagination
-	Status    *int   `json:"status,omitempty"`    // for get_key_status filtering: 1=enabled, 2=manual_disabled, 3=auto_disabled, nil=all
+	KeyRef    string                  `json:"key_ref,omitempty"`
+	Policy    *model.ChannelKeyPolicy `json:"policy,omitempty"`
+	Retries   *int                    `json:"multi_key_retries,omitempty"`
+	ChannelId int                     `json:"channel_id"`
+	Action    string                  `json:"action"`              // "disable_key", "enable_key", "delete_key", "delete_disabled_keys", "get_key_status"
+	KeyIndex  *int                    `json:"key_index,omitempty"` // for disable_key, enable_key, and delete_key actions
+	Page      int                     `json:"page,omitempty"`      // for get_key_status pagination
+	PageSize  int                     `json:"page_size,omitempty"` // for get_key_status pagination
+	Status    *int                    `json:"status,omitempty"`    // for get_key_status filtering: 1=enabled, 2=manual_disabled, 3=auto_disabled, nil=all
 }
 
 // MultiKeyStatusResponse represents the response for key status query
 type MultiKeyStatusResponse struct {
-	Keys       []KeyStatus `json:"keys"`
-	Total      int         `json:"total"`
-	Page       int         `json:"page"`
-	PageSize   int         `json:"page_size"`
-	TotalPages int         `json:"total_pages"`
+	Retries    int                   `json:"multi_key_retries"`
+	Mode       constant.MultiKeyMode `json:"multi_key_mode"`
+	Keys       []KeyStatus           `json:"keys"`
+	Total      int                   `json:"total"`
+	Page       int                   `json:"page"`
+	PageSize   int                   `json:"page_size"`
+	TotalPages int                   `json:"total_pages"`
 	// Statistics
 	EnabledCount        int `json:"enabled_count"`
 	ManualDisabledCount int `json:"manual_disabled_count"`
@@ -1903,11 +1902,24 @@ type MultiKeyStatusResponse struct {
 }
 
 type KeyStatus struct {
-	Index        int    `json:"index"`
-	Status       int    `json:"status"` // 1: enabled, 2: disabled
-	DisabledTime int64  `json:"disabled_time,omitempty"`
-	Reason       string `json:"reason,omitempty"`
-	KeyPreview   string `json:"key_preview"` // first 10 chars of key for identification
+	KeyRef       string                 `json:"key_ref"`
+	Policy       model.ChannelKeyPolicy `json:"policy"`
+	Index        int                    `json:"index"`
+	Status       int                    `json:"status"` // 1: enabled, 2: disabled
+	DisabledTime int64                  `json:"disabled_time,omitempty"`
+	Reason       string                 `json:"reason,omitempty"`
+	KeyPreview   string                 `json:"key_preview"` // first 10 chars of key for identification
+}
+
+func (request MultiKeyManageRequest) checkKey(stored *model.Channel) error {
+	keys := stored.GetKeys()
+	if request.KeyIndex == nil || *request.KeyIndex < 0 || *request.KeyIndex >= len(keys) {
+		return common.NewMessage("Key index out of range")
+	}
+	if request.KeyRef != "" && stored.KeyRef(keys[*request.KeyIndex]) != request.KeyRef {
+		return common.NewMessage("The channel key changed. Reload the list.")
+	}
+	return nil
 }
 
 // ManageMultiKeys handles multi-key management operations
@@ -1952,6 +1964,36 @@ func ManageMultiKeys(c *gin.Context) {
 	}
 
 	switch request.Action {
+	case "update_key_policy", "update_key_retries":
+		err := saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			if request.Action == "update_key_retries" {
+				if request.Retries == nil || *request.Retries < 0 || *request.Retries > 100 {
+					return common.NewMessage("Invalid parameters")
+				}
+				stored.ChannelInfo.MultiKeyRetries = *request.Retries
+				return nil
+			}
+			if err := request.checkKey(stored); err != nil {
+				return err
+			}
+			policy := request.Policy
+			if request.KeyRef == "" || policy == nil || len([]rune(policy.Name)) > 64 || policy.Weight < 1 || policy.Weight > 10000 || policy.Priority < 0 || policy.Priority > 10000 {
+				return common.NewMessage("Invalid parameters")
+			}
+			policy.Name = strings.TrimSpace(policy.Name)
+			if stored.ChannelInfo.KeyPolicies == nil {
+				stored.ChannelInfo.KeyPolicies = make(map[int]model.ChannelKeyPolicy)
+			}
+			stored.ChannelInfo.KeyPolicies[*request.KeyIndex] = *policy
+			return nil
+		})
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		model.InitChannelCache()
+		common.ApiSuccess(c, nil)
+		return
 	case "get_key_status":
 		keys := channel.GetKeys()
 
@@ -2009,6 +2051,8 @@ func ManageMultiKeys(c *gin.Context) {
 			}
 
 			allKeyStatusList = append(allKeyStatusList, KeyStatus{
+				KeyRef:       channel.KeyRef(key),
+				Policy:       channel.KeyPolicy(i),
 				Index:        i,
 				Status:       status,
 				DisabledTime: disabledTime,
@@ -2053,6 +2097,8 @@ func ManageMultiKeys(c *gin.Context) {
 			"success": true,
 			"message": "",
 			"data": MultiKeyStatusResponse{
+				Retries:             channel.ChannelInfo.MultiKeyRetries,
+				Mode:                channel.ChannelInfo.MultiKeyMode,
 				Keys:                pageKeyStatusList,
 				Total:               filteredTotal, // Total of filtered results
 				Page:                page,
@@ -2079,6 +2125,9 @@ func ManageMultiKeys(c *gin.Context) {
 
 		shouldCloseWebSocket := false
 		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			if err := request.checkKey(stored); err != nil {
+				return err
+			}
 			if stored.ChannelInfo.MultiKeyStatusList == nil {
 				stored.ChannelInfo.MultiKeyStatusList = make(map[int]int)
 			}
@@ -2118,6 +2167,9 @@ func ManageMultiKeys(c *gin.Context) {
 		}
 
 		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			if err := request.checkKey(stored); err != nil {
+				return err
+			}
 			// 从状态列表中删除该密钥的记录，使其回到默认启用状态
 			delete(stored.ChannelInfo.MultiKeyStatusList, keyIndex)
 			delete(stored.ChannelInfo.MultiKeyDisabledTime, keyIndex)
@@ -2212,55 +2264,25 @@ func ManageMultiKeys(c *gin.Context) {
 		var keyBefore string
 		shouldCloseWebSocket := false
 		stored, err := model.UpdateChannelLocked(channel.Id, func(stored *model.Channel) error {
-			if keyIndex < 0 || keyIndex >= stored.ChannelInfo.MultiKeySize {
-				return common.NewMessage("Key index out of range")
+			if err := request.checkKey(stored); err != nil {
+				return err
 			}
 
 			keyBefore = stored.Key
 			keys := stored.GetKeys()
 			var remainingKeys []string
-			var newStatusList = make(map[int]int)
-			var newDisabledTime = make(map[int]int64)
-			var newDisabledReason = make(map[int]string)
-
-			newIndex := 0
 			for i, key := range keys {
-				// 跳过要删除的密钥
 				if i == keyIndex {
 					continue
 				}
-
 				remainingKeys = append(remainingKeys, key)
-
-				// 保留其他密钥的状态信息，重新索引
-				if stored.ChannelInfo.MultiKeyStatusList != nil {
-					if status, exists := stored.ChannelInfo.MultiKeyStatusList[i]; exists && status != 1 {
-						newStatusList[newIndex] = status
-					}
-				}
-				if stored.ChannelInfo.MultiKeyDisabledTime != nil {
-					if t, exists := stored.ChannelInfo.MultiKeyDisabledTime[i]; exists {
-						newDisabledTime[newIndex] = t
-					}
-				}
-				if stored.ChannelInfo.MultiKeyDisabledReason != nil {
-					if r, exists := stored.ChannelInfo.MultiKeyDisabledReason[i]; exists {
-						newDisabledReason[newIndex] = r
-					}
-				}
-				newIndex++
 			}
 
 			if len(remainingKeys) == 0 {
 				return common.NewMessage("Cannot delete the last key")
 			}
 
-			// Update channel with remaining keys
-			stored.Key = strings.Join(remainingKeys, "\n")
-			stored.ChannelInfo.MultiKeySize = len(remainingKeys)
-			stored.ChannelInfo.MultiKeyStatusList = newStatusList
-			stored.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
-			stored.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
+			stored.ReplaceKeys(strings.Join(remainingKeys, "\n"))
 
 			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
 			return nil
@@ -2286,39 +2308,11 @@ func ManageMultiKeys(c *gin.Context) {
 			keyBefore = stored.Key
 			keys := stored.GetKeys()
 			var remainingKeys []string
-			var newStatusList = make(map[int]int)
-			var newDisabledTime = make(map[int]int64)
-			var newDisabledReason = make(map[int]string)
-
-			newIndex := 0
 			for i, key := range keys {
-				status := 1 // default enabled
-				if stored.ChannelInfo.MultiKeyStatusList != nil {
-					if s, exists := stored.ChannelInfo.MultiKeyStatusList[i]; exists {
-						status = s
-					}
-				}
-
-				// 只删除自动禁用（status == 3）的密钥，保留启用（status == 1）和手动禁用（status == 2）的密钥
-				if status == 3 {
+				if stored.ChannelInfo.MultiKeyStatusList[i] == common.ChannelStatusAutoDisabled {
 					deletedCount++
 				} else {
 					remainingKeys = append(remainingKeys, key)
-					// 保留非自动禁用密钥的状态信息，重新索引
-					if status != 1 {
-						newStatusList[newIndex] = status
-						if stored.ChannelInfo.MultiKeyDisabledTime != nil {
-							if t, exists := stored.ChannelInfo.MultiKeyDisabledTime[i]; exists {
-								newDisabledTime[newIndex] = t
-							}
-						}
-						if stored.ChannelInfo.MultiKeyDisabledReason != nil {
-							if r, exists := stored.ChannelInfo.MultiKeyDisabledReason[i]; exists {
-								newDisabledReason[newIndex] = r
-							}
-						}
-					}
-					newIndex++
 				}
 			}
 
@@ -2326,12 +2320,10 @@ func ManageMultiKeys(c *gin.Context) {
 				return common.NewMessage("No auto-disabled keys to delete")
 			}
 
-			// Update channel with remaining keys
-			stored.Key = strings.Join(remainingKeys, "\n")
-			stored.ChannelInfo.MultiKeySize = len(remainingKeys)
-			stored.ChannelInfo.MultiKeyStatusList = newStatusList
-			stored.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
-			stored.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
+			if len(remainingKeys) == 0 {
+				return common.NewMessage("Cannot delete the last key")
+			}
+			stored.ReplaceKeys(strings.Join(remainingKeys, "\n"))
 
 			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
 			return nil
@@ -2355,7 +2347,7 @@ func ManageMultiKeys(c *gin.Context) {
 }
 
 func multiKeyActionRequiresSensitiveWrite(action string) bool {
-	return action == "delete_key" || action == "delete_disabled_keys"
+	return action == "delete_key" || action == "delete_disabled_keys" || action == "update_key_policy" || action == "update_key_retries"
 }
 
 // OllamaPullModel 拉取 Ollama 模型
