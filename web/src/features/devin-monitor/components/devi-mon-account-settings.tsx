@@ -37,8 +37,6 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { getServerErrorStatus } from '@/lib/server-error-message'
 
-import { DeviMonOpenAISettings } from './devi-mon-openai-settings'
-
 import {
   deviMonAccountsKey,
   deviMonQueryKey,
@@ -51,6 +49,7 @@ import {
   setDeviMonAccountRemark,
 } from '../api'
 import type { DeviMonState } from '../types'
+import { DeviMonOpenAISettings } from './devi-mon-openai-settings'
 
 type Channel = 'cpa' | 'chatgpt'
 
@@ -90,7 +89,8 @@ function AccountRemarkField(props: { email: string; remark: string }) {
   const [draft, setDraft] = useState<string | null>(null)
   const value = draft ?? props.remark
   const save = useMutation({
-    mutationFn: (remark: string) => setDeviMonAccountRemark(props.email, remark),
+    mutationFn: (remark: string) =>
+      setDeviMonAccountRemark(props.email, remark),
     onSuccess: async (_, remark) => {
       await client.cancelQueries({ queryKey: deviMonQueryKey, exact: true })
       client.setQueryData<DeviMonState>(deviMonQueryKey, (state) => {
@@ -299,7 +299,7 @@ export function DeviMonAccountSettings(props: {
         )}
         {props.open && (
           <AccountRemarkField
-            key={remarkEmail}
+            key={`remark:${remarkEmail}`}
             email={remarkEmail}
             remark={props.remark ?? ''}
           />
@@ -470,7 +470,7 @@ export function DeviMonAccountSettings(props: {
         ) : null}
 
         <DeviMonOpenAISettings
-          key={sessionEmail}
+          key={`openai:${sessionEmail}`}
           email={sessionEmail}
           open={props.open}
         />

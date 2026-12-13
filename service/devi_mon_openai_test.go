@@ -323,14 +323,18 @@ func TestDeviMonChannelKeyFollowsReorderAndRejectsReplacement(t *testing.T) {
 	channel := model.Channel{Type: 1, Key: "first-fake-key\nsecond-fake-key", ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 2}}
 	require.NoError(t, model.DB.Create(&channel).Error)
 	ctx := t.Context()
-	link := &DeviMonChannelLink{KeyRef: channel.KeyRef("second-fake-key"), UseChannelKey: true}
-	require.NoError(t, SaveDeviMonOpenAILink(ctx, "owner@example.com", "", 200, link))
+	link := &DeviMonChannelLink{KeyRef: channel.KeyRef("second-fake-key")}
+	require.ErrorIs(t, SaveDeviMonOpenAILink(ctx, "owner@example.com", "", 200, link), ErrDeviMonOpenAIKeyRejected)
+	require.NoError(t, SaveDeviMonOpenAILink(ctx, "owner@example.com", "sk-admin-test", 200, link))
 	row, err := model.GetDeviMonOpenAIAccount(ctx, "owner@example.com")
 	require.NoError(t, err)
-	assert.Empty(t, row.AdminKey)
+	adminKey, err := common.DecryptCredential(row.AdminKey)
+	require.NoError(t, err)
+	assert.Equal(t, "sk-admin-test", adminKey)
 	require.NotNil(t, row.ChannelKeyRef)
 	assert.Equal(t, link.KeyRef, *row.ChannelKeyRef)
 	require.NoError(t, model.DB.Model(&channel).Update("key", "second-fake-key\nfirst-fake-key").Error)
+	require.NoError(t, SaveDeviMonOpenAILink(ctx, "owner@example.com", "", 300, link))
 	views, err := GetDeviMonOpenAIAccountViews(ctx)
 	require.NoError(t, err)
 	require.Len(t, views, 1)
@@ -338,8 +342,31 @@ func TestDeviMonChannelKeyFollowsReorderAndRejectsReplacement(t *testing.T) {
 	encoded, err := common.Marshal(views)
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), "fake-key")
+	assert.NotContains(t, string(encoded), "sk-admin-test")
 	require.NoError(t, model.DB.Model(&channel).Update("key", "replacement\nfirst-fake-key").Error)
 	require.ErrorIs(t, SaveDeviMonOpenAILink(ctx, "owner@example.com", "", 300, link), ErrDeviMonChannelKeyMissing)
+}
+
+func TestDeviMonLegacyChannelLinkRequiresAnAdminKeyForCosts(t *testing.T) {
+	previous := model.DB
+	model.DB = deviMonOpenAITestDB(t)
+	t.Cleanup(func() { model.DB = previous })
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	ctx := t.Context()
+	ref := "1:legacy"
+	const email = "owner@example.com"
+	require.NoError(t, model.SaveDeviMonOpenAIAccount(ctx, &model.DeviMonOpenAIAccount{
+		Email: email, ChannelKeyRef: &ref, LimitUSD: 200,
+	}))
+	views, err := GetDeviMonOpenAIAccountViews(ctx)
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	assert.False(t, views[0].Configured)
+	assert.Equal(t, &DeviMonChannelLink{KeyRef: ref}, views[0].ChannelLink)
+	balance, err := readDeviMonOpenAIBalance(ctx, email, "", "", time.Now())
+	require.NoError(t, err)
+	assert.Nil(t, balance)
+	require.ErrorIs(t, DeviMonSaveOpenAIAccount(ctx, email, "", 250), ErrDeviMonOpenAIKeyRejected)
 }
 
 func TestDeviMonSaveOpenAIAccountRejectsANonPositiveLimit(t *testing.T) {

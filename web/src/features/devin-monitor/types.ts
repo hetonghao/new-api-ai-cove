@@ -77,9 +77,7 @@ export type DeviMonAPIBalance = z.infer<typeof deviMonAPIBalanceSchema>
 
 // The admin key never reaches the console; only whether one is stored.
 export const deviMonOpenAIAccountSchema = z.object({
-  channel_link: z
-    .object({ key_ref: z.string(), use_channel_key: z.boolean() })
-    .optional(),
+  channel_link: z.object({ key_ref: z.string() }).optional(),
   email: z.string(),
   configured: z.boolean(),
   limit_usd: z.number(),

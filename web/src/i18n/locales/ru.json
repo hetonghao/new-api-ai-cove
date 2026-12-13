@@ -9103,9 +9103,7 @@
     "Awaiting refresh": "Ожидает обновления",
     "Link a channel key": "Привязать ключ канала",
     "Select an OpenAI channel key": "Выберите ключ канала OpenAI",
-    "Use this key for organization costs": "Использовать этот ключ для чтения расходов организации",
-    "For an inference key, use a separate admin key. The channel shows the subscription balance.": "Для ключа вывода используйте отдельный ключ администратора. В канале отобразится баланс подписки.",
-    "Saving replaces the stored admin key with the channel reference.": "Сохранение заменит ключ администратора ссылкой на ключ канала.",
+    "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.": "Связанный канал показывает остаток за период. Для запроса расходов организации используется отдельный ключ администратора OpenAI.",
     "The channel key changed. Reload the list.": "Ключ канала изменён. Обновите список.",
     "Invalid account": "Некорректный аккаунт"
   }

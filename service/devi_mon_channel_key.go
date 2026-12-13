@@ -14,8 +14,7 @@ import (
 var ErrDeviMonChannelKeyMissing = errors.New("The channel key changed. Reload the list.")
 
 type DeviMonChannelLink struct {
-	KeyRef        string `json:"key_ref"`
-	UseChannelKey bool   `json:"use_channel_key"`
+	KeyRef string `json:"key_ref"`
 }
 
 func SyncDeviMonKeyRenewals(ctx context.Context) error {
@@ -68,24 +67,24 @@ type DeviMonChannelKey struct {
 	ObservedAtMS int64    `json:"observed_at_ms,omitempty"`
 }
 
-func resolveDeviMonKey(ctx context.Context, ref string) (string, error) {
+func validateDeviMonKeyRef(ctx context.Context, ref string) error {
 	prefix, _, ok := strings.Cut(ref, ":")
 	id, err := strconv.Atoi(prefix)
 	if !ok || err != nil || id <= 0 || len(ref) > 96 {
-		return "", ErrDeviMonChannelKeyMissing
+		return ErrDeviMonChannelKeyMissing
 	}
 	channels, err := model.DeviMonOpenAIChannels(ctx, id)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if len(channels) == 1 && channels[0].IsOfficialOpenAI() {
 		for _, key := range channels[0].GetKeys() {
 			if key != "" && channels[0].KeyRef(key) == ref {
-				return key, nil
+				return nil
 			}
 		}
 	}
-	return "", ErrDeviMonChannelKeyMissing
+	return ErrDeviMonChannelKeyMissing
 }
 
 func deviMonBalanceSource(row model.DeviMonOpenAIAccount) string {
@@ -143,7 +142,7 @@ func GetDeviMonChannelKeys(ctx context.Context, channelID int) ([]DeviMonChannel
 						item.RenewAt = renewal.Unix()
 					}
 					balance := account.APIBalance
-					if balance != nil && balance.SourceID == deviMonBalanceSource(row) && balance.LimitUSD == row.LimitUSD {
+					if row.AdminKey != "" && balance != nil && balance.SourceID == deviMonBalanceSource(row) && balance.LimitUSD == row.LimitUSD {
 						item.RemainingUSD, item.ObservedAtMS = &balance.RemainingUSD, balance.ObservedAtMS
 					}
 				}

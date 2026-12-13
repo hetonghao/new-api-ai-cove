@@ -27,6 +27,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { api } from '@/lib/api'
 
 import { DeviMonAccountSettings } from '../components/devi-mon-account-settings'
+import type { DeviMonOpenAIAccount } from '../types'
 
 const originalAdapter = api.defaults.adapter
 
@@ -42,7 +43,8 @@ function serveChannels(
   signedIn: boolean,
   calls: Call[],
   channel: 'cpa' | 'chatgpt' = 'cpa',
-  proxyUrl = ''
+  proxyUrl = '',
+  openAIAccounts: DeviMonOpenAIAccount[] = []
 ) {
   api.defaults.adapter = (async (config) => {
     let data: unknown = null
@@ -59,7 +61,7 @@ function serveChannels(
           },
         ]
       } else if (config.url?.endsWith('/accounts/openai')) {
-        data = []
+        data = openAIAccounts
       } else {
         data = [
           {
@@ -99,11 +101,12 @@ const SESSION_JSON = JSON.stringify({
   account: { id: 'acct-owned' },
 })
 
-function Harness() {
+function Harness({ remark }: { remark?: string }) {
   const [open, setOpen] = useState(true)
   return (
     <DeviMonAccountSettings
       email='owned@example.com'
+      remark={remark}
       open={open}
       onOpenChange={setOpen}
     />
@@ -114,15 +117,73 @@ function renderDialog() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <Harness />
     </QueryClientProvider>
   )
+  return { ...view, client }
 }
 
 describe('devin account subscription channel', () => {
-  it('binds the selected OpenAI channel by reference without sending a credential', async () => {
+  it('keeps a single remark draft when the channel changes and the account refreshes', async () => {
+    serveChannels(true, [])
+    const { rerender, client } = renderDialog()
+    const user = userEvent.setup()
+    const remark = await screen.findByRole('textbox', { name: 'Remark' })
+    await user.type(remark, 'Draft')
+    const radios = screen.getAllByRole('radio')
+    await user.click(radios[1])
+    rerender(
+      <QueryClientProvider client={client}>
+        <Harness remark='Refreshed' />
+      </QueryClientProvider>
+    )
+    await user.click(radios[0])
+    expect(screen.getByRole('textbox', { name: 'Remark' })).toHaveValue('Draft')
+  })
+
+  it('links a channel without requiring a saved admin key to be entered again', async () => {
+    serveChannels(true, [], 'cpa', '', [
+      { email: 'owned@example.com', configured: true, limit_usd: 200 },
+    ])
+    renderDialog()
+    const user = userEvent.setup()
+    const mode = await screen.findByLabelText('OpenAI API balance')
+    await waitFor(() => expect(mode).toBeEnabled())
+    await user.selectOptions(mode, 'linked')
+    await user.selectOptions(
+      screen.getByLabelText('Channel key'),
+      await screen.findByRole('option', { name: /Official.*Primary/ })
+    )
+    expect(screen.getByLabelText('OpenAI admin key')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Save OpenAI key' })
+    ).toBeEnabled()
+  })
+
+  it('keeps a legacy link visible until an admin key is supplied or the link is removed', async () => {
+    serveChannels(true, [], 'cpa', '', [
+      {
+        email: 'owned@example.com',
+        configured: false,
+        limit_usd: 200,
+        channel_link: { key_ref: '76:ref' },
+      },
+    ])
+    renderDialog()
+    await screen.findByRole('option', { name: /Official.*Primary/ })
+    expect(screen.getByLabelText('Channel key')).toHaveValue('76:ref')
+    expect(screen.getByRole('button', { name: 'Remove key' })).toBeEnabled()
+    const save = screen.getByRole('button', { name: 'Save OpenAI key' })
+    expect(save).toBeDisabled()
+    await userEvent
+      .setup()
+      .type(screen.getByLabelText('OpenAI admin key'), 'test-admin')
+    expect(save).toBeEnabled()
+  })
+
+  it('requires a manual admin key alongside the selected channel reference', async () => {
     const calls: Call[] = []
     serveChannels(true, calls)
     renderDialog()
@@ -137,7 +198,14 @@ describe('devin account subscription channel', () => {
       screen.getByLabelText('Channel key'),
       await screen.findByRole('option', { name: /Official.*Primary/ })
     )
-    expect(screen.queryByLabelText('OpenAI admin key')).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Save OpenAI key' })
+    ).toBeDisabled()
+    await user.type(screen.getByLabelText('OpenAI admin key'), 'test-admin')
+    await user.selectOptions(mode, 'manual')
+    await user.selectOptions(mode, 'linked')
+    expect(screen.getByLabelText('OpenAI admin key')).toHaveValue('test-admin')
     await user.click(screen.getByRole('button', { name: 'Save OpenAI key' }))
     await waitFor(() =>
       expect(calls).toContainEqual({
@@ -146,8 +214,8 @@ describe('devin account subscription channel', () => {
         body: {
           email: 'owned@example.com',
           limit_usd: 200,
-          admin_key: '',
-          channel_link: { key_ref: '76:ref', use_channel_key: true },
+          admin_key: 'test-admin',
+          channel_link: { key_ref: '76:ref' },
         },
       })
     )
