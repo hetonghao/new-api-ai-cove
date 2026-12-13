@@ -636,7 +636,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			affinityUsable := false
 			preferred, err := model.CacheGetChannel(preferredChannelID)
 			affinitySatisfied := false
-			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && !model.CodingPlanChannelBlocked(preferred.Id) {
+			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && !model.CodingPlanChannelBlocked(preferred.Id) && !preferred.KeyBalancesExhausted() {
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, filters)
 			}
 			if affinitySatisfied {

@@ -580,13 +580,17 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 	channel.ChannelInfo.AutoKeyWeight = true
 	channel.ChannelInfo.MultiKeyMode = "weighted"
 	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
-	assert.Equal(t, 1, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	assert.Equal(t, 1, channel.KeyWeights(channel.GetKeys(), time.Now())[1].Multiplier)
+	account.APIBalance.RemainingUSD = 0
+	account.ObservedAtUS = time.Now().UnixMicro()
+	require.NoError(t, saveDeviMonReading(t.Context(), account.Email, account.ObservedAtUS, deviMonReading{Account: &account}))
+	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
+	assert.True(t, channel.KeyWeights(channel.GetKeys(), time.Now())[1].Exhausted)
 	account.ObservedAtUS = time.Now().UnixMicro()
 	account.RenewAt = time.Now().Add(48 * time.Hour).Format(time.RFC3339)
 	require.NoError(t, saveDeviMonReading(t.Context(), account.Email, account.ObservedAtUS, deviMonReading{Account: &account}))
 	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
-	assert.Equal(t, 3, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
-	previousRef := link.KeyRef
+	assert.Equal(t, 15, channel.KeyWeights(channel.GetKeys(), time.Now())[1].Multiplier)
 	link.KeyRef = channel.KeyRef("inference-a")
 	require.NoError(t, SaveDeviMonOpenAILink(t.Context(), "owner@example.com", "", 200, link))
 	keys, err = GetDeviMonChannelKeys(t.Context(), channel.Id)
@@ -594,16 +598,16 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 	assert.Nil(t, keys[0].RemainingUSD)
 	assert.Nil(t, keys[1].RemainingUSD)
 	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
-	assert.Zero(t, channel.KeyRenewalSchedule().Multiplier(previousRef, time.Now()))
-	assert.Equal(t, 3, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	assert.Zero(t, channel.KeyWeights(channel.GetKeys(), time.Now())[1])
+	assert.Equal(t, 15, channel.KeyWeights(channel.GetKeys(), time.Now())[0].Multiplier)
 	account.ObservedAtUS++
 	account.RenewAt = time.Now().Add(29 * 24 * time.Hour).Format(time.RFC3339)
 	require.NoError(t, saveDeviMonReading(t.Context(), account.Email, account.ObservedAtUS, deviMonReading{Account: &account}))
 	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
-	assert.Equal(t, 1, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	assert.Equal(t, 1, channel.KeyWeights(channel.GetKeys(), time.Now())[0].Multiplier)
 	require.NoError(t, DeviMonForgetOpenAIAccount(t.Context(), account.Email))
 	require.NoError(t, SyncDeviMonKeyRenewals(t.Context()))
-	assert.Zero(t, channel.KeyRenewalSchedule().Multiplier(link.KeyRef, time.Now()))
+	assert.Zero(t, channel.KeyWeights(channel.GetKeys(), time.Now())[0])
 }
 
 // An account without a stored key keeps the row it had before this feature.

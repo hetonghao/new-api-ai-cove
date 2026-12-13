@@ -151,15 +151,17 @@ func TestChannelKeyRenewalWeights(t *testing.T) {
 		until time.Duration
 		want  int
 	}{
-		{16 * 24 * time.Hour, 1}, {15 * 24 * time.Hour, 2}, {6 * 24 * time.Hour, 3}, {0, 0}, {-time.Hour, 0},
+		{31 * 24 * time.Hour, 1}, {16 * 24 * time.Hour, 1}, {15 * 24 * time.Hour, 2},
+		{6 * 24 * time.Hour, 5}, {48 * time.Hour, 15}, {24 * time.Hour, 30}, {time.Minute, 30},
+		{0, 0}, {-time.Hour, 0},
 	} {
 		SetKeyRenewals(map[string]KeyRenewal{ref: {At: now.Add(tc.until), FreshUntil: now.Add(time.Hour)}})
-		schedule := channel.KeyRenewalSchedule()
-		assert.Equal(t, tc.want, schedule.Multiplier(ref, now))
-		assert.Zero(t, schedule.Multiplier(channel.KeyRef("beta"), now))
+		weights := channel.KeyWeights(channel.GetKeys(), now)
+		assert.Equal(t, tc.want, weights[0].Multiplier)
+		assert.Zero(t, weights[1])
 	}
 	SetKeyRenewals(map[string]KeyRenewal{ref: {At: now.Add(time.Hour), FreshUntil: now.Add(-time.Minute)}})
-	assert.Zero(t, channel.KeyRenewalSchedule().Multiplier(ref, now))
+	assert.Zero(t, channel.KeyWeights(channel.GetKeys(), now)[0])
 	SetKeyRenewals(map[string]KeyRenewal{ref: {At: now.Add(time.Hour), FreshUntil: now.Add(time.Hour)}})
 	channel.ChannelInfo.AutoKeyWeight = false
 	assert.Nil(t, channel.KeyRenewalSchedule())
@@ -178,6 +180,93 @@ func TestChannelKeyRenewalWeights(t *testing.T) {
 	preferred, _, ok := channel.SelectUntriedKey("renewal-6", nil)
 	require.True(t, ok)
 	assert.Equal(t, "beta", preferred)
+}
+
+func TestChannelKeyBalanceTopUpAndRecovery(t *testing.T) {
+	now := time.Now()
+	channel := Channel{Id: 76, Type: constant.ChannelTypeOpenAI, Key: "a\nb\nc", ChannelInfo: ChannelInfo{
+		IsMultiKey: true, MultiKeyMode: constant.MultiKeyModeWeighted, AutoKeyWeight: true,
+		KeyPolicies:        map[int]ChannelKeyPolicy{0: {Weight: 7}, 1: {Weight: 1}},
+		MultiKeyStatusList: map[int]int{2: common.ChannelStatusManuallyDisabled},
+	}}
+	keys := channel.GetKeys()
+	a := KeyRenewal{At: now.Add(96 * time.Hour), FreshUntil: now.Add(time.Hour), BalanceFreshUntil: now.Add(time.Hour), LimitUSD: 200, RemainingUSD: 100}
+	b := a
+	b.RemainingUSD = 60
+	c := a
+	c.RemainingUSD = 1
+	t.Cleanup(func() { SetKeyRenewals(nil) })
+	refresh := func() KeyWeight {
+		SetKeyRenewals(map[string]KeyRenewal{channel.KeyRef("a"): a, channel.KeyRef("b"): b, channel.KeyRef("c"): c})
+		return channel.KeyWeights(keys, now)[0]
+	}
+	assert.Equal(t, 8, refresh().Multiplier)
+	b.RemainingUSD = 61
+	assert.Equal(t, 7, refresh().Multiplier)
+	b.RemainingUSD = 20
+	b.LimitUSD = 100
+	assert.Equal(t, 7, refresh().Multiplier)
+	b.LimitUSD = 200
+	b.At = now.Add(7 * 24 * time.Hour)
+	assert.Equal(t, 7, refresh().Multiplier)
+	b.At = a.At
+	channel.ChannelInfo.KeyPolicies[1] = ChannelKeyPolicy{Priority: 1}
+	assert.Equal(t, 7, refresh().Multiplier)
+	b.RemainingUSD = 0
+	assert.Equal(t, 7, refresh().Multiplier)
+	key, _, ok := channel.SelectUntriedKey("session", nil)
+	require.True(t, ok)
+	assert.Equal(t, "a", key)
+	_, _, ok = channel.SelectUntriedKey("session", map[[32]byte]struct{}{sha256.Sum256([]byte("a")): {}})
+	assert.False(t, ok)
+	a.RemainingUSD = -1
+	assert.True(t, refresh().Exhausted)
+	assert.True(t, channel.KeyBalancesExhausted())
+	_, _, err := channel.GetNextEnabledKey()
+	require.NotNil(t, err)
+	_, _, ok = channel.SelectUntriedKey("session", nil)
+	assert.False(t, ok)
+	a.BalanceFreshUntil = now.Add(-time.Minute)
+	assert.Equal(t, KeyWeight{Multiplier: 7}, refresh())
+	assert.False(t, channel.KeyBalancesExhausted())
+	a.BalanceFreshUntil = now.Add(time.Hour)
+	a.RemainingUSD = 80
+	assert.Equal(t, 7, refresh().Multiplier)
+	key, _, err = channel.GetNextEnabledKey()
+	require.Nil(t, err)
+	assert.Equal(t, "a", key)
+	assert.Equal(t, map[int]int{2: common.ChannelStatusManuallyDisabled}, channel.ChannelInfo.MultiKeyStatusList)
+}
+
+func TestChannelKeyExhaustionFallsBackAcrossChannels(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	previous := common.MemoryCacheEnabled
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = previous
+		SetKeyRenewals(nil)
+	})
+	insertWebSocketSelectionChannel(t, 921, constant.ChannelTypeOpenAI, true)
+	insertWebSocketSelectionChannel(t, 922, constant.ChannelTypeOpenAI, true)
+	info := ChannelInfo{IsMultiKey: true, MultiKeyMode: constant.MultiKeyModeWeighted, AutoKeyWeight: true, MultiKeySize: 1}
+	require.NoError(t, DB.Model(&Channel{}).Where("id = ?", 921).Updates(map[string]any{"channel_info": info, "priority": 1}).Error)
+	require.NoError(t, DB.Model(&Ability{}).Where("channel_id = ?", 921).Update("priority", 1).Error)
+	common.MemoryCacheEnabled = true
+	InitChannelCache()
+	until := time.Now().Add(time.Hour)
+	ref := (&Channel{Id: 921}).KeyRef("key-921")
+	for _, cached := range []bool{true, false} {
+		common.MemoryCacheEnabled = cached
+		SetKeyRenewals(map[string]KeyRenewal{ref: {At: until, FreshUntil: until, BalanceFreshUntil: until, LimitUSD: 100}})
+		selected, err := GetRandomSatisfiedChannelWithSelection("default", "gpt-5.4", 0, "", false, nil)
+		require.NoError(t, err)
+		require.NotNil(t, selected)
+		assert.Equal(t, 922, selected.Id)
+		SetKeyRenewals(nil)
+		selected, err = GetRandomSatisfiedChannelWithSelection("default", "gpt-5.4", 0, "", false, nil)
+		require.NoError(t, err)
+		require.NotNil(t, selected)
+		assert.Equal(t, 921, selected.Id)
+	}
 }
 
 func TestUpdateChannelStatusPersistsMultiKeyState(t *testing.T) {

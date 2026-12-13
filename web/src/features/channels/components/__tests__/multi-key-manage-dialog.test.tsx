@@ -106,13 +106,14 @@ test('quick edits save one field at a time and automatic weight shows the effect
   })
   vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
   const success = { data: { success: true } }
-  const result = (enabled: boolean) => {
+  const result = (enabled: boolean, multiplier = 22) => {
     const response = keyStatusResponse([
       {
         ...item,
         policy: { ...policy },
-        renewal_multiplier: enabled ? 3 : undefined,
+        renewal_multiplier: enabled ? multiplier : undefined,
       },
+      { ...item, index: 1, key_ref: 'ref-two', balance_exhausted: enabled },
     ])
     return {
       data: {
@@ -168,13 +169,19 @@ test('quick edits save one field at a time and automatic weight shows the effect
   policy.priority = 7
   post.mockResolvedValueOnce(success).mockResolvedValueOnce(result(true))
   await user.click(screen.getByRole('switch', { name: 'Automatic weight' }))
-  expect(await screen.findByText('Effective weight: 105 (3×)')).toBeVisible()
+  expect(await screen.findByText('Effective weight: 770 (22×)')).toBeVisible()
+  expect(screen.getByText('Balance exhausted · Routing paused')).toBeVisible()
   expect(post).toHaveBeenCalledWith(
     '/api/channel/multi_key/manage',
     { action: 'update_auto_key_weight', channel_id: 7, auto_key_weight: true },
     expect.anything()
   )
   expect(screen.getByRole('button', { name: 'Weight #1: 35' })).toBeEnabled()
+  post.mockResolvedValueOnce(success).mockResolvedValueOnce(result(true, 21))
+  const updated = screen.getByRole('group', { name: 'Priority #1' })
+  await user.click(within(updated).getByRole('button', { name: 'Increment' }))
+  expect(await screen.findByText('Effective weight: 735 (21×)')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Priority #1: 8' })).toBeEnabled()
 })
 
 test('Escape cancels an inline change without closing the list and failed saves restore the previous weight', async () => {

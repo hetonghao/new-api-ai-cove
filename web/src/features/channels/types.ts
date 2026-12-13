@@ -277,6 +277,7 @@ export interface CopyChannelResponse {
 
 export interface KeyStatus {
   renewal_multiplier?: number
+  balance_exhausted?: boolean
   key_ref?: string
   policy?: ChannelKeyPolicy
   index: number

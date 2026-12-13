@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand"
 	"sort"
 	"strings"
@@ -141,6 +142,22 @@ func GetRandomSatisfiedChannelWithSelection(group string, model string, retry in
 }
 
 func getRandomSatisfiedChannelWithSelection(group string, model string, retry int, requireWebSockets bool, excludedChannelIDs map[int]bool, filters []dto.ChannelFilter) (*Channel, error) {
+	var skipped map[int]bool
+	for {
+		channel, err := pickSatisfiedChannel(group, model, retry, requireWebSockets, excludedChannelIDs, filters)
+		if err != nil || channel == nil || !channel.KeyBalancesExhausted() {
+			return channel, err
+		}
+		if skipped == nil {
+			skipped = make(map[int]bool, len(excludedChannelIDs)+1)
+			maps.Copy(skipped, excludedChannelIDs)
+			excludedChannelIDs = skipped
+		}
+		skipped[channel.Id] = true
+	}
+}
+
+func pickSatisfiedChannel(group string, model string, retry int, requireWebSockets bool, excludedChannelIDs map[int]bool, filters []dto.ChannelFilter) (*Channel, error) {
 	// if memory cache is disabled, get channel directly from database
 	if !common.MemoryCacheEnabled {
 		return GetChannelWithSelection(group, model, retry, "", requireWebSockets, excludedChannelIDs, filters)

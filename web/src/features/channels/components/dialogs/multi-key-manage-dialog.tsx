@@ -201,12 +201,13 @@ export function MultiKeyManageDialog({
   const loadKeyStatus = async (
     page: number = currentPage,
     size: number = pageSize,
-    status: number | null = statusFilter
+    status: number | null = statusFilter,
+    weightsOnly = false
   ) => {
     if (!currentRow) return
 
     const version = ++requestVersion.current
-    setIsLoading(true)
+    if (!weightsOnly) setIsLoading(true)
     try {
       const response = await getMultiKeyStatus(
         currentRow.id,
@@ -217,6 +218,23 @@ export function MultiKeyManageDialog({
 
       if (version !== requestVersion.current) return
       if (response.success && response.data) {
+        if (weightsOnly) {
+          const fresh = new Map(
+            response.data.keys.map((key) => [key.key_ref, key])
+          )
+          setKeys((rows) =>
+            rows.map((row) => {
+              const updated = fresh.get(row.key_ref)
+              if (!updated) return row
+              return {
+                ...row,
+                renewal_multiplier: updated.renewal_multiplier,
+                balance_exhausted: updated.balance_exhausted,
+              }
+            })
+          )
+          return
+        }
         setRetryLimit(response.data.multi_key_retries ?? null)
         setAutoWeight(response.data.auto_key_weight)
         setMode(
@@ -379,6 +397,12 @@ export function MultiKeyManageDialog({
         field={field}
         value={value}
         disabled={saving}
+        onSaved={
+          field === 'priority' && autoWeight
+            ? () =>
+                void loadKeyStatus(currentPage, pageSize, statusFilter, true)
+            : undefined
+        }
         onChange={(next) => {
           setKeys((rows) =>
             rows.map((row) =>
@@ -392,6 +416,15 @@ export function MultiKeyManageDialog({
         }}
       />
     )
+  }
+
+  const weightDescription = (key: KeyStatus) => {
+    if (key.balance_exhausted) return t('Balance exhausted · Routing paused')
+    if (!key.renewal_multiplier || !key.policy) return t('Manual weight')
+    return t('Effective weight: {{weight}} ({{factor}}×)', {
+      weight: key.renewal_multiplier * key.policy.weight,
+      factor: key.renewal_multiplier,
+    })
   }
 
   const retryInvalid =
@@ -517,7 +550,7 @@ export function MultiKeyManageDialog({
                 <FieldDescription id='key-renewal-description'>
                   {mode === 'weighted'
                     ? t(
-                        'Linked ChatGPT keys get 2× weight within 15 days of renewal and 3× within 6 days. Otherwise the manual weight applies.'
+                        'Linked ChatGPT keys get up to 30× weight as renewal approaches. Lower usage can add a boost in the last 6 days. Keys with no balance are skipped.'
                       )
                     : t(
                         'Save the channel with the Priority and weight strategy to enable automatic weighting.'
@@ -729,17 +762,7 @@ export function MultiKeyManageDialog({
                           key.status === 1 &&
                           key.policy && (
                             <div className='text-muted-foreground text-xs tabular-nums'>
-                              {key.renewal_multiplier
-                                ? t(
-                                    'Effective weight: {{weight}} ({{factor}}×)',
-                                    {
-                                      weight:
-                                        key.renewal_multiplier *
-                                        key.policy.weight,
-                                      factor: key.renewal_multiplier,
-                                    }
-                                  )
-                                : t('Manual weight')}
+                              {weightDescription(key)}
                             </div>
                           )}
                       </div>
@@ -919,6 +942,7 @@ function KeyRoutingField(props: {
   field: 'priority' | 'weight'
   value: number
   disabled: boolean
+  onSaved?: () => void
   onChange: (next: number) => void
 }) {
   const { t } = useTranslation()
@@ -940,6 +964,7 @@ function KeyRoutingField(props: {
       ),
     onSuccess: () => {
       previous.current = null
+      props.onSaved?.()
       void client.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
     },
     onError: (error) => {

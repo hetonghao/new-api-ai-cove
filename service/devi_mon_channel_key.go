@@ -18,8 +18,8 @@ type DeviMonChannelLink struct {
 }
 
 func SyncDeviMonKeyRenewals(ctx context.Context) error {
-	refs, err := model.DeviMonLinkedKeyRefs(ctx)
-	if err != nil || len(refs) == 0 {
+	rows, err := model.GetDeviMonOpenAIAccounts(ctx)
+	if err != nil || len(rows) == 0 {
 		model.SetKeyRenewals(nil)
 		return err
 	}
@@ -28,13 +28,14 @@ func SyncDeviMonKeyRenewals(ctx context.Context) error {
 		model.SetKeyRenewals(nil)
 		return err
 	}
-	renewals := make(map[string]model.KeyRenewal, len(refs))
+	renewals := make(map[string]model.KeyRenewal, len(rows))
 	freshFor := 2 * time.Duration(state.IntervalMinutes) * time.Minute
 	for _, account := range state.Snapshot.Accounts {
-		ref := refs[model.DeviMonOpenAIEmail(account.Email)]
-		if ref == "" {
+		row := rows[model.DeviMonOpenAIEmail(account.Email)]
+		if row.ChannelKeyRef == nil || *row.ChannelKeyRef == "" {
 			continue
 		}
+		ref := *row.ChannelKeyRef
 		if _, duplicate := renewals[ref]; duplicate {
 			renewals[ref] = model.KeyRenewal{}
 			continue
@@ -48,7 +49,13 @@ func SyncDeviMonKeyRenewals(ctx context.Context) error {
 			renewals[ref] = model.KeyRenewal{}
 			continue
 		}
-		renewals[ref] = model.KeyRenewal{At: renewAt, FreshUntil: time.UnixMicro(observed).Add(freshFor)}
+		renewal := model.KeyRenewal{At: renewAt, FreshUntil: time.UnixMicro(observed).Add(freshFor)}
+		if balance := linkedAPIBalance(row, account.APIBalance); balance != nil && balance.CycleEndAt == renewAt.Unix() {
+			renewal.LimitUSD = balance.LimitUSD
+			renewal.RemainingUSD = balance.RemainingUSD
+			renewal.BalanceFreshUntil = time.UnixMilli(balance.ObservedAtMS).Add(freshFor)
+		}
+		renewals[ref] = renewal
 	}
 	model.SetKeyRenewals(renewals)
 	return nil
@@ -92,6 +99,13 @@ func deviMonBalanceSource(row model.DeviMonOpenAIAccount) string {
 		return ""
 	}
 	return common.GenerateHMAC("devin-balance\x00" + row.Email + "\x00" + *row.ChannelKeyRef + "\x00" + row.AdminKey)
+}
+
+func linkedAPIBalance(row model.DeviMonOpenAIAccount, balance *DeviMonAPIBalance) *DeviMonAPIBalance {
+	if row.AdminKey == "" || balance == nil || balance.SourceID != deviMonBalanceSource(row) || balance.LimitUSD != row.LimitUSD {
+		return nil
+	}
+	return balance
 }
 
 func GetDeviMonChannelKeys(ctx context.Context, channelID int) ([]DeviMonChannelKey, error) {
@@ -141,8 +155,7 @@ func GetDeviMonChannelKeys(ctx context.Context, channelID int) ([]DeviMonChannel
 					if renewal, err := deviMonOpenAITime(account.RenewAt); err == nil {
 						item.RenewAt = renewal.Unix()
 					}
-					balance := account.APIBalance
-					if row.AdminKey != "" && balance != nil && balance.SourceID == deviMonBalanceSource(row) && balance.LimitUSD == row.LimitUSD {
+					if balance := linkedAPIBalance(row, account.APIBalance); balance != nil {
 						item.RemainingUSD, item.ObservedAtMS = &balance.RemainingUSD, balance.ObservedAtMS
 					}
 				}

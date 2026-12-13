@@ -330,7 +330,7 @@ func selectResponsesWebSocketChannel(c *gin.Context, info *relaycommon.RelayInfo
 	if preferredID, found := service.GetPreferredChannelByAffinity(c, info.OriginModelName, usingGroup); found && !excluded[preferredID] {
 		preferred, err := model.CacheGetChannel(preferredID)
 		if err == nil && model.ChannelServesResponsesWebSocket(preferred, info.OriginModelName) &&
-			!model.CodingPlanChannelBlocked(preferred.Id) && service.CheckChannelClient(c, preferred) == nil {
+			!model.CodingPlanChannelBlocked(preferred.Id) && !preferred.KeyBalancesExhausted() && service.CheckChannelClient(c, preferred) == nil {
 			if usingGroup == "auto" {
 				userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 				for _, group := range service.GetRequestAutoGroups(c, userGroup) {

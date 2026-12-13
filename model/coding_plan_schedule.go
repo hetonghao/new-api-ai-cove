@@ -154,6 +154,20 @@ func codingPlanWindowDuration(key string) time.Duration {
 	}
 }
 
+// Keep half units until comparable accounts have been considered for a top-up.
+func dynamicHalfWeights(base int, duration, remaining time.Duration) int {
+	return int(2 * time.Duration(base) * duration / max(remaining, 24*time.Hour))
+}
+
+func (d codingPlanDecision) rounded(usageGap float64) codingPlanDecision {
+	if d.halfWeights%2 != 0 && usageGap >= 20 {
+		d.supplement = true
+		d.halfWeights++
+	}
+	d.halfWeights -= d.halfWeights % 2
+	return d
+}
+
 func (q codingPlanQuota) decision(now time.Time) codingPlanDecision {
 	if q.reason != codingPlanAutomatic {
 		return codingPlanDecision{reason: q.reason}
@@ -168,10 +182,7 @@ func (q codingPlanQuota) decision(now time.Time) codingPlanDecision {
 	case "rolling":
 		base = 7
 	case "weekly":
-		const weeklyBaseWeight = 4
-		weightedRemaining := max(remaining, 24*time.Hour)
-		halfWeights := int(2 * weeklyBaseWeight * duration / weightedRemaining)
-		return codingPlanDecision{halfWeights: halfWeights, reason: codingPlanAutomatic}
+		return codingPlanDecision{halfWeights: dynamicHalfWeights(4, duration, remaining), reason: codingPlanAutomatic}
 	}
 	decision := codingPlanDecision{halfWeights: base * 2, reason: codingPlanAutomatic}
 	if remaining <= duration/2 {
@@ -204,13 +215,12 @@ func (s *codingPlanSchedule) decisions(candidates []int, now time.Time) map[int]
 	for id, decision := range decisions {
 		quota := s.quotas[id]
 		key := comparisonGroup{window: quota.window.Key, quota: quota.comparison}
+		var gap float64
 		if used, exists := mostUsed[key]; exists && decision.halfWeights > 0 &&
-			quota.window.ResetsAt.Sub(now) <= codingPlanWindowDuration(quota.window.Key)/5 && used-*quota.window.UsedPercent >= 20 {
-			decision.supplement = decision.halfWeights%2 != 0
-			decision.halfWeights++
+			quota.window.ResetsAt.Sub(now) <= codingPlanWindowDuration(quota.window.Key)/5 {
+			gap = used - *quota.window.UsedPercent
 		}
-		decision.halfWeights -= decision.halfWeights % 2
-		decisions[id] = decision
+		decisions[id] = decision.rounded(gap)
 	}
 	return decisions
 }

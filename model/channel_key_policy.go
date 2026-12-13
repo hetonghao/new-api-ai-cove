@@ -16,8 +16,11 @@ import (
 )
 
 type KeyRenewal struct {
-	At         time.Time
-	FreshUntil time.Time
+	At                time.Time
+	FreshUntil        time.Time
+	LimitUSD          float64
+	RemainingUSD      float64
+	BalanceFreshUntil time.Time
 }
 
 type KeyRenewalSchedule struct {
@@ -45,19 +48,95 @@ func (channel *Channel) KeyRenewalSchedule() *KeyRenewalSchedule {
 	return keyRenewals.Load()
 }
 
-func (schedule *KeyRenewalSchedule) Multiplier(ref string, now time.Time) int {
-	if schedule == nil {
-		return 0
+func (r KeyRenewal) valid(now time.Time) bool {
+	return r.At.After(now) && !now.After(r.FreshUntil)
+}
+
+func (r KeyRenewal) hasBalance(now time.Time) bool {
+	return r.LimitUSD > 0 && !now.After(r.BalanceFreshUntil)
+}
+
+func (r KeyRenewal) exhausted(now time.Time) bool {
+	return r.RemainingUSD <= 0 && r.valid(now) && r.hasBalance(now)
+}
+
+type KeyWeight struct {
+	Multiplier int
+	Exhausted  bool
+}
+
+func (channel *Channel) KeyWeights(keys []string, now time.Time) map[int]KeyWeight {
+	schedule := channel.KeyRenewalSchedule()
+	if schedule == nil || len(schedule.byRef) == 0 {
+		return nil
 	}
-	renewal, ok := schedule.byRef[ref]
-	if !ok {
-		return 0
+	type group struct {
+		priority int
+		limit    float64
 	}
-	quota := codingPlanQuota{
-		reason: codingPlanAutomatic, freshUntil: renewal.FreshUntil,
-		window: SubscriptionQuotaWindow{Key: "monthly", ResetsAt: &renewal.At},
+	const cycle = 30 * 24 * time.Hour
+	leastRemaining := make(map[group]float64)
+	type candidate struct {
+		group        group
+		remainingUSD float64
+		decision     codingPlanDecision
 	}
-	return quota.decision(now).halfWeights / 2
+	comparable := make(map[int]candidate)
+	weights := make(map[int]KeyWeight)
+	for i, key := range keys {
+		if status, set := channel.ChannelInfo.MultiKeyStatusList[i]; set && status != common.ChannelStatusEnabled {
+			continue
+		}
+		r := schedule.byRef[channel.KeyRef(key)]
+		if !r.valid(now) {
+			continue
+		}
+		if r.exhausted(now) {
+			weights[i] = KeyWeight{Exhausted: true}
+			continue
+		}
+		remaining := r.At.Sub(now)
+		half := dynamicHalfWeights(1, cycle, remaining)
+		weights[i] = KeyWeight{Multiplier: max(1, half/2)}
+		if remaining > cycle/5 || !r.hasBalance(now) {
+			continue
+		}
+		g := group{channel.KeyPolicy(i).Priority, r.LimitUSD}
+		if low, ok := leastRemaining[g]; !ok || r.RemainingUSD < low {
+			leastRemaining[g] = r.RemainingUSD
+		}
+		if half%2 != 0 {
+			comparable[i] = candidate{g, r.RemainingUSD, codingPlanDecision{halfWeights: half}}
+		}
+	}
+	for i, c := range comparable {
+		gap := (c.remainingUSD - leastRemaining[c.group]) * 100 / c.group.limit
+		weights[i] = KeyWeight{Multiplier: c.decision.rounded(gap).halfWeights / 2}
+	}
+	return weights
+}
+
+func (channel *Channel) KeyBalancesExhausted() bool {
+	schedule := channel.KeyRenewalSchedule()
+	if !channel.ChannelInfo.IsMultiKey || schedule == nil || len(schedule.byRef) == 0 {
+		return false
+	}
+	lock := GetChannelPollingLock(channel.Id)
+	lock.Lock()
+	defer lock.Unlock()
+	now := time.Now()
+	exhausted := false
+	for i, key := range channel.GetKeys() {
+		if status, set := channel.ChannelInfo.MultiKeyStatusList[i]; set && status != common.ChannelStatusEnabled {
+			continue
+		}
+		r := schedule.byRef[channel.KeyRef(key)]
+		if !r.exhausted(now) {
+			return false
+		}
+		exhausted = true
+	}
+	return exhausted
 }
 
 type ChannelKeyPolicy struct {
@@ -133,11 +212,10 @@ func (channel *Channel) KeyRef(key string) string {
 // sample uniformly from the highest remaining tier, independent of weight.
 func (channel *Channel) selectPriorityKey(keys []string, candidates []int, seed string, first bool) int {
 	best, priority, bestScore := -1, math.MinInt, math.Inf(1)
-	schedule := channel.KeyRenewalSchedule()
-	now := time.Now()
+	weights := channel.KeyWeights(keys, time.Now())
 	for _, index := range candidates {
 		policy := channel.KeyPolicy(index)
-		if policy.Priority < priority {
+		if policy.Priority < priority || weights[index].Exhausted {
 			continue
 		}
 		u := rand.Float64()
@@ -147,11 +225,7 @@ func (channel *Channel) selectPriorityKey(keys []string, candidates []int, seed 
 		}
 		score := -math.Log1p(-u)
 		if first {
-			weight := float64(policy.Weight)
-			if schedule != nil {
-				weight *= float64(max(1, schedule.Multiplier(channel.KeyRef(keys[index]), now)))
-			}
-			score /= weight
+			score /= float64(policy.Weight) * float64(max(1, weights[index].Multiplier))
 		}
 		if policy.Priority > priority || score < bestScore {
 			best, priority, bestScore = index, policy.Priority, score
@@ -174,9 +248,9 @@ func (channel *Channel) SelectUntriedKey(seed string, failed map[[32]byte]struct
 			available = append(available, i)
 		}
 	}
-	if len(available) == 0 {
+	i := channel.selectPriorityKey(keys, available, seed, len(failed) == 0)
+	if i < 0 {
 		return "", 0, false
 	}
-	i := channel.selectPriorityKey(keys, available, seed, len(failed) == 0)
 	return keys[i], i, true
 }

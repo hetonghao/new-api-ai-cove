@@ -1907,6 +1907,7 @@ type MultiKeyStatusResponse struct {
 
 type KeyStatus struct {
 	RenewalMultiplier int                    `json:"renewal_multiplier,omitempty"`
+	BalanceExhausted  bool                   `json:"balance_exhausted,omitempty"`
 	KeyRef            string                 `json:"key_ref"`
 	Policy            model.ChannelKeyPolicy `json:"policy"`
 	Index             int                    `json:"index"`
@@ -2030,8 +2031,7 @@ func ManageMultiKeys(c *gin.Context) {
 		if channel.IsOfficialOpenAI() {
 			autoKeyWeight = &channel.ChannelInfo.AutoKeyWeight
 		}
-		schedule := channel.KeyRenewalSchedule()
-		now := time.Now()
+		weights := channel.KeyWeights(keys, time.Now())
 
 		// Default pagination parameters
 		page := request.Page
@@ -2087,13 +2087,10 @@ func ManageMultiKeys(c *gin.Context) {
 			}
 
 			ref := channel.KeyRef(key)
-			var multiplier int
-			if status == common.ChannelStatusEnabled {
-				multiplier = schedule.Multiplier(ref, now)
-			}
 			allKeyStatusList = append(allKeyStatusList, KeyStatus{
 				KeyRef:            ref,
-				RenewalMultiplier: multiplier,
+				RenewalMultiplier: weights[i].Multiplier,
+				BalanceExhausted:  weights[i].Exhausted,
 				Policy:            channel.KeyPolicy(i),
 				Index:             i,
 				Status:            status,

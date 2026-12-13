@@ -112,7 +112,9 @@ func TestMultiKeyEnableRestoresOnlyExhaustedChannels(t *testing.T) {
 		shifted := manage(list).Keys[1]
 		assert.Equal(t, key.KeyRef, shifted.KeyRef)
 		assert.Equal(t, policy, shifted.Policy)
-		assert.Equal(t, 3, shifted.RenewalMultiplier)
+		assert.Equal(t, 30, shifted.RenewalMultiplier)
+		model.SetKeyRenewals(map[string]model.KeyRenewal{key.KeyRef: {At: until, FreshUntil: until, BalanceFreshUntil: until, LimitUSD: 100}})
+		assert.True(t, manage(list).Keys[1].BalanceExhausted)
 		manage(MultiKeyManageRequest{Action: "update_auto_key_weight", AutoKeyWeight: common.GetPointer(false)})
 		manual := manage(list).Keys[1]
 		assert.Zero(t, manual.RenewalMultiplier)

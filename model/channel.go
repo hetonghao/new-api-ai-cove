@@ -270,6 +270,9 @@ func (channel *Channel) GetNextEnabledKey() (string, int, *types.NewAPIError) {
 	switch channel.ChannelInfo.MultiKeyMode {
 	case constant.MultiKeyModeWeighted:
 		idx := channel.selectPriorityKey(keys, enabledIdx, "", true)
+		if idx < 0 {
+			return "", 0, types.NewError(errors.New("no available key balance"), types.ErrorCodeChannelNoAvailableKey)
+		}
 		return keys[idx], idx, nil
 	case constant.MultiKeyModeRandom:
 		// Randomly pick one enabled key
