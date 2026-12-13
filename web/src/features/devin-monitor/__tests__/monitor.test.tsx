@@ -181,8 +181,59 @@ describe('devin monitor', () => {
     expect(screen.getByText('busy@example.com')).not.toHaveAttribute('tabindex')
     const unpaired = screen.getByText('orphan@example.com')
     await user.hover(unpaired)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Unpaired note')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Unpaired note'
+    )
   })
+
+  it.each(['Team A', 'Team B'])(
+    'groups renewal dates and bound mailboxes by card with ChatGPT on %s',
+    async (chatCard) => {
+      const user = userEvent.setup()
+      api.defaults.adapter = async (config) => ({
+        config,
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        data: {
+          success: true,
+          data: {
+            configured: false,
+            collecting: false,
+            next_run_at: 0,
+            snapshot: {
+              ...SNAPSHOT,
+              accounts: [
+                { ...SNAPSHOT.accounts[0], devin_email: 'Devin@example.com' },
+              ],
+            },
+            account_cards: {
+              'devin@example.com': {
+                devin_card: 'Team A',
+                chatgpt_card: chatCard,
+              },
+            },
+          },
+        },
+      })
+      renderMonitor()
+      const trigger = await screen.findByRole('button', {
+        name: 'Subscription dates · busy@example.com',
+      })
+      await user.hover(trigger)
+      const popover = await screen.findByRole('dialog', {
+        name: 'Subscription dates',
+      })
+      const info = within(popover)
+      expect(info.getByText('busy@example.com')).toBeVisible()
+      expect(info.getByText('Devin@example.com')).toBeVisible()
+      expect(info.getByText('ChatGPT cycle renews')).toBeVisible()
+      expect(info.getByText('Devin plan ends')).toBeVisible()
+      expect(info.getAllByText('Team A')).toHaveLength(1)
+      if (chatCard === 'Team B') expect(info.getByText('Team B')).toBeVisible()
+      await user.unhover(trigger)
+    }
+  )
 
   it('averages the displayed weekly percentages and shows the nearest future reset on hover', async () => {
     const user = userEvent.setup()

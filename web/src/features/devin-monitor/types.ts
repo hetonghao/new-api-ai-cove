@@ -187,7 +187,14 @@ export const deviMonSnapshotSchema = z.object({
 
 const cardWarningDaysSchema = z.number().nonnegative()
 
+const accountCardsSchema = z.object({
+  devin_card: z.string().default(''),
+  chatgpt_card: z.string().default(''),
+})
+export type DeviMonAccountCards = z.infer<typeof accountCardsSchema>
+
 export const deviMonStateSchema = z.object({
+  account_cards: z.record(z.string(), accountCardsSchema).optional(),
   account_remarks: z.record(z.string(), z.string()).optional(),
   snapshot: deviMonSnapshotSchema.nullable(),
   collecting: z.boolean(),

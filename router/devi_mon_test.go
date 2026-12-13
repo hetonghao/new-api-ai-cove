@@ -191,8 +191,12 @@ func TestDeviMonAccountActionsRequireRootAndValidTarget(t *testing.T) {
 		for _, invalid := range []string{`{"email":"ops@example.test"}`, `{"email":"ops@example.test","remark":null}`, strings.Replace(remark, "备", "备注", 1)} {
 			assert.Equal(t, http.StatusBadRequest, request(http.MethodPut, "remark", session.AccessToken, invalid))
 		}
-		remarks, err := model.GetDeviMonAccountRemarks(t.Context())
+		require.Equal(t, http.StatusOK, request(http.MethodPut, "remark", session.AccessToken, `{"email":"ops@example.test","devin_card":" A ","chatgpt_card":"B"}`))
+		assert.Equal(t, http.StatusBadRequest, request(http.MethodPut, "remark", session.AccessToken, `{"email":"ops@example.test","devin_card":"A\nB"}`))
+		assert.Equal(t, http.StatusBadRequest, request(http.MethodPut, "remark", session.AccessToken, `{"email":"ops@example.test","chatgpt_card":"`+strings.Repeat("x", 256)+`"}`))
+		remarks, cards, err := model.GetDeviMonAccountNotes(t.Context())
 		require.NoError(t, err)
+		assert.Equal(t, model.DeviMonAccountCards{DevinCard: "A", ChatGPTCard: "B"}, cards["ops@example.test"])
 		assert.Equal(t, strings.Repeat("备", 255), remarks["ops@example.test"])
 		assert.Equal(t, http.StatusOK, request(http.MethodPut, "remark", session.AccessToken, `{"email":"ops@example.test","remark":""}`))
 		prefix := `{"email":"ops@example.test","reset_key":"` + strings.Repeat("a", 64) + `",`

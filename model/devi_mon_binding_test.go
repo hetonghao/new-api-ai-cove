@@ -23,14 +23,15 @@ func TestDeviMonBindingAndRemovalDatabaseMatrix(t *testing.T) {
 				require.NoError(t, db.Where("1 = 1").Delete(&DeviMonRemoval{}).Error)
 				require.NoError(t, db.Migrator().DropTable(&DeviMonAccountRemark{}))
 			})
-			require.NoError(t, SetDeviMonAccountRemark(ctx, " Devin@Example.com ", "first"))
-			require.NoError(t, SetDeviMonAccountRemark(ctx, "devin@example.com", "  续费\n待确认  "))
-			require.NoError(t, SetDeviMonAccountRemark(ctx, "other@example.com", "independent"))
-			remarks, err := GetDeviMonAccountRemarks(ctx)
+			require.NoError(t, UpdateDeviMonAccountNotes(ctx, " Devin@Example.com ", DeviMonNoteUpdate{Remark: new("first")}))
+			require.NoError(t, UpdateDeviMonAccountNotes(ctx, "devin@example.com", DeviMonNoteUpdate{Remark: new("  续费\n待确认  ")}))
+			require.NoError(t, UpdateDeviMonAccountNotes(ctx, "other@example.com", DeviMonNoteUpdate{Remark: new("independent")}))
+			remarks, cards, err := GetDeviMonAccountNotes(ctx)
 			require.NoError(t, err)
+			assert.Empty(t, cards)
 			assert.Equal(t, map[string]string{"devin@example.com": "续费\n待确认", "other@example.com": "independent"}, remarks)
-			require.NoError(t, SetDeviMonAccountRemark(ctx, "DEVIN@example.com", "  "))
-			remarks, err = GetDeviMonAccountRemarks(ctx)
+			require.NoError(t, UpdateDeviMonAccountNotes(ctx, "DEVIN@example.com", DeviMonNoteUpdate{Remark: new("  ")}))
+			remarks, cards, err = GetDeviMonAccountNotes(ctx)
 			require.NoError(t, err)
 			assert.Equal(t, map[string]string{"other@example.com": "independent"}, remarks)
 
@@ -43,15 +44,32 @@ func TestDeviMonBindingAndRemovalDatabaseMatrix(t *testing.T) {
 			require.Equal(t, "devin@example.com", saved.DevinEmail)
 
 			require.NoError(t, db.Migrator().DropTable(&DeviMonAccountRemark{}))
-			require.NoError(t, db.AutoMigrate(&DeviMonChatGPTAccount{}, &DeviMonRemoval{}, &DeviMonAccountRemark{}))
-			require.NoError(t, SetDeviMonAccountRemark(ctx, saved.DevinEmail, "after upgrade"))
+			type priorRemark struct {
+				Email  string `gorm:"type:varchar(254);primaryKey"`
+				Remark string `gorm:"type:varchar(255);not null"`
+			}
+			old := db.Table(db.NamingStrategy.TableName("DeviMonAccountRemark"))
+			require.NoError(t, old.AutoMigrate(&priorRemark{}))
+			require.NoError(t, old.Create(&priorRemark{Email: saved.DevinEmail, Remark: "after upgrade"}).Error)
+			require.NoError(t, db.AutoMigrate(&DeviMonAccountRemark{}))
+			require.NoError(t, UpdateDeviMonAccountNotes(ctx, saved.DevinEmail, DeviMonNoteUpdate{DevinCard: new("  Team A "), ChatGPTCard: new("Team B")}))
 			require.NoError(t, db.AutoMigrate(&DeviMonChatGPTAccount{}, &DeviMonRemoval{}, &DeviMonAccountRemark{}))
 			reloaded, err := GetDeviMonChatGPTAccount(ctx, saved.Email)
 			require.NoError(t, err)
 			assert.Equal(t, saved, reloaded)
-			remarks, err = GetDeviMonAccountRemarks(ctx)
+			remarks, cards, err = GetDeviMonAccountNotes(ctx)
 			require.NoError(t, err)
 			assert.Equal(t, map[string]string{saved.DevinEmail: "after upgrade"}, remarks)
+			assert.Equal(t, DeviMonAccountCards{DevinCard: "Team A", ChatGPTCard: "Team B"}, cards[saved.DevinEmail])
+			require.NoError(t, UpdateDeviMonAccountNotes(ctx, saved.DevinEmail, DeviMonNoteUpdate{Remark: new(""), DevinCard: new("")}))
+			remarks, cards, err = GetDeviMonAccountNotes(ctx)
+			require.NoError(t, err)
+			assert.Empty(t, remarks)
+			assert.Equal(t, DeviMonAccountCards{ChatGPTCard: "Team B"}, cards[saved.DevinEmail])
+			require.NoError(t, UpdateDeviMonAccountNotes(ctx, saved.DevinEmail, DeviMonNoteUpdate{ChatGPTCard: new("")}))
+			_, cards, err = GetDeviMonAccountNotes(ctx)
+			require.NoError(t, err)
+			assert.Empty(t, cards)
 
 			// A paste without a target must not silently unpair the row.
 			require.NoError(t, SaveDeviMonChatGPTAccount(ctx, &DeviMonChatGPTAccount{

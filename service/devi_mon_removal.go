@@ -75,7 +75,7 @@ func DeleteDeviMonAccount(ctx context.Context, email, devinEmail string) error {
 	if err := model.DeleteDeviMonAccountRefresh(ctx, devinEmail); err != nil {
 		return err
 	}
-	if err := model.SetDeviMonAccountRemark(ctx, devinEmail, ""); err != nil {
+	if err := model.DeleteDeviMonAccountNotes(ctx, devinEmail); err != nil {
 		return err
 	}
 	for _, key := range keys {

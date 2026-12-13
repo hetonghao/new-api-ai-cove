@@ -17,9 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Settings } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -35,21 +37,26 @@ import {
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
-import { getServerErrorStatus } from '@/lib/server-error-message'
+import { handleServerError } from '@/lib/handle-server-error'
 
 import {
   deviMonAccountsKey,
   deviMonQueryKey,
   forgetDeviMonChatGPTAccount,
+  forgetDeviMonOpenAIAccount,
   getDeviMonChannelAccounts,
   refreshDeviMonAccount,
   saveDeviMonChatGPTSession,
   setDeviMonAccountChannel,
   setDeviMonAccountProxy,
-  setDeviMonAccountRemark,
+  updateDeviMonAccountNotes,
 } from '../api'
-import type { DeviMonState } from '../types'
+import { accountNotesSchema, type AccountNotes } from '../lib/account-notes'
+import { useOpenAISettings } from '../lib/use-openai-settings'
+import type { DeviMonState, DeviMonAccountCards } from '../types'
 import { DeviMonOpenAISettings } from './devi-mon-openai-settings'
+
+const noteFields = ['remark', 'devin_card', 'chatgpt_card'] as const
 
 type Channel = 'cpa' | 'chatgpt'
 
@@ -82,76 +89,48 @@ export function AccountSettingsButton(props: {
   )
 }
 
-function AccountRemarkField(props: { email: string; remark: string }) {
-  const { t } = useTranslation()
-  const id = useId()
-  const client = useQueryClient()
-  const [draft, setDraft] = useState<string | null>(null)
-  const value = draft ?? props.remark
-  const save = useMutation({
-    mutationFn: (remark: string) =>
-      setDeviMonAccountRemark(props.email, remark),
-    onSuccess: async (_, remark) => {
-      await client.cancelQueries({ queryKey: deviMonQueryKey, exact: true })
-      client.setQueryData<DeviMonState>(deviMonQueryKey, (state) => {
-        if (!state) return state
-        const remarks = { ...state.account_remarks }
-        if (remark) remarks[props.email] = remark
-        else delete remarks[props.email]
-        return { ...state, account_remarks: remarks }
-      })
-      setDraft(null)
-      toast.success(t('Saved successfully'), { description: props.email })
-    },
-  })
+type SettingsProps = {
+  readonly email: string
+  readonly devinEmail?: string
+  readonly remark?: string
+  readonly accountCards?: DeviMonAccountCards
+  readonly open: boolean
+  readonly onOpenChange: (open: boolean) => void
+}
 
+export function DeviMonAccountSettings(props: SettingsProps) {
+  if (!props.open) return null
   return (
-    <Field>
-      <div className='flex items-center justify-between gap-2'>
-        <FieldLabel htmlFor={id}>{t('Remark')}</FieldLabel>
-        <Button
-          type='button'
-          size='sm'
-          variant='outline'
-          disabled={save.isPending || value.trim() === props.remark}
-          onClick={() => save.mutate(value.trim())}
-        >
-          {save.isPending ? t('Saving...') : t('Save')}
-        </Button>
-      </div>
-      <Textarea
-        id={id}
-        rows={2}
-        maxLength={255}
-        value={value}
-        disabled={save.isPending}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-    </Field>
+    <AccountSettingsForm key={props.devinEmail || props.email} {...props} />
   )
 }
 
-export function DeviMonAccountSettings(props: {
-  readonly email: string
-  readonly remark?: string
-  // The Devin account this row belongs to, empty when the row has none. A
-  // session pasted here is bound to it, so a rebound account keeps its row
-  // instead of leaving the Devin account orphaned.
-  readonly devinEmail?: string
-  readonly open: boolean
-  readonly onOpenChange: (open: boolean) => void
-}) {
+function AccountSettingsForm(props: SettingsProps) {
   const { t } = useTranslation()
   const client = useQueryClient()
+  const formId = useId()
   const [sessionJson, setSessionJson] = useState('')
-  const [proxyUrl, setProxyUrl] = useState('')
-  const [proxyTouched, setProxyTouched] = useState(false)
-  const [confirmForget, setConfirmForget] = useState(false)
-  const sessionField = useRef<HTMLTextAreaElement>(null)
+  const [sessionError, setSessionError] = useState(false)
+  const [proxyDraft, setProxyDraft] = useState<string>()
+  const [channelDraft, setChannelDraft] = useState<Channel>()
+  const [remove, setRemove] = useState<'session' | 'key' | null>(null)
+  const form = useForm<AccountNotes>({
+    resolver: zodResolver(accountNotesSchema),
+    defaultValues: {},
+  })
+  const notes = form.watch()
+  const defaults = {
+    remark: props.remark ?? '',
+    devin_card: props.accountCards?.devin_card ?? '',
+    chatgpt_card: props.accountCards?.chatgpt_card ?? '',
+  }
+  const edited = noteFields.some(
+    (key) => notes[key] !== undefined && notes[key].trim() !== defaults[key]
+  )
+  const noteEmail = (props.devinEmail || props.email).trim().toLowerCase()
   const accounts = useQuery({
     queryKey: deviMonAccountsKey,
     queryFn: ({ signal }) => getDeviMonChannelAccounts(signal),
-    enabled: props.open,
     retry: false,
   })
   // A bound session is stored under its own mailbox, so the row that owns it
@@ -168,359 +147,375 @@ export function DeviMonAccountSettings(props: {
   // Every session-side write addresses the stored session, which a bound row
   // reaches through its own mailbox rather than the row's.
   const sessionEmail = stored?.email ?? props.email
-  const remarkEmail = (props.devinEmail || props.email).trim().toLowerCase()
-  const bound =
-    stored !== undefined &&
-    stored.devin_email !== '' &&
-    stored.devin_email.toLowerCase() !== stored.email.toLowerCase()
+  const openAI = useOpenAISettings(sessionEmail)
   const savedChannel: Channel =
     stored?.channel === 'chatgpt' ? 'chatgpt' : 'cpa'
-  // Choosing a channel is only a selection. Nothing is written until the
-  // operator presses save, so closing the dialog leaves the account untouched.
-  const [draft, setDraft] = useState<Channel | null>(null)
-  const channel: Channel = draft ?? savedChannel
-  const channelChanged = channel !== savedChannel
-  // The stored value is the source of truth until the operator edits it.
-  const shownProxy = proxyTouched ? proxyUrl : (stored?.proxy_url ?? '')
+  const channel = channelDraft ?? savedChannel
+  const chat = channel === 'chatgpt'
+  const needsSession = chat && !stored?.signed_in
+  const saveSession = needsSession && Boolean(sessionJson.trim())
+  const proxy = proxyDraft ?? stored?.proxy_url ?? ''
+  const proxyChanged = chat && proxy.trim() !== (stored?.proxy_url ?? '')
   const proxyInvalid =
-    shownProxy.trim() !== '' && !PROXY_PATTERN.test(shownProxy.trim())
+    proxyChanged && proxy.trim() !== '' && !PROXY_PATTERN.test(proxy.trim())
+  const channelChanged = channel !== savedChannel
+  const changed =
+    edited || openAI.changed || channelChanged || proxyChanged || saveSession
+  const invalid =
+    proxyInvalid ||
+    openAI.invalid ||
+    (needsSession && (channelChanged || proxyChanged) && !sessionJson.trim()) ||
+    ((channelChanged || proxyChanged) && !accounts.isSuccess)
 
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: deviMonAccountsKey })
-    void client.invalidateQueries({ queryKey: deviMonQueryKey })
+  async function saveNotes(values: AccountNotes) {
+    const changes: AccountNotes = {}
+    for (const key of noteFields) {
+      if (values[key] !== undefined && values[key] !== defaults[key]) {
+        changes[key] = values[key]
+      }
+    }
+    await updateDeviMonAccountNotes(noteEmail, changes)
+    await client.cancelQueries({ queryKey: deviMonQueryKey, exact: true })
+    client.setQueryData<DeviMonState>(deviMonQueryKey, (state) => {
+      if (!state) return state
+      const remarks = { ...state.account_remarks }
+      if (changes.remark !== undefined) {
+        if (changes.remark) remarks[noteEmail] = changes.remark
+        else delete remarks[noteEmail]
+      }
+      const cards = { ...state.account_cards }
+      const previous = cards[noteEmail]
+      const updated = {
+        devin_card: changes.devin_card ?? previous?.devin_card ?? '',
+        chatgpt_card: changes.chatgpt_card ?? previous?.chatgpt_card ?? '',
+      }
+      if (updated.devin_card || updated.chatgpt_card) cards[noteEmail] = updated
+      else delete cards[noteEmail]
+      return { ...state, account_remarks: remarks, account_cards: cards }
+    })
+    form.reset({})
   }
 
-  const saveSession = useMutation({
-    mutationFn: async (raw: string) => {
-      // Fail before the request when the paste is obviously not JSON, so a
-      // mis-copied clipboard does not look like a server error.
+  async function refresh(email: string) {
+    await refreshDeviMonAccount(email).catch(() =>
+      toast.warning(t('Awaiting refresh'))
+    )
+    await client.invalidateQueries({ queryKey: deviMonQueryKey })
+  }
+  const save = useMutation({
+    mutationFn: async (values: AccountNotes) => {
+      let email = sessionEmail
+      let refreshNeeded = false
+      let proxySaved = false
       try {
-        JSON.parse(raw)
-      } catch {
-        throw new Error(t('That is not the session JSON'))
+        if (saveSession) {
+          const saved = await saveDeviMonChatGPTSession(
+            sessionJson.trim(),
+            props.devinEmail || undefined
+          )
+          email = saved.email
+          refreshNeeded = true
+          setSessionJson('')
+          setChannelDraft(undefined)
+        }
+        if (proxyChanged) {
+          await setDeviMonAccountProxy(email, proxy.trim())
+          proxySaved = true
+        }
+        if (channelChanged && !saveSession) {
+          await setDeviMonAccountChannel(email, channel)
+          refreshNeeded = true
+          setChannelDraft(undefined)
+        }
+        if (openAI.changed) {
+          await openAI.save(email)
+          refreshNeeded = true
+        }
+        if (edited) await saveNotes(values)
+      } finally {
+        if (refreshNeeded) {
+          await refresh(email)
+        } else if (proxySaved) {
+          await client.invalidateQueries({ queryKey: deviMonAccountsKey })
+        }
+        if (proxySaved) setProxyDraft(undefined)
       }
-      return saveDeviMonChatGPTSession(raw, props.devinEmail || undefined)
     },
-    onSuccess: async (saved) => {
-      setSessionJson('')
-      // Read the account now so it moves into the main list instead of waiting
-      // up to a full collection interval. A failed read must not undo the save.
-      await refreshDeviMonAccount(saved.email).catch(() => undefined)
-      refresh()
-      toast.success(t('ChatGPT session saved'), { description: saved.email })
-    },
-    onError: (error) => {
-      toast.error(t('Could not verify the ChatGPT session'), {
-        description: error.message,
-      })
-    },
+    onSuccess: () =>
+      toast.success(t('Saved successfully'), { description: props.email }),
+    onError: (error) => handleServerError(error, t('Failed to save')),
   })
-
-  const saveProxy = useMutation({
-    mutationFn: () => setDeviMonAccountProxy(sessionEmail, shownProxy.trim()),
-    onSuccess: () => {
-      setProxyTouched(false)
-      refresh()
-      toast.success(t('Proxy address saved'), { description: sessionEmail })
+  const forget = useMutation({
+    mutationFn: async (kind: 'session' | 'key') => {
+      if (kind === 'session') {
+        await forgetDeviMonChatGPTAccount(sessionEmail)
+        setSessionJson('')
+        setProxyDraft(undefined)
+        setChannelDraft('chatgpt')
+      } else {
+        await forgetDeviMonOpenAIAccount(sessionEmail)
+        openAI.reset()
+      }
+      await refresh(sessionEmail)
     },
-    onError: (error) => {
-      toast.error(t('Could not save the proxy address'), {
-        description: error.message,
-      })
-    },
-  })
-
-  const switchChannel = useMutation({
-    mutationFn: async (next: Channel) => {
-      await setDeviMonAccountChannel(sessionEmail, next)
-      // The stored snapshot still holds the old channel's reading. A failed
-      // re-read must not turn a completed switch into an error.
-      await refreshDeviMonAccount(sessionEmail).catch(() => undefined)
-    },
-    onSuccess: (_data, next) => {
-      setDraft(null)
-      refresh()
+    onSuccess: (_, kind) => {
+      setRemove(null)
       toast.success(
-        next === 'chatgpt'
-          ? t('Subscription now comes from the ChatGPT session')
-          : t('Subscription now comes from CPA')
+        kind === 'session'
+          ? t('ChatGPT session removed')
+          : t('OpenAI admin key removed'),
+        { description: sessionEmail }
       )
     },
-    onError: (error) => {
-      const message =
-        getServerErrorStatus(error) === 400
-          ? t('Save a ChatGPT session before selecting that channel')
-          : t('Could not change the subscription channel')
-      toast.error(message, { description: sessionEmail })
-    },
+    onError: (error) =>
+      handleServerError(
+        error,
+        remove === 'session'
+          ? t('Could not remove the ChatGPT session')
+          : t('Could not remove the OpenAI admin key')
+      ),
   })
-
-  const forget = useMutation({
-    mutationFn: async () => {
-      await forgetDeviMonChatGPTAccount(sessionEmail)
-      await refreshDeviMonAccount(sessionEmail).catch(() => undefined)
-    },
-    onSuccess: () => {
-      setConfirmForget(false)
-      refresh()
-      toast.success(t('ChatGPT session removed'), {
-        description: sessionEmail,
-      })
-    },
-    onError: () =>
-      toast.error(t('Could not remove the ChatGPT session'), {
-        description: props.email,
-      }),
-  })
-
+  const busy = save.isPending || forget.isPending
+  function onSubmit(values: AccountNotes) {
+    if (busy || invalid || !changed) return
+    if (saveSession) {
+      try {
+        JSON.parse(sessionJson)
+      } catch {
+        setSessionError(true)
+        return
+      }
+    }
+    save.mutate(values)
+  }
+  const sessionRemoval = remove === 'session'
   return (
     <>
       <Dialog
-        open={props.open}
+        open
         onOpenChange={(open) => {
-          // No unsaved edit survives closing the dialog.
-          if (!open) {
-            setDraft(null)
-            setProxyTouched(false)
-          }
-          props.onOpenChange(open)
+          if (!busy) props.onOpenChange(open)
         }}
         title={t('Subscription channel')}
         description={props.email}
-        contentClassName='sm:max-w-lg'
-        bodyClassName='space-y-5'
-      >
-        {bound && (
-          <p className='text-muted-foreground text-xs'>
-            {t('The stored session is bound to the Devin account {{email}}.', {
-              email: stored.devin_email,
-            })}
-          </p>
-        )}
-        {props.open && (
-          <AccountRemarkField
-            key={`remark:${remarkEmail}`}
-            email={remarkEmail}
-            remark={props.remark ?? ''}
-          />
-        )}
-        <RadioGroup
-          value={channel}
-          onValueChange={(value) => {
-            const next = value as Channel
-            // Selection only: the save button below commits it.
-            setDraft(next === savedChannel ? null : next)
-          }}
-          aria-label={t('Subscription channel')}
-        >
-          <label className='flex items-start gap-2 text-sm'>
-            <RadioGroupItem
-              value='cpa'
-              aria-label={t('CPA')}
-              className='mt-0.5'
-            />
-            <span>
-              <span className='font-medium'>{t('CPA')}</span>
-              <FieldDescription>
-                {t('Read the account from the Codex credentials inside CPA.')}
-              </FieldDescription>
-            </span>
-          </label>
-          <label className='flex items-start gap-2 text-sm'>
-            <RadioGroupItem
-              value='chatgpt'
-              aria-label={t('ChatGPT session')}
-              className='mt-0.5'
-            />
-            <span>
-              <span className='font-medium'>{t('ChatGPT session')}</span>
-              <FieldDescription>
-                {t(
-                  'The gateway reads the subscription from a ChatGPT web session, without CPA.'
-                )}
-              </FieldDescription>
-            </span>
-          </label>
-        </RadioGroup>
-
-        {/* Everything below belongs to the ChatGPT branch. CPA reads through
-            its own proxy settings, so showing a proxy here for CPA would
-            offer a field that does nothing. */}
-        {channel === 'chatgpt' && (
+        contentClassName='sm:max-w-xl'
+        headerClassName='pr-6 [overflow-wrap:anywhere]'
+        initialFocus={false}
+        footerClassName='flex-row justify-end sm:py-4'
+        footer={
           <>
-            <Field className='rounded-md border p-3'>
-              <FieldLabel htmlFor='devi-mon-session'>
-                {t('ChatGPT session JSON')}
-              </FieldLabel>
-              <FieldDescription>
-                {t(
-                  'Open the link below in the browser that is signed in to this account, copy the whole page, and paste it here.'
-                )}
-              </FieldDescription>
-              <Button
-                role='link'
-                variant='outline'
-                size='sm'
-                render={
-                  <a
-                    href={SESSION_URL}
-                    target='_blank'
-                    rel='noreferrer noopener'
-                  />
-                }
-              >
-                {t('Open the session page')}
-              </Button>
-              <textarea
-                ref={sessionField}
-                id='devi-mon-session'
-                className='border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 min-h-24 w-full rounded-md border p-2 font-mono text-xs outline-none focus-visible:ring-3'
-                placeholder='{"accessToken":"…","sessionToken":"…"}'
-                value={sessionJson}
-                onChange={(event) => setSessionJson(event.target.value)}
-                spellCheck={false}
-                autoComplete='off'
-              />
-              <div className='flex flex-wrap gap-2'>
-                <Button
-                  type='button'
-                  size='sm'
-                  disabled={saveSession.isPending || sessionJson.trim() === ''}
-                  onClick={() => saveSession.mutate(sessionJson.trim())}
-                >
-                  {saveSession.isPending
-                    ? t('Verifying...')
-                    : t('Save ChatGPT session')}
-                </Button>
-                {sessionJson !== '' && (
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    onClick={() => setSessionJson('')}
-                  >
-                    {t('Clear')}
-                  </Button>
-                )}
-              </div>
-            </Field>
-
-            <Field className='rounded-md border p-3'>
-              <FieldLabel htmlFor='devi-mon-account-proxy'>
-                {t('Proxy address')}
-              </FieldLabel>
-              <Input
-                id='devi-mon-account-proxy'
-                placeholder='socks5://user:pass@host:port'
-                value={shownProxy}
-                onChange={(event) => {
-                  setProxyTouched(true)
-                  setProxyUrl(event.target.value)
-                }}
-                aria-invalid={proxyInvalid}
-              />
-              <FieldDescription>
-                {t(
-                  'Egress proxy for reading this account through the ChatGPT session. Leave empty to connect directly.'
-                )}
-              </FieldDescription>
-              {proxyInvalid ? (
-                <FieldError>{t(PROXY_ERROR_KEY)}</FieldError>
-              ) : null}
-              <Button
-                type='button'
-                size='sm'
-                variant='outline'
-                disabled={
-                  saveProxy.isPending ||
-                  !stored?.signed_in ||
-                  !proxyTouched ||
-                  proxyInvalid ||
-                  shownProxy.trim() === (stored?.proxy_url ?? '')
-                }
-                onClick={() => saveProxy.mutate()}
-              >
-                {saveProxy.isPending ? t('Saving...') : t('Save proxy')}
-              </Button>
-              {!stored?.signed_in && (
-                <FieldDescription>
-                  {t('Save the ChatGPT session first, then the proxy address.')}
-                </FieldDescription>
-              )}
-            </Field>
-          </>
-        )}
-
-        {stored?.signed_in && channel === 'chatgpt' ? (
-          <div className='space-y-2 text-xs'>
-            <p className='text-muted-foreground'>
-              {t('A ChatGPT session is stored for this account.')}
-            </p>
-            <div className='flex flex-wrap gap-2'>
-              <Button
-                type='button'
-                variant='ghost'
-                size='sm'
-                onClick={() => setConfirmForget(true)}
-              >
-                {t('Remove session')}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        <DeviMonOpenAISettings
-          key={`openai:${sessionEmail}`}
-          email={sessionEmail}
-          open={props.open}
-        />
-
-        {accounts.isError && (
-          <p role='status' className='text-destructive text-xs'>
-            {t('Could not load the account channels')}
-          </p>
-        )}
-
-        <div className='flex flex-wrap items-center gap-2'>
-          <Button
-            type='button'
-            size='sm'
-            disabled={
-              !channelChanged || switchChannel.isPending || !stored?.signed_in
-            }
-            onClick={() => switchChannel.mutate(channel)}
-          >
-            {switchChannel.isPending ? t('Saving...') : t('Save channel')}
-          </Button>
-          {channelChanged && (
             <Button
               type='button'
-              variant='ghost'
-              size='sm'
-              disabled={switchChannel.isPending}
-              onClick={() => setDraft(null)}
+              variant='outline'
+              disabled={busy}
+              onClick={() => props.onOpenChange(false)}
             >
-              {t('Discard changes')}
+              {t('Cancel')}
             </Button>
-          )}
-          {channel === 'chatgpt' && !stored?.signed_in && (
-            <span className='text-muted-foreground text-xs'>
-              {t('Paste a session below, then save the channel.')}
-            </span>
-          )}
-        </div>
+            <Button
+              type='submit'
+              form={formId}
+              disabled={busy || invalid || !changed}
+            >
+              {save.isPending ? t('Saving...') : t('Save')}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={formId}
+          onSubmit={form.handleSubmit(onSubmit)}
+          noValidate
+          autoComplete='off'
+        >
+          <fieldset disabled={busy} className='min-w-0 space-y-4'>
+            <div className='grid min-w-0 gap-3 min-[380px]:grid-cols-2'>
+              {(['devin_card', 'chatgpt_card'] as const).map((key) => (
+                <Field key={key} className='min-w-0 gap-1.5'>
+                  <FieldLabel htmlFor={key}>
+                    {key === 'devin_card' ? t('Devin card') : t('ChatGPT card')}
+                  </FieldLabel>
+                  <Input
+                    id={key}
+                    autoComplete='off'
+                    type='text'
+                    maxLength={255}
+                    value={notes[key] ?? defaults[key]}
+                    onChange={(e) => form.setValue(key, e.target.value)}
+                  />
+                  {props.devinEmail &&
+                    props.devinEmail.toLowerCase() !==
+                      sessionEmail.toLowerCase() && (
+                      <FieldDescription className='text-xs [overflow-wrap:anywhere]'>
+                        {key === 'devin_card' ? props.devinEmail : sessionEmail}
+                      </FieldDescription>
+                    )}
+                </Field>
+              ))}
+              <Field className='col-span-full gap-1.5'>
+                <FieldLabel htmlFor='account-remark'>{t('Remark')}</FieldLabel>
+                <Textarea
+                  id='account-remark'
+                  rows={2}
+                  maxLength={255}
+                  className='min-h-14 resize-y'
+                  value={notes.remark ?? defaults.remark}
+                  onChange={(e) => form.setValue('remark', e.target.value)}
+                />
+              </Field>
+            </div>
+            <section className='space-y-3 border-t pt-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <span className='text-sm font-medium'>
+                  {t('Subscription source')}
+                </span>
+                <RadioGroup
+                  value={channel}
+                  disabled={busy || !accounts.isSuccess}
+                  onValueChange={(value) => setChannelDraft(value as Channel)}
+                  aria-label={t('Subscription channel')}
+                  className='flex w-auto flex-wrap gap-x-5'
+                >
+                  <label className='flex cursor-pointer items-center gap-2 py-1 text-sm'>
+                    <RadioGroupItem value='cpa' aria-label={t('CPA')} />
+                    {t('CPA')}
+                  </label>
+                  <label className='flex cursor-pointer items-center gap-2 py-1 text-sm'>
+                    <RadioGroupItem
+                      value='chatgpt'
+                      aria-label={t('ChatGPT session')}
+                    />
+                    {t('ChatGPT session')}
+                  </label>
+                </RadioGroup>
+              </div>
+              {accounts.isError && (
+                <FieldError>
+                  {t('Could not load the account channels')}
+                </FieldError>
+              )}
+              {chat && (
+                <>
+                  {stored?.signed_in ? (
+                    <div className='flex items-center justify-between gap-3'>
+                      <span className='text-muted-foreground text-sm'>
+                        {t('A ChatGPT session is stored for this account.')}
+                      </span>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        className='text-destructive shrink-0'
+                        onClick={() => setRemove('session')}
+                      >
+                        {t('Remove session')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <Field className='gap-1.5'>
+                      <div className='flex flex-wrap items-center justify-between gap-2'>
+                        <FieldLabel htmlFor='devi-mon-session'>
+                          {t('ChatGPT session JSON')}
+                        </FieldLabel>
+                        <Button
+                          type='button'
+                          role='link'
+                          variant='link'
+                          size='sm'
+                          className='px-0'
+                          render={
+                            <a
+                              href={SESSION_URL}
+                              target='_blank'
+                              rel='noreferrer noopener'
+                            />
+                          }
+                        >
+                          {t('Open the session page')}
+                        </Button>
+                      </div>
+                      <Textarea
+                        id='devi-mon-session'
+                        className='min-h-20 font-mono text-xs'
+                        placeholder='{"accessToken":"…","sessionToken":"…"}'
+                        value={sessionJson}
+                        aria-invalid={sessionError}
+                        onChange={(e) => {
+                          setSessionJson(e.target.value)
+                          setSessionError(false)
+                        }}
+                        spellCheck={false}
+                        autoComplete='off'
+                      />
+                      {sessionError && (
+                        <FieldError>
+                          {t('That is not the session JSON')}
+                        </FieldError>
+                      )}
+                      <FieldDescription>
+                        {t(
+                          'Open the session page in the signed-in browser and paste the full JSON here.'
+                        )}
+                      </FieldDescription>
+                    </Field>
+                  )}
+                  <Field className='gap-1.5'>
+                    <FieldLabel htmlFor='devi-mon-account-proxy'>
+                      {t('Proxy address')}
+                    </FieldLabel>
+                    <Input
+                      id='devi-mon-account-proxy'
+                      value={proxy}
+                      autoComplete='off'
+                      placeholder='socks5://user:pass@host:port'
+                      onChange={(e) => setProxyDraft(e.target.value)}
+                      aria-invalid={proxyInvalid}
+                    />
+                    {proxyInvalid ? (
+                      <FieldError>{t(PROXY_ERROR_KEY)}</FieldError>
+                    ) : (
+                      <FieldDescription>
+                        {t(
+                          'Egress proxy for reading this account through the ChatGPT session. Leave empty to connect directly.'
+                        )}
+                      </FieldDescription>
+                    )}
+                  </Field>
+                </>
+              )}
+            </section>
+            <DeviMonOpenAISettings
+              email={sessionEmail}
+              settings={openAI}
+              onRemove={() => setRemove('key')}
+            />
+          </fieldset>
+        </form>
       </Dialog>
-
       <ConfirmDialog
-        open={confirmForget}
-        onOpenChange={setConfirmForget}
-        title={t('Remove the ChatGPT session?')}
-        desc={t(
-          'The account returns to the CPA channel and the stored session is deleted. You can paste a new one later.'
-        )}
-        confirmText={t('Remove session')}
+        open={remove !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setRemove(null)
+        }}
+        title={
+          sessionRemoval
+            ? t('Remove the ChatGPT session?')
+            : t('Remove the OpenAI admin key?')
+        }
+        desc={
+          sessionRemoval
+            ? t(
+                'The account returns to the CPA channel and the stored session is deleted. You can paste a new one later.'
+              )
+            : t(
+                'The stored key is deleted and the row stops showing an API balance on the next collection.'
+              )
+        }
+        confirmText={sessionRemoval ? t('Remove session') : t('Remove key')}
         destructive
-        handleConfirm={() => forget.mutate()}
+        handleConfirm={() => {
+          if (remove) forget.mutate(remove)
+        }}
         isLoading={forget.isPending}
       />
     </>

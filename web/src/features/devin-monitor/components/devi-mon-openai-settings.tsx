@@ -16,12 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
-import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -32,153 +28,82 @@ import {
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
-import {
-  deviMonOpenAIAccountsKey,
-  deviMonChannelKeysQuery,
-  getDeviMonChannelKeys,
-  deviMonQueryKey,
-  forgetDeviMonOpenAIAccount,
-  getDeviMonOpenAIAccounts,
-  refreshDeviMonAccount,
-  saveDeviMonOpenAIAccount,
-} from '../api'
+import type { useOpenAISettings } from '../lib/use-openai-settings'
 
-const DEFAULT_LIMIT_USD = 200
-
-// The admin key is write-only: it is verified by the gateway before it is
-// stored and never comes back, so the dialog only knows whether one exists.
 export function DeviMonOpenAISettings(props: {
-  readonly email: string
-  readonly open: boolean
+  email: string
+  settings: ReturnType<typeof useOpenAISettings>
+  onRemove: () => void
 }) {
   const { t } = useTranslation()
-  const client = useQueryClient()
-  const [adminKey, setAdminKey] = useState('')
-  const [modeDraft, setModeDraft] = useState<'manual' | 'linked' | null>(null)
-  const [refDraft, setRefDraft] = useState<string | null>(null)
-  const [limitDraft, setLimitDraft] = useState<string | null>(null)
-  const [confirmForget, setConfirmForget] = useState(false)
-  const accounts = useQuery({
-    queryKey: deviMonOpenAIAccountsKey,
-    queryFn: ({ signal }) => getDeviMonOpenAIAccounts(signal),
-    enabled: props.open,
-    retry: false,
-  })
-  const stored = accounts.data?.find(
-    (row) => row.email.toLowerCase() === props.email.toLowerCase()
-  )
-  const savedLink = stored?.channel_link
-  const linked = modeDraft ? modeDraft === 'linked' : Boolean(savedLink)
-  const selectedRef = refDraft ?? savedLink?.key_ref ?? ''
-  const keyRef = linked ? selectedRef : ''
-  const channelKeys = useQuery({
-    queryKey: deviMonChannelKeysQuery,
-    queryFn: ({ signal }) => getDeviMonChannelKeys(signal),
-    enabled: props.open && linked,
-    retry: false,
-  })
-  const selected = channelKeys.data?.find((key) => key.key_ref === selectedRef)
-  const linkChanged = keyRef !== (savedLink?.key_ref ?? '')
-  const resetDraft = () => {
-    setAdminKey('')
-    setLimitDraft(null)
-    setModeDraft(null)
-    setRefDraft(null)
+  const {
+    accounts,
+    stored,
+    adminKey,
+    setAdminKey,
+    linked,
+    setMode,
+    keyRef,
+    setRefDraft,
+    limit,
+    setLimitDraft,
+    channelKeys,
+    selected,
+    limitInvalid,
+  } = props.settings
+  if (accounts.isError) {
+    return <FieldError>{t('Could not load the account channels')}</FieldError>
   }
-  const shownLimit =
-    limitDraft ?? String(stored?.limit_usd ?? DEFAULT_LIMIT_USD)
-  const limitValue = Number(shownLimit)
-  const limitInvalid =
-    shownLimit.trim() === '' || !Number.isFinite(limitValue) || limitValue <= 0
-  const savedLimit = stored?.limit_usd ?? DEFAULT_LIMIT_USD
-  // Without a stored credential an empty key cannot be saved at all, so the
-  // limit alone only becomes saveable once a key exists.
-  const needsKey = adminKey.trim() === '' && !stored?.configured
-  const unchanged =
-    !linkChanged && adminKey.trim() === '' && limitValue === savedLimit
-
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: deviMonQueryKey })
-  }
-
-  const save = useMutation({
-    mutationFn: () =>
-      saveDeviMonOpenAIAccount(props.email, adminKey.trim(), limitValue, {
-        key_ref: keyRef,
-      }),
-    onSuccess: async () => {
-      const storedKey = adminKey.trim() !== ''
-      resetDraft()
-      // Read the account now so the balance appears without waiting for the
-      // next collection. A failed read must not undo the save.
-      await refreshDeviMonAccount(props.email).catch(() =>
-        toast.warning(t('Awaiting refresh'))
-      )
-      refresh()
-      if (linkChanged) {
-        toast.success(t('Operation successful'), { description: props.email })
-        return
-      }
-      toast.success(
-        storedKey
-          ? t('OpenAI admin key saved')
-          : t('OpenAI cycle credit saved'),
-        { description: props.email }
-      )
-    },
-    onError: (error) => {
-      toast.error(t('Could not save the OpenAI admin key'), {
-        description: error.message,
-      })
-    },
-  })
-
-  const forget = useMutation({
-    mutationFn: () => forgetDeviMonOpenAIAccount(props.email),
-    onSuccess: async () => {
-      setConfirmForget(false)
-      resetDraft()
-      await refreshDeviMonAccount(props.email).catch(() => undefined)
-      refresh()
-      toast.success(t('OpenAI admin key removed'), { description: props.email })
-    },
-    onError: () => {
-      toast.error(t('Could not remove the OpenAI admin key'), {
-        description: props.email,
-      })
-    },
-  })
-
   return (
-    <Field className='rounded-md border p-3'>
-      <FieldLabel htmlFor='openai-key-mode'>
-        {t('OpenAI API balance')}
-      </FieldLabel>
-      <NativeSelect
-        className='w-full'
-        id='openai-key-mode'
-        value={linked ? 'linked' : 'manual'}
-        disabled={accounts.isLoading || save.isPending || forget.isPending}
-        onChange={(event) => {
-          setModeDraft(event.target.value === 'linked' ? 'linked' : 'manual')
-        }}
-      >
-        <NativeSelectOption value='manual'>{t('Manual')}</NativeSelectOption>
-        <NativeSelectOption value='linked'>
-          {t('Link a channel key')}
-        </NativeSelectOption>
-      </NativeSelect>
+    <section className='min-w-0 space-y-3 border-t pt-4'>
+      <div className='grid min-w-0 gap-3 min-[380px]:grid-cols-[minmax(0,1fr)_minmax(8rem,0.6fr)]'>
+        <Field className='min-w-0 gap-1.5'>
+          <FieldLabel htmlFor='openai-key-mode'>
+            {t('OpenAI API balance')}
+          </FieldLabel>
+          <NativeSelect
+            id='openai-key-mode'
+            className='w-full'
+            value={linked ? 'linked' : 'manual'}
+            disabled={accounts.isPending}
+            onChange={(event) => setMode(event.target.value)}
+          >
+            <NativeSelectOption value='manual'>
+              {t('Manual')}
+            </NativeSelectOption>
+            <NativeSelectOption value='linked'>
+              {t('Link a channel key')}
+            </NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        <Field className='gap-1.5'>
+          <FieldLabel htmlFor='devi-mon-openai-limit'>
+            {t('Cycle credit (USD)')}
+          </FieldLabel>
+          <Input
+            id='devi-mon-openai-limit'
+            inputMode='decimal'
+            disabled={accounts.isPending}
+            value={limit}
+            onChange={(e) => setLimitDraft(e.target.value)}
+            aria-invalid={limitInvalid}
+          />
+          {limitInvalid && (
+            <FieldError>{t('Enter a positive USD amount.')}</FieldError>
+          )}
+        </Field>
+      </div>
       {linked && (
-        <>
+        <Field className='min-w-0 gap-1.5'>
           <FieldLabel htmlFor='openai-channel-key'>
             {t('Channel key')}
           </FieldLabel>
           <NativeSelect
             id='openai-channel-key'
             className='w-full max-w-full min-w-0'
-            value={selectedRef}
-            disabled={channelKeys.isLoading || save.isPending}
-            onChange={(event) => setRefDraft(event.target.value)}
+            value={keyRef}
+            disabled={channelKeys.isPending}
+            onChange={(e) => setRefDraft(e.target.value)}
           >
             <NativeSelectOption value=''>
               {t('Select an OpenAI channel key')}
@@ -193,14 +118,15 @@ export function DeviMonOpenAISettings(props: {
                 )}
               >
                 {key.channel_name} · #{key.index + 1} {key.name}{' '}
-                {key.disabled && `(${t('Disabled')})`} {key.bound_email}
+                {key.disabled && `(${t('Disabled')})`}{' '}
+                {key.bound_email !== key.name && key.bound_email}
               </NativeSelectOption>
             ))}
           </NativeSelect>
           {channelKeys.isError && (
             <FieldError>{t('Could not load the account channels')}</FieldError>
           )}
-          {channelKeys.isSuccess && !selected && selectedRef && (
+          {channelKeys.isSuccess && keyRef && !selected && (
             <FieldError>
               {t('The channel key changed. Reload the list.')}
             </FieldError>
@@ -208,96 +134,56 @@ export function DeviMonOpenAISettings(props: {
           {channelKeys.data?.length === 0 && (
             <FieldDescription>{t('No keys found')}</FieldDescription>
           )}
-        </>
+        </Field>
       )}
-      <FieldLabel htmlFor='devi-mon-openai-key'>
-        {t('OpenAI admin key')}
-      </FieldLabel>
-      <FieldDescription>
-        {linked
-          ? t(
-              'The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.'
-            )
-          : t(
-              'Paste an OpenAI admin key for this account. It is verified against the organization before it is stored and never shown again.'
+      {accounts.isSuccess && (
+        <Field className='gap-1.5'>
+          <div className='flex items-center justify-between gap-3'>
+            {stored?.configured ? (
+              <span className='text-muted-foreground text-sm'>
+                {t('An OpenAI admin key is stored for this account.')}
+              </span>
+            ) : (
+              <FieldLabel htmlFor='devi-mon-openai-key'>
+                {t('OpenAI admin key')}
+              </FieldLabel>
             )}
-      </FieldDescription>
-      <Input
-        id='devi-mon-openai-key'
-        type='password'
-        autoComplete='off'
-        spellCheck={false}
-        placeholder='sk-admin-…'
-        value={adminKey}
-        onChange={(event) => setAdminKey(event.target.value)}
-      />
-      <FieldLabel htmlFor='devi-mon-openai-limit'>
-        {t('Cycle credit (USD)')}
-      </FieldLabel>
-      <Input
-        id='devi-mon-openai-limit'
-        inputMode='decimal'
-        value={shownLimit}
-        onChange={(event) => setLimitDraft(event.target.value)}
-        aria-invalid={limitInvalid}
-      />
-      <FieldDescription>
-        {t(
-          'The balance is this credit minus the OpenAI spend since the current ChatGPT subscription cycle started.'
-        )}
-      </FieldDescription>
-      {limitInvalid ? (
-        <FieldError>{t('Enter a positive USD amount.')}</FieldError>
-      ) : null}
-      <div className='flex flex-wrap gap-2'>
-        <Button
-          type='button'
-          size='sm'
-          disabled={
-            save.isPending ||
-            forget.isPending ||
-            !accounts.isSuccess ||
-            limitInvalid ||
-            unchanged ||
-            needsKey ||
-            (linked && !selected)
-          }
-          onClick={() => save.mutate()}
-        >
-          {save.isPending ? t('Saving...') : t('Save OpenAI key')}
-        </Button>
-        {stored?.configured || savedLink ? (
-          <Button
-            type='button'
-            size='sm'
-            variant='ghost'
-            disabled={forget.isPending || save.isPending}
-            onClick={() => setConfirmForget(true)}
-          >
-            {t('Remove key')}
-          </Button>
-        ) : null}
-      </div>
-      {stored?.configured ? (
-        <FieldDescription>
-          {t('An OpenAI admin key is stored for this account.')}
-        </FieldDescription>
-      ) : null}
-      {accounts.isError ? (
-        <FieldError>{t('Could not load the account channels')}</FieldError>
-      ) : null}
-      <ConfirmDialog
-        open={confirmForget}
-        onOpenChange={setConfirmForget}
-        title={t('Remove the OpenAI admin key?')}
-        desc={t(
-          'The stored key is deleted and the row stops showing an API balance on the next collection.'
-        )}
-        confirmText={t('Remove key')}
-        destructive
-        handleConfirm={() => forget.mutate()}
-        isLoading={forget.isPending}
-      />
-    </Field>
+            {(stored?.configured || stored?.channel_link) && (
+              <Button
+                type='button'
+                variant='ghost'
+                size='sm'
+                className='text-destructive shrink-0'
+                onClick={props.onRemove}
+              >
+                {t('Remove key')}
+              </Button>
+            )}
+          </div>
+          {!stored?.configured && (
+            <>
+              <Input
+                id='devi-mon-openai-key'
+                type='password'
+                autoComplete='new-password'
+                spellCheck={false}
+                placeholder='sk-admin-…'
+                value={adminKey}
+                onChange={(e) => setAdminKey(e.target.value)}
+              />
+              <FieldDescription>
+                {linked
+                  ? t(
+                      'The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.'
+                    )
+                  : t(
+                      'Paste an OpenAI admin key for this account. It is verified against the organization before it is stored and never shown again.'
+                    )}
+              </FieldDescription>
+            </>
+          )}
+        </Field>
+      )}
+    </section>
   )
 }

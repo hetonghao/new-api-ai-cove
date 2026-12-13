@@ -83,6 +83,16 @@ function serveChannels(
       if (config.url === '/api/devin-monitor/accounts/chatgpt/session') {
         data = { email: 'owned@example.com', account_id: 'acct-owned' }
       }
+      if (config.method === 'delete' && config.url?.endsWith('/chatgpt')) {
+        signedIn = false
+        channel = 'cpa'
+      }
+      if (config.method === 'delete' && config.url?.endsWith('/openai')) {
+        openAIAccounts = []
+      }
+      if (config.url?.endsWith('/accounts/proxy')) {
+        proxyUrl = JSON.parse(config.data).proxy_url
+      }
     }
     return {
       config,
@@ -156,10 +166,8 @@ describe('devin account subscription channel', () => {
       screen.getByLabelText('Channel key'),
       await screen.findByRole('option', { name: /Official.*Primary/ })
     )
-    expect(screen.getByLabelText('OpenAI admin key')).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: 'Save OpenAI key' })
-    ).toBeEnabled()
+    expect(screen.queryByLabelText('OpenAI admin key')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('keeps a legacy link visible until an admin key is supplied or the link is removed', async () => {
@@ -175,7 +183,7 @@ describe('devin account subscription channel', () => {
     await screen.findByRole('option', { name: /Official.*Primary/ })
     expect(screen.getByLabelText('Channel key')).toHaveValue('76:ref')
     expect(screen.getByRole('button', { name: 'Remove key' })).toBeEnabled()
-    const save = screen.getByRole('button', { name: 'Save OpenAI key' })
+    const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toBeDisabled()
     await userEvent
       .setup()
@@ -191,22 +199,18 @@ describe('devin account subscription channel', () => {
     const mode = await screen.findByLabelText('OpenAI API balance')
     await waitFor(() => expect(mode).toBeEnabled())
     await user.selectOptions(mode, 'linked')
-    expect(
-      screen.getByRole('button', { name: 'Save OpenAI key' })
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     await user.selectOptions(
       screen.getByLabelText('Channel key'),
       await screen.findByRole('option', { name: /Official.*Primary/ })
     )
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Save OpenAI key' })
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     await user.type(screen.getByLabelText('OpenAI admin key'), 'test-admin')
     await user.selectOptions(mode, 'manual')
     await user.selectOptions(mode, 'linked')
     expect(screen.getByLabelText('OpenAI admin key')).toHaveValue('test-admin')
-    await user.click(screen.getByRole('button', { name: 'Save OpenAI key' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: 'put',
@@ -236,7 +240,7 @@ describe('devin account subscription channel', () => {
 
     // Selecting a channel only stages it; nothing is written until save.
     expect(calls).toEqual([])
-    await user.click(screen.getByRole('button', { name: 'Save channel' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(calls).toEqual([
@@ -286,6 +290,125 @@ describe('devin account subscription channel', () => {
     expect(calls).toEqual([])
   })
 
+  it('saves both card labels, remark, proxy and balance edits with a single action', async () => {
+    const calls: Call[] = []
+    serveChannels(true, calls, 'chatgpt', '', [
+      { email: 'owned@example.com', configured: true, limit_usd: 200 },
+    ])
+    renderDialog()
+    const user = userEvent.setup()
+    await screen.findByRole('button', { name: 'Remove session' })
+    await screen.findByRole('button', { name: 'Remove key' })
+    expect(
+      screen.queryByLabelText('ChatGPT session JSON')
+    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('OpenAI admin key')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Save/ })).toHaveLength(1)
+    await user.type(screen.getByLabelText('Devin card'), '  Project A  ')
+    await user.type(screen.getByLabelText('ChatGPT card'), 'Project B')
+    await user.type(screen.getByLabelText('Remark'), 'Test')
+    await user.type(
+      screen.getByLabelText('Proxy address'),
+      'https://test.example.com'
+    )
+    const limit = screen.getByLabelText('Cycle credit (USD)')
+    await user.clear(limit)
+    await user.type(limit, '250')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls).toHaveLength(4))
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        {
+          method: 'put',
+          url: '/api/devin-monitor/accounts/remark',
+          body: {
+            email: 'owned@example.com',
+            remark: 'Test',
+            devin_card: 'Project A',
+            chatgpt_card: 'Project B',
+          },
+        },
+        {
+          method: 'put',
+          url: '/api/devin-monitor/accounts/openai',
+          body: {
+            email: 'owned@example.com',
+            limit_usd: 250,
+            admin_key: '',
+            channel_link: { key_ref: '' },
+          },
+        },
+        {
+          method: 'put',
+          url: '/api/devin-monitor/accounts/proxy',
+          body: {
+            email: 'owned@example.com',
+            proxy_url: 'https://test.example.com',
+          },
+        },
+        {
+          method: 'post',
+          url: '/api/devin-monitor/accounts/refresh',
+          body: { email: 'owned@example.com' },
+        },
+      ])
+    )
+  })
+
+  it('retains the pending card and retries only the failed part of a save', async () => {
+    const calls: Call[] = []
+    serveChannels(true, calls, 'chatgpt')
+    const respond = api.defaults.adapter as AxiosAdapter
+    let rejected = false
+    api.defaults.adapter = async (config) => {
+      if (config.url?.endsWith('/remark') && !rejected) {
+        rejected = true
+        throw new Error('Failed to save')
+      }
+      return respond(config)
+    }
+    renderDialog()
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByLabelText('Proxy address'),
+      'https://test.example.com'
+    )
+    const card = screen.getByLabelText('ChatGPT card')
+    await user.type(card, 'Ops')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(rejected).toBe(true))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    )
+    expect(card).toHaveValue('Ops')
+    expect(screen.getByLabelText('Proxy address')).toHaveValue(
+      'https://test.example.com'
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(calls.map((call) => call.url)).toEqual([
+        '/api/devin-monitor/accounts/proxy',
+        '/api/devin-monitor/accounts/remark',
+      ])
+    )
+    expect(calls[1].body).toEqual({
+      email: 'owned@example.com',
+      chatgpt_card: 'Ops',
+    })
+  })
+
+  it('reveals the admin key input after confirming removal', async () => {
+    serveChannels(true, [], 'cpa', '', [
+      { email: 'owned@example.com', configured: true, limit_usd: 200 },
+    ])
+    renderDialog()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Remove key' }))
+    await screen.findByRole('alertdialog')
+    await user.click(screen.getByRole('button', { name: 'Remove key' }))
+    expect(await screen.findByLabelText('OpenAI admin key')).toBeVisible()
+  })
+
   it('offers the session page link and, without a session, sends the click to the paste box', async () => {
     const calls: Call[] = []
     serveChannels(false, calls)
@@ -324,9 +447,7 @@ describe('devin account subscription channel', () => {
     await user.click(field)
     // paste, not type: userEvent reads "{...}" in type() as key descriptors.
     await user.paste(SESSION_JSON)
-    await user.click(
-      screen.getByRole('button', { name: 'Save ChatGPT session' })
-    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(calls).toEqual([
@@ -356,11 +477,12 @@ describe('devin account subscription channel', () => {
     const field = await screen.findByLabelText('ChatGPT session JSON')
     await user.click(field)
     await user.paste('not json')
-    await user.click(
-      screen.getByRole('button', { name: 'Save ChatGPT session' })
-    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(calls).toEqual([]))
+    expect(
+      await screen.findByText('That is not the session JSON')
+    ).toBeVisible()
+    expect(calls).toEqual([])
   })
 
   it('removes the stored session only after confirmation', async () => {
@@ -394,6 +516,7 @@ describe('devin account subscription channel', () => {
       ])
     )
     expect(confirm).not.toBeNull()
+    expect(await screen.findByLabelText('ChatGPT session JSON')).toBeVisible()
   })
 
   // CPA reads through its own proxy settings, so offering an account proxy
@@ -420,7 +543,7 @@ describe('devin account subscription channel', () => {
     const field = await screen.findByLabelText('Proxy address')
     await user.clear(field)
     await user.type(field, 'socks5://user:pass@127.0.0.1:1080')
-    await user.click(screen.getByRole('button', { name: 'Save proxy' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(calls).toEqual([

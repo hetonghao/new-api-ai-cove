@@ -440,6 +440,7 @@ export function DeviMonMonitor(props: {
                 key={account.email}
                 account={account}
                 remark={data.account_remarks?.[devinKeyOf(account)]}
+                accountCards={data.account_cards?.[devinKeyOf(account)]}
                 now={now}
                 configured={data.configured}
                 cardWarningDays={data.card_warning_days}
@@ -476,11 +477,18 @@ export function DeviMonMonitor(props: {
 
         {unpairedTarget && (
           <DeviMonAccountSettings
-            key={unpairedTarget.email}
+            key={unpairedTarget.devinEmail}
             email={unpairedTarget.email}
             devinEmail={unpairedTarget.devinEmail}
+            accountCards={
+              data.account_cards?.[
+                unpairedTarget.devinEmail.trim().toLowerCase()
+              ]
+            }
             remark={
-              data.account_remarks?.[unpairedTarget.devinEmail.trim().toLowerCase()]
+              data.account_remarks?.[
+                unpairedTarget.devinEmail.trim().toLowerCase()
+              ]
             }
             open
             onOpenChange={(open) => {

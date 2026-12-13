@@ -30,13 +30,17 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, unixSecondsToIso } from '@/lib/format'
 
 import { DevinOperationMode } from '../operation-mode'
-import type { DeviMonAccount, DeviMonResetOffer } from '../types'
+import type {
+  DeviMonAccount,
+  DeviMonAccountCards,
+  DeviMonResetOffer,
+} from '../types'
 import { DeviMonAccountActions } from './devi-mon-account-actions'
 import { DeviMonAccountSettings } from './devi-mon-account-settings'
-import { DeviMonRemoveAccount } from './devi-mon-remove-account'
 import { DeviMonAPIBalanceValue } from './devi-mon-api-balance'
 import { DeviMonSubscriptionDates } from './devi-mon-plan-dates'
 import { DevinQuotaDetails } from './devi-mon-quota-details'
+import { DeviMonRemoveAccount } from './devi-mon-remove-account'
 import { DevinRequestHistory } from './devi-mon-request-history'
 import { DeviMonResetCards } from './devi-mon-reset-cards'
 import { DeviMonResetControls } from './devi-mon-reset-controls'
@@ -64,6 +68,7 @@ export function DeviMonAccountName(props: { email: string; remark?: string }) {
 export function DeviMonRow({
   account,
   remark,
+  accountCards,
   now,
   configured,
   cardWarningDays,
@@ -71,6 +76,7 @@ export function DeviMonRow({
 }: {
   readonly account: DeviMonAccount
   readonly remark?: string
+  readonly accountCards?: DeviMonAccountCards
   readonly now: number
   readonly configured: boolean
   readonly cardWarningDays: number
@@ -139,6 +145,7 @@ export function DeviMonRow({
             <DeviMonAccountSettings
               email={account.email}
               remark={remark}
+              accountCards={accountCards}
               devinEmail={account.devin_email || undefined}
               open={settingsOpen}
               onOpenChange={setSettingsOpen}
@@ -199,6 +206,8 @@ export function DeviMonRow({
               <dd>
                 <DeviMonSubscriptionDates
                   email={account.email}
+                  devinEmail={devinEmail}
+                  accountCards={accountCards}
                   renewAt={account.renew_at}
                   // The balance window is the authority on where the counted
                   // cycle starts, so the hover shows the same start.

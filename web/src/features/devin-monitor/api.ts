@@ -22,6 +22,7 @@ import { z } from 'zod'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
+import type { AccountNotes } from './lib/account-notes'
 import {
   deviMonAccountSchema,
   deviMonExhaustionResultSchema,
@@ -150,10 +151,13 @@ export async function getDeviMonChannelAccounts(signal?: AbortSignal) {
   return deviMonData(response.data, z.array(deviMonChannelAccountSchema))
 }
 
-export async function setDeviMonAccountRemark(email: string, remark: string) {
+export async function updateDeviMonAccountNotes(
+  email: string,
+  changes: AccountNotes
+) {
   const response = await api.put<unknown>(
     `${BASE_PATH}/accounts/remark`,
-    { email, remark },
+    { email, ...changes },
     { skipErrorHandler: true, skipBusinessError: true }
   )
   deviMonData(response.data, z.null())

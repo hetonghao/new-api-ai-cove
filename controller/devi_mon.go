@@ -460,16 +460,23 @@ func DeleteDeviMonAccount(c *gin.Context) {
 
 func SetDeviMonAccountRemark(c *gin.Context) {
 	var body struct {
-		Email  string  `json:"email"`
-		Remark *string `json:"remark"`
+		Email string `json:"email"`
+		model.DeviMonNoteUpdate
 	}
 	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, deviMonMaxRequestSize), &body); err != nil ||
-		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 || body.Remark == nil ||
-		common.Validate.Var(*body.Remark, "max=255") != nil {
+		strings.TrimSpace(body.Email) == "" || len(body.Email) > 254 ||
+		(body.Remark == nil && body.DevinCard == nil && body.ChatGPTCard == nil) ||
+		(body.Remark != nil && common.Validate.Var(*body.Remark, "max=255") != nil) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
-	if err := model.SetDeviMonAccountRemark(c.Request.Context(), body.Email, *body.Remark); err != nil {
+	for _, card := range []*string{body.DevinCard, body.ChatGPTCard} {
+		if card != nil && (strings.ContainsAny(*card, "\r\n") || common.Validate.Var(*card, "max=255") != nil) {
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+			return
+		}
+	}
+	if err := model.UpdateDeviMonAccountNotes(c.Request.Context(), body.Email, body.DeviMonNoteUpdate); err != nil {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to save"))
 		return
 	}

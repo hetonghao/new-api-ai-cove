@@ -16,17 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { CreditCard } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { QuotaDetailsPopover } from '@/components/quota-details-popover'
 import { unixSecondsToIso } from '@/lib/format'
 
+import type { DeviMonAccountCards } from '../types'
 import { RenewalDate } from './devi-mon-renewal-date'
 
 // The row keeps showing the ChatGPT renewal date; the hover adds the cycle
 // start and the Devin plan end so both subscriptions can be compared.
 export function DeviMonSubscriptionDates(props: {
   readonly email: string
+  readonly devinEmail: string
+  readonly accountCards?: DeviMonAccountCards
   readonly renewAt: string
   readonly renewStart?: string
   readonly renewSource: string
@@ -34,6 +38,48 @@ export function DeviMonSubscriptionDates(props: {
   readonly now: number
 }) {
   const { t } = useTranslation()
+  const chatCard = props.accountCards?.chatgpt_card
+  const devinCard = props.accountCards?.devin_card
+  const chatDates = [
+    {
+      label: t('ChatGPT cycle starts'),
+      value: <RenewalDate value={props.renewStart ?? null} now={props.now} />,
+    },
+    {
+      label: t('ChatGPT cycle renews'),
+      value: <RenewalDate value={props.renewAt} now={props.now} />,
+    },
+  ]
+  const devinDates = [
+    {
+      label: t('Devin plan ends'),
+      value: (
+        <RenewalDate
+          value={unixSecondsToIso(props.devinPlanEndsAt)}
+          now={props.now}
+        />
+      ),
+    },
+  ]
+  const subscriptions = [
+    {
+      service: 'ChatGPT',
+      card: chatCard,
+      email: props.email,
+      dates: chatDates,
+    },
+    {
+      service: 'Devin',
+      card: devinCard,
+      email: props.devinEmail,
+      dates: devinDates,
+    },
+  ]
+  const grouped = Boolean(chatCard || devinCard)
+  const groups =
+    chatCard && chatCard === devinCard
+      ? [subscriptions]
+      : subscriptions.map((item) => [item])
   return (
     <QuotaDetailsPopover
       openOnHover
@@ -41,27 +87,53 @@ export function DeviMonSubscriptionDates(props: {
       collisionAvoidance={{ align: 'shift', fallbackAxisSide: 'none' }}
       title={t('Subscription dates')}
       triggerLabel={`${t('Subscription dates')} · ${props.email}`}
-      details={[
-        {
-          label: t('ChatGPT cycle starts'),
-          value: (
-            <RenewalDate value={props.renewStart ?? null} now={props.now} />
-          ),
-        },
-        {
-          label: t('ChatGPT cycle renews'),
-          value: <RenewalDate value={props.renewAt} now={props.now} />,
-        },
-        {
-          label: t('Devin plan ends'),
-          value: (
-            <RenewalDate
-              value={unixSecondsToIso(props.devinPlanEndsAt)}
-              now={props.now}
-            />
-          ),
-        },
-      ]}
+      details={grouped ? [] : [...chatDates, ...devinDates]}
+      contentClassName={grouped ? 'w-88' : undefined}
+      summary={
+        grouped && (
+          <div className='divide-y text-sm'>
+            {groups.map((group) => (
+              <section
+                key={group[0].service}
+                className='space-y-2.5 py-3 first:pt-0 last:pb-0'
+              >
+                {group[0].card && (
+                  <h4 className='flex items-center gap-2 font-medium [overflow-wrap:anywhere]'>
+                    <CreditCard
+                      className='text-muted-foreground size-4 shrink-0'
+                      aria-hidden
+                    />
+                    {group[0].card}
+                  </h4>
+                )}
+                {group.map((item) => (
+                  <div key={item.service} className='space-y-1'>
+                    <div className='flex flex-wrap items-baseline justify-between gap-x-2 text-xs'>
+                      <span className='font-medium'>{item.service}</span>
+                      <span className='text-muted-foreground [overflow-wrap:anywhere]'>
+                        {item.email}
+                      </span>
+                    </div>
+                    <dl className='space-y-1 text-xs'>
+                      {item.dates.map((date) => (
+                        <div
+                          key={date.label}
+                          className='flex flex-wrap items-baseline justify-between gap-x-2'
+                        >
+                          <dt className='text-muted-foreground'>
+                            {date.label}
+                          </dt>
+                          <dd>{date.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+              </section>
+            ))}
+          </div>
+        )
+      }
       className='inline-block w-auto align-baseline'
       // border-0: the button's transparent 1px border would add 2px to the
       // renewal row, which must stay the height of a plain text line.
