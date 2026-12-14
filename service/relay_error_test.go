@@ -1,12 +1,15 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -15,8 +18,10 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
@@ -389,7 +394,7 @@ func TestShouldDisableChannelIgnoresLocalErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			assert.Equal(t, tc.source, RelayErrorSource(tc.err))
-			assert.Equal(t, tc.wantDisable, ShouldDisableChannel(tc.err))
+			assert.Equal(t, tc.wantDisable, ShouldDisableChannel(tc.err, constant.ChannelTypeOpenAI))
 			assert.Equal(t, tc.wantRetry, DecideRelayRetry(c, tc.err, 1).Action == "retry")
 
 			c.Set("auto_ban", true)
@@ -404,4 +409,116 @@ func TestShouldDisableChannelIgnoresLocalErrors(t *testing.T) {
 			assert.Equal(t, wantHealth, events[1].Health, "the logged health matches the disable decision")
 		})
 	}
+}
+
+func TestOpenAIRateLimitDoesNotDisableHealthyKeys(t *testing.T) {
+	old, codes := common.AutomaticDisableChannelEnabled, operation_setting.AutomaticDisableStatusCodeRanges
+	common.AutomaticDisableChannelEnabled = true
+	operation_setting.AutomaticDisableStatusCodeRanges = []operation_setting.StatusCodeRange{{Start: 429, End: 429}}
+	t.Cleanup(func() {
+		common.AutomaticDisableChannelEnabled, operation_setting.AutomaticDisableStatusCodeRanges = old, codes
+	})
+	for _, tc := range []struct {
+		code, msg string
+		disable   bool
+	}{
+		{"rate_limit_exceeded", "Request too large for model on tokens per min (TPM): Limit 100000, Requested 155122. Visit billing.", false},
+		{"rate_limit_exceeded", "TPM limit reached", false},
+		{"insufficient_quota", "You exceeded your current quota", true},
+		{"rate_limit_exceeded", "Your credit balance is too low", true},
+		{"unknown", "rejected", true},
+	} {
+		err := types.WithOpenAIError(types.OpenAIError{Code: tc.code, Message: tc.msg}, 429)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("channel_type", constant.ChannelTypeOpenAI)
+		c.Set("auto_ban", true)
+		RecordPolicyFailure(c, 1, err, DecideRelayRetry(c, err, 1))
+		assert.Equal(t, tc.disable, RequestPolicy(c).Events()[1].Health == "channel_disable_requested", tc.msg)
+	}
+}
+
+func TestOpenAIRateAdmission(t *testing.T) {
+	server := useRiskModerationMiniRedis(t)
+	server.SetTime(time.Unix(1700000000, 0))
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, Organization: "org-a", ApiKey: "key-a", UpstreamModelName: "example"}, Request: &kitdto.OpenAIResponsesRequest{}}
+	info.SetEstimatePromptTokens(50)
+	attempt := func() *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+		return c
+	}
+	req := httptest.NewRequest("POST", "https://api.openai.com/v1/responses", nil)
+	c := attempt()
+	require.Nil(t, AdmitOpenAI(c, info, req))
+	h := http.Header{}
+	h.Set("X-RateLimit-Limit-Tokens", "100")
+	h.Set("X-RateLimit-Remaining-Tokens", "60")
+	h.Set("X-RateLimit-Limit-Requests", "10")
+	h.Set("X-RateLimit-Remaining-Requests", "8")
+	ObserveOpenAIHeaders(c, &http.Response{StatusCode: 200, Header: h})
+	info.ApiKey = "key-b"
+	require.Nil(t, AdmitOpenAI(attempt(), info, req))
+	err := AdmitOpenAI(attempt(), info, req)
+	require.NotNil(t, err)
+	require.Equal(t, 429, err.StatusCode)
+	info.SetEstimatePromptTokens(101)
+	require.EqualValues(t, "request_too_large", AdmitOpenAI(attempt(), info, req).GetErrorCode())
+	info.Organization = "org-b"
+	require.Nil(t, AdmitOpenAI(attempt(), info, req))
+	info.Organization = "org-a"
+	info.SetEstimatePromptTokens(100)
+	server.SetTime(time.Unix(1700000061, 0))
+	require.Nil(t, AdmitOpenAI(attempt(), info, req), "a full bucket can serve a request at the limit")
+}
+
+func TestOpenAIConcurrentAdmissionAndCancellation(t *testing.T) {
+	server := useRiskModerationMiniRedis(t)
+	req := httptest.NewRequest("POST", "https://api.openai.com/v1/responses", nil)
+	attempt := func() *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = req.Clone(t.Context())
+		return c
+	}
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, ApiKey: "never-store-this", UpstreamModelName: "example"}, Request: &kitdto.OpenAIResponsesRequest{}}
+	info.SetEstimatePromptTokens(10)
+	c := attempt()
+	require.Nil(t, AdmitOpenAI(c, info, req))
+	h := http.Header{}
+	h.Set("X-RateLimit-Limit-Requests", "3")
+	h.Set("X-RateLimit-Remaining-Requests", "1")
+	h.Set("OpenAI-Organization", "org-secret")
+	ObserveOpenAIHeaders(c, &http.Response{StatusCode: 200, Header: h})
+	var wg sync.WaitGroup
+	var accepted atomic.Int32
+	for range 12 {
+		wg.Go(func() {
+			if AdmitOpenAI(attempt(), info, req) == nil {
+				accepted.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	require.EqualValues(t, 1, accepted.Load())
+	for _, key := range server.Keys() {
+		require.NotContains(t, key, "never-store-this")
+		require.NotContains(t, key, "org-secret")
+	}
+	info.UpstreamModelName = "another"
+	c = attempt()
+	require.Nil(t, AdmitOpenAI(c, info, req))
+	h.Set("Retry-After", "3")
+	ObserveOpenAIHeaders(c, &http.Response{StatusCode: 429, Header: h})
+	RecordOpenAIRateFailure(c, types.WithOpenAIError(types.OpenAIError{Code: "rate_limit_exceeded"}, 429))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c = attempt()
+	c.Request = req.Clone(ctx)
+	timer := time.AfterFunc(50*time.Millisecond, cancel)
+	defer timer.Stop()
+	start := time.Now()
+	err := AdmitOpenAI(c, info, req)
+	require.ErrorIs(t, err, context.Canceled)
+	require.True(t, types.IsSkipRetryError(err))
+	require.Less(t, time.Since(start), time.Second)
+	require.Equal(t, "wait", RequestPolicy(c).Events()[0].Decision.Action)
 }

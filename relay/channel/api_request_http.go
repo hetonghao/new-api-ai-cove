@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -52,9 +54,18 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	if err = signUpstreamRequest(a, c, info, req.Method, req.URL, req.Header); err != nil {
 		return nil, err
 	}
+	if limiterErr := service.AdmitOpenAI(c, info, req); limiterErr != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, limiterErr
+	}
 	resp, err := doRequest(c, req, info)
 	if err != nil {
 		return nil, fmt.Errorf("do request failed: %w", err)
+	}
+	if info.GetChannelType() == constant.ChannelTypeOpenAI {
+		service.ObserveOpenAIHeaders(c, resp)
 	}
 	return resp, nil
 }

@@ -47,6 +47,7 @@ const (
 	MsgRelaySharedTaskPriceNeedsOverride = "relay.shared_task_price_needs_override"
 	MsgRelayTaskPriceNotConfigured       = "relay.task_price_not_configured"
 	MsgRelayTaskChannelDisabled          = "relay.task_channel_disabled"
+	MsgRelayTokenLimit                   = "relay.token_limit"
 	MsgRelayServiceBusy                  = "relay.service_busy"
 	MsgRelayGroupSaturated               = "relay.group_saturated"
 	MsgRelayGroupUpstreamSaturated       = "relay.group_upstream_saturated"

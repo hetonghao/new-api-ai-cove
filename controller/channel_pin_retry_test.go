@@ -27,7 +27,9 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/perf_metrics_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -753,4 +755,86 @@ func TestRequestPolicyRoutingDatabaseMatrix(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRelayOpenAIRateRecovery(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	db := setupResponsesWebSocketHandlerTest(t)
+	service.InitHttpClient()
+	original := common.RDB
+	server := miniredis.RunT(t)
+	common.RDB = redis.NewClient(&redis.Options{Addr: server.Addr()})
+	common.RedisEnabled = true
+	t.Cleanup(func() { _ = common.RDB.Close(); common.RDB = original })
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch calls.Add(1) {
+		case 5, 6, 7:
+			w.Header().Set("X-RateLimit-Reset-Requests", "10ms")
+			w.WriteHeader(429)
+			_, _ = io.WriteString(w, `{"error":{"code":"rate_limit_exceeded","message":"RPM limit reached"}}`)
+		case 1:
+			w.Header().Set("Retry-After", "15")
+			w.WriteHeader(429)
+			_, _ = io.WriteString(w, `{"error":{"code":"rate_limit_exceeded","message":"Rate limit reached on tokens per min"}}`)
+		case 2:
+			w.WriteHeader(429)
+			_, _ = io.WriteString(w, `{"error":{"code":"rate_limit_exceeded","message":"Request too large for model in organization private-org on tokens per min (TPM): Limit 100000, Requested 155122."}}`)
+		case 3:
+			w.Header().Set("x-ratelimit-reset-tokens", "60ms")
+			w.WriteHeader(429)
+			_, _ = io.WriteString(w, `{"error":{"code":"rate_limit_exceeded","message":"TPM limit reached"}}`)
+		default:
+			_, _ = io.WriteString(w, `{"id":"chat-test","object":"chat.completion","model":"gpt-4o-mini","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+		}
+	}))
+	defer upstream.Close()
+	insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 2401, baseURL: upstream.URL, priority: 100})
+	require.NoError(t, db.AutoMigrate(&model.Token{}))
+	require.NoError(t, db.Create(&model.Token{Id: 43, UserId: 42, Key: "rate-test", Status: common.TokenStatusEnabled, UnlimitedQuota: true}).Error)
+	engine := gin.New()
+	engine.POST("/v1/chat/completions", func(c *gin.Context) {
+		common.SetContextKey(c, constant.ContextKeyUserId, 42)
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyUserQuota, 1000000)
+		common.SetContextKey(c, constant.ContextKeyUserSetting, relaydto.UserSetting{BillingPreference: "wallet_only"})
+		common.SetContextKey(c, constant.ContextKeyTokenId, 43)
+		common.SetContextKey(c, constant.ContextKeyTokenKey, "rate-test")
+		common.SetContextKey(c, constant.ContextKeyTokenGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyTokenUnlimited, true)
+	}, middleware.Distribute(), func(c *gin.Context) { Relay(c, types.RelayFormatOpenAI) })
+	send := func(tokens int) *httptest.ResponseRecorder {
+		request := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(fmt.Sprintf(`{"model":"gpt-4o-mini","max_tokens":%d,"messages":[{"role":"user","content":"hello"}]}`, tokens)))
+		request.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, request)
+		return w
+	}
+	w := send(20)
+	require.Equal(t, 429, w.Code, w.Body.String())
+	require.Equal(t, "15", w.Header().Get("Retry-After"))
+	require.EqualValues(t, 1, calls.Load())
+	require.Equal(t, 429, send(20).Code)
+	require.EqualValues(t, 1, calls.Load())
+	server.FastForward(16 * time.Second)
+	for range 2 {
+		w = send(155122)
+		require.Equal(t, 429, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), "request_too_large")
+		require.NotContains(t, w.Body.String(), "private-org")
+		require.Empty(t, w.Header().Get("Retry-After"))
+	}
+	require.EqualValues(t, 2, calls.Load())
+	start := time.Now()
+	w = send(20)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.GreaterOrEqual(t, time.Since(start), 50*time.Millisecond)
+	require.Empty(t, w.Header().Get("Retry-After"))
+	require.EqualValues(t, 4, calls.Load())
+	common.RetryTimes = 4
+	w = send(20)
+	require.Equal(t, 429, w.Code)
+	require.EqualValues(t, 6, calls.Load(), "a transient rejection can replay the same request only once on the same pool")
 }
