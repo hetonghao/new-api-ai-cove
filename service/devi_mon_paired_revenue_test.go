@@ -143,7 +143,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			require.Equal(t, tc.fundFailed, unconfirmed)
 			row := model.DeviMonSettlement{StartAt: &start, EndAt: end, PoolMatched: true,
 				RevenueUSD: ptrFloat(float64(ledgerQuota) / 500000), RevenueQuota: &ledgerQuota}
-			prior := deviMonSettlementObservation{FullPool: true, Key: "account", DevinCredential: "paired", ObservedAtUS: start * 1e6,
+			prior := deviMonSettlementObservation{FullPool: true, Key: "account", DevinCredential: "paired", ObservedAtUS: start * 1e6, PlanType: "pro",
 				WindowEnd: end + 3600, UsedPercent: ptrFloat(10), CreditBalance: "20"}
 			next := prior
 			next.ObservedAtUS, next.UsedPercent = end*1e6, ptrFloat(15)
@@ -156,7 +156,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 				require.Nil(t, row.USDPerWeeklyPoint)
 			} else {
 				require.Equal(t, ptrFloat(tc.wantPairedUSD), row.PairedRevenueUSD)
-				require.Equal(t, ptrFloat(tc.wantPairedUSD/5), row.USDPerWeeklyPoint)
+				require.Equal(t, ptrFloat(tc.wantPairedUSD/100), row.USDPerWeeklyPoint)
 			}
 		})
 	}

@@ -36,11 +36,14 @@ type DeviMonEstimateSample struct {
 }
 
 type DeviMonSettlement struct {
-	TaskID                       string                 `json:"task_id" gorm:"type:varchar(64);primaryKey"`
-	StartAt                      *int64                 `json:"start_at"`
-	EndAt                        int64                  `json:"end_at" gorm:"uniqueIndex"`
-	Status                       string                 `json:"status" gorm:"type:varchar(16)"`
-	WeeklyUsedPoints             *float64               `json:"weekly_used_points"`
+	TaskID           string   `json:"task_id" gorm:"type:varchar(64);primaryKey"`
+	StartAt          *int64   `json:"start_at"`
+	EndAt            int64    `json:"end_at" gorm:"uniqueIndex"`
+	Status           string   `json:"status" gorm:"type:varchar(16)"`
+	WeeklyUsedPoints *float64 `json:"weekly_used_points"`
+	// WeeklyBasis names how the weekly points were measured. Rows written
+	// before tiers were weighed carry no basis.
+	WeeklyBasis                  string                 `json:"weekly_basis" gorm:"type:varchar(16)"`
 	CreditUsed                   *float64               `json:"credit_used"`
 	RevenueUSD                   *float64               `json:"revenue_usd"`
 	PairedRevenueUSD             *float64               `json:"paired_revenue_usd"`
@@ -134,7 +137,7 @@ func (r DeviMonSettlementRange) Latest(ctx context.Context) (*DeviMonSettlement,
 
 func GetLastObservedDeviMonBalance(ctx context.Context, before int64) (*DeviMonSettlement, error) {
 	var row DeviMonSettlement
-	result := DB.WithContext(ctx).Select("balance_observed_at", "weekly_remaining_points", "credit_remaining").
+	result := DB.WithContext(ctx).Select("balance_observed_at", "weekly_remaining_points", "credit_remaining", "weekly_basis").
 		Where("end_at < ? AND balance_observed_at > 0", before).Order("end_at DESC").Limit(1).Find(&row)
 	if result.Error != nil || result.RowsAffected == 0 {
 		return nil, result.Error

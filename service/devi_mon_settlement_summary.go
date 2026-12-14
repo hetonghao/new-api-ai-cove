@@ -57,6 +57,7 @@ type DeviMonSettlementSummary struct {
 	RevenueCoverageEndAt         *int64                   `json:"revenue_coverage_end_at"`
 	RevenueCoveredSeconds        int64                    `json:"revenue_covered_seconds"`
 	WeeklyUsedPoints             *float64                 `json:"weekly_used_points"`
+	WeeklyBasis                  string                   `json:"weekly_basis"`
 	WeeklyUsageIntervalCount     int                      `json:"weekly_usage_interval_count"`
 	WeeklyUsageCoverageStartAt   *int64                   `json:"weekly_usage_coverage_start_at"`
 	WeeklyUsageCoverageEndAt     *int64                   `json:"weekly_usage_coverage_end_at"`
@@ -160,7 +161,12 @@ func GetDeviMonSettlementSummary(ctx context.Context, filter DeviMonSettlementWi
 		}
 		if observed != nil && observed.BalanceObservedAt > balanceRange.StartAt {
 			summary.BalanceObservedAt = &observed.BalanceObservedAt
-			summary.WeeklyRemainingPoints, summary.CreditRemaining = observed.WeeklyRemainingPoints, observed.CreditRemaining
+			// A weekly balance measured on another basis is not this row's
+			// remaining allowance; the credit balance does not depend on it.
+			if observed.WeeklyBasis == latest.WeeklyBasis {
+				summary.WeeklyRemainingPoints = observed.WeeklyRemainingPoints
+			}
+			summary.CreditRemaining = observed.CreditRemaining
 			summary.Issues = append(summary.Issues, "balance_stale")
 		}
 	}
@@ -202,6 +208,7 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 		return summary
 	}
 	summary.WeeklyRemainingPoints, summary.CreditRemaining = latest.WeeklyRemainingPoints, latest.CreditRemaining
+	summary.WeeklyBasis = latest.WeeklyBasis
 	if latest.BalanceObservedAt > 0 {
 		summary.BalanceObservedAt = &latest.BalanceObservedAt
 	}
@@ -209,14 +216,22 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	weeklySampleRevenue := 0.0
 	creditRevenueMissing := false
 	clipped, missingReadings, weeklyPartial, creditPartial, unverifiedRevenue, incompleteAttribution := false, false, false, false, false, false
+	basisChanged := false
 	for _, row := range rows {
 		if row.EndAt <= from || row.EndAt > to {
 			continue
 		}
+		// Weekly points of another basis are not comparable with the latest
+		// row's, so they neither total nor price the window.
+		sameBasis := row.WeeklyBasis == latest.WeeklyBasis
+		basisChanged = basisChanged || !sameBasis
 		point := DeviMonPricePoint{EndAt: row.EndAt}
 		if row.Status != "baseline" && row.StartAt != nil && *row.StartAt >= from {
 			point.RevenueUSD = row.RevenueUSD
-			point.USDPerWeeklyPoint, point.CreditUSDPerUnit = row.USDPerWeeklyPoint, row.CreditUSDPerUnit
+			point.CreditUSDPerUnit = row.CreditUSDPerUnit
+			if sameBasis {
+				point.USDPerWeeklyPoint = row.USDPerWeeklyPoint
+			}
 		}
 		summary.Trend = append(summary.Trend, point)
 		if row.Status == "baseline" {
@@ -238,15 +253,15 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 		}
 		unverifiedRevenue = unverifiedRevenue || slices.Contains(row.Issues, deviMonUnverifiedRevenue)
 		incompleteAttribution = incompleteAttribution || slices.Contains(row.Issues, deviMonIncompleteAttribution)
-		if row.WeeklyUsedPoints != nil {
+		if sameBasis && row.WeeklyUsedPoints != nil {
 			weekly.add(start, row.EndAt, *row.WeeklyUsedPoints)
 		}
 		if row.CreditUsed != nil {
 			credit.add(start, row.EndAt, *row.CreditUsed)
 		}
-		weeklyPartial = weeklyPartial || row.WeeklyUsedPoints == nil || slices.Contains(row.Issues, "weekly_coverage_incomplete")
+		weeklyPartial = weeklyPartial || !sameBasis || row.WeeklyUsedPoints == nil || slices.Contains(row.Issues, "weekly_coverage_incomplete")
 		creditPartial = creditPartial || row.CreditUsed == nil || slices.Contains(row.Issues, "credit_coverage_incomplete")
-		weeklySampleAvailable := row.ReceiptScope == "" && row.WeeklyEstimate != nil
+		weeklySampleAvailable := sameBasis && row.ReceiptScope == "" && row.WeeklyEstimate != nil
 		if weeklySampleAvailable {
 			weeklySample.add(start, row.EndAt, row.WeeklyEstimate.Used)
 			weeklySampleRevenue += row.WeeklyEstimate.RevenueUSD
@@ -314,6 +329,9 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	}
 	if incompleteAttribution {
 		summary.Issues = append(summary.Issues, deviMonIncompleteAttribution)
+	}
+	if basisChanged {
+		summary.Issues = append(summary.Issues, "weekly_basis_changed")
 	}
 	if weeklyPartial {
 		summary.Issues = append(summary.Issues, "weekly_coverage_incomplete")

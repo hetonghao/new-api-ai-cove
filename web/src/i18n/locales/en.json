@@ -9110,6 +9110,16 @@
     "Select an OpenAI channel key": "Select an OpenAI channel key",
     "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.": "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.",
     "The channel key changed. Reload the list.": "The channel key changed. Reload the list.",
-    "Invalid account": "Invalid account"
+    "Invalid account": "Invalid account",
+    "Equivalent weekly points used": "Equivalent weekly points used",
+    "Revenue per equivalent weekly point": "Revenue per equivalent weekly point",
+    "Equivalent weekly points remaining": "Equivalent weekly points remaining",
+    "USD per equivalent weekly point (24h, estimate)": "USD per equivalent weekly point (24h, estimate)",
+    "Legacy basis: weekly points are not weighted by tier.": "Legacy basis: weekly points are not weighted by tier.",
+    "Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.": "Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.",
+    "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "An account’s subscription tier was unknown or changed, so its weekly points are left out.",
+    "Pro 100": "Pro 100",
+    "Pro 200": "Pro 200",
+    "Pro 500": "Pro 500"
   }
 }

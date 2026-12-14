@@ -39,6 +39,7 @@ import {
   formatUnitPrice,
   formatUnixSeconds,
   revenuePerCreditAllowanceUSD,
+  weeklyPriceLabel,
 } from './devi-mon-settlement-format'
 
 const TREND_SERIES = [
@@ -110,6 +111,8 @@ function missingSpans(points: readonly TrendPoint[]) {
 export function DeviMonSettlementTrend(props: {
   readonly points: readonly DeviMonSettlementPricePoint[]
   readonly pending: boolean
+  // The weekly basis of the plotted points, which names the weekly series.
+  readonly basis: string
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language) ?? 'en'
@@ -122,6 +125,11 @@ export function DeviMonSettlementTrend(props: {
     hour: '2-digit',
     minute: '2-digit',
   })
+  // The weekly series is named after the basis of the points it plots.
+  const seriesLabel = (option: (typeof TREND_SERIES)[number]) =>
+    option.key === 'usd_per_weekly_point'
+      ? weeklyPriceLabel(props.basis)
+      : option.label
   const points: TrendPoint[] = props.points.map((point) => ({
     price:
       series.key === 'credit_usd_per_unit'
@@ -152,7 +160,7 @@ export function DeviMonSettlementTrend(props: {
               aria-pressed={series.key === option.key}
               onClick={() => setSeries(option)}
             >
-              {t(option.label)}
+              {t(seriesLabel(option))}
             </Button>
           ))}
         </div>
@@ -240,7 +248,7 @@ export function DeviMonSettlementTrend(props: {
                   <Line
                     type='linear'
                     dataKey='price'
-                    name={t(series.label)}
+                    name={t(seriesLabel(series))}
                     stroke='var(--chart-1)'
                     strokeWidth={2}
                     connectNulls={false}

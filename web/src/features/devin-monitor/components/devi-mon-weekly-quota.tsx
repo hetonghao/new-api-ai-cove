@@ -42,6 +42,7 @@ import {
   formatUnitPrice,
   formatUSD,
   observedPrice,
+  weeklyPrice24hLabel,
 } from './devi-mon-settlement-format'
 
 export function DeviMonWeeklyQuota(props: {
@@ -100,7 +101,7 @@ export function DeviMonWeeklyQuota(props: {
     : null
   const details = [
     {
-      label: t('USD per weekly point (24h, estimate)'),
+      label: t(weeklyPrice24hLabel(data?.weekly_basis)),
       value: formatUnitPrice(weeklyPrice, locale, pending),
     },
     {

@@ -9110,6 +9110,16 @@
     "Select an OpenAI channel key": "Выберите ключ канала OpenAI",
     "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.": "Связанный канал показывает остаток за период. Для запроса расходов организации используется отдельный ключ администратора OpenAI.",
     "The channel key changed. Reload the list.": "Ключ канала изменён. Обновите список.",
-    "Invalid account": "Некорректный аккаунт"
+    "Invalid account": "Некорректный аккаунт",
+    "Equivalent weekly points used": "Израсходовано эквивалентных недельных пунктов",
+    "Revenue per equivalent weekly point": "Доход за эквивалентный недельный пункт (оценка)",
+    "Equivalent weekly points remaining": "Остаток эквивалентных недельных пунктов",
+    "USD per equivalent weekly point (24h, estimate)": "USD за эквивалентный недельный пункт (24 ч, оценка)",
+    "Legacy basis: weekly points are not weighted by tier.": "Старая методика: недельные пункты не взвешиваются по тарифу.",
+    "Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.": "Интервалы, записанные до взвешивания по тарифу, исключены из недельных итогов и тренда.",
+    "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "Тариф одного аккаунта неизвестен или изменился, поэтому его недельные пункты не учтены.",
+    "Pro 100": "Pro 100",
+    "Pro 200": "Pro 200",
+    "Pro 500": "Pro 500"
   }
 }

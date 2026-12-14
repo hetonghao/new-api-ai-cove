@@ -315,6 +315,80 @@ describe('settlement history panel', () => {
     ).toBeVisible()
   })
 
+  it('labels tier-weighted weekly points and keeps the legacy basis apart', async () => {
+    serve({
+      summary: {
+        weekly_basis: 'equivalent',
+        weekly_used_points: 400,
+        weekly_sample_used_points: 400,
+        usd_per_weekly_point: 0.02,
+        weekly_remaining_points: 5700,
+        weekly_capacity_usd: 114,
+        issues: ['weekly_basis_changed'],
+      },
+      items: [
+        settlement({
+          task_id: 'weighted',
+          weekly_basis: 'equivalent',
+          weekly_used_points: 400,
+          issues: ['weekly_tier_unverified'],
+        }),
+        settlement({
+          task_id: 'legacy',
+          weekly_basis: '',
+          weekly_used_points: 8,
+        }),
+      ],
+      total: 2,
+    })
+    renderPanel()
+
+    const weeklyBlock = within(
+      (
+        await screen.findByRole('heading', {
+          name: 'Equivalent weekly points used',
+        })
+      ).closest('section') as HTMLElement
+    )
+    expect(
+      screen.queryByRole('heading', { name: 'Weekly points used' })
+    ).toBeNull()
+    expect(
+      weeklyBlock.getByText('Revenue per equivalent weekly point')
+    ).toBeVisible()
+    expect(
+      weeklyBlock.getByText('Equivalent weekly points remaining')
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', {
+        name: 'Revenue per equivalent weekly point',
+      })
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        'Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.'
+      )
+    ).toBeVisible()
+
+    const table = within(screen.getByRole('table'))
+    expect(
+      table.getByRole('columnheader', { name: 'Equivalent weekly points used' })
+    ).toBeVisible()
+    expect(
+      table.getByRole('columnheader', {
+        name: 'Revenue per equivalent weekly point',
+      })
+    ).toBeVisible()
+    expect(
+      table.getByText(
+        /subscription tier was unknown or changed, so its weekly points are left out/
+      )
+    ).toBeVisible()
+    expect(
+      table.getByText('Legacy basis: weekly points are not weighted by tier.')
+    ).toBeVisible()
+  })
+
   it('plots billed revenue when weekly estimates are missing and switches to Credit', async () => {
     serve()
     renderPanel()

@@ -9110,6 +9110,16 @@
     "Select an OpenAI channel key": "OpenAI チャネルのキーを選択",
     "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.": "連携したチャネルには今期の残高が表示されます。組織の費用の照会には別途 OpenAI 管理者キーを使用します。",
     "The channel key changed. Reload the list.": "キーが変更されました。一覧を再読み込みしてください。",
-    "Invalid account": "アカウントが無効です"
+    "Invalid account": "アカウントが無効です",
+    "Equivalent weekly points used": "等価週間枠の使用ポイント",
+    "Revenue per equivalent weekly point": "等価週間枠1ポイントあたりの収益（推定）",
+    "Equivalent weekly points remaining": "残り等価週間ポイント",
+    "USD per equivalent weekly point (24h, estimate)": "過去24時間の等価週次ポイント当たりUSD（試算）",
+    "Legacy basis: weekly points are not weighted by tier.": "旧口径：週間枠の使用ポイントは契約プランで重み付けされていません。",
+    "Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.": "プランで重み付けされる前に書き込まれた区間は、週間合計とトレンドから除外されます。",
+    "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "契約プランが不明または変更されたアカウントがあるため、その週間枠の使用ポイントは除外されています。",
+    "Pro 100": "Pro 100",
+    "Pro 200": "Pro 200",
+    "Pro 500": "Pro 500"
   }
 }

@@ -91,6 +91,39 @@ export function formatIntervalRange(
   return `${formatUnixSeconds(startAt)} → ${end}`
 }
 
+// Weekly points are weighted by subscription tier from the equivalent basis
+// on. Figures of the older basis keep the wording that matches their numbers.
+export const EQUIVALENT_WEEKLY_BASIS = 'equivalent'
+
+export function isEquivalentWeeklyBasis(basis: string | null | undefined) {
+  return basis === EQUIVALENT_WEEKLY_BASIS
+}
+
+// Each helper returns the translation key of one weekly figure.
+export function weeklyPointsLabel(basis: string | null | undefined) {
+  return isEquivalentWeeklyBasis(basis)
+    ? 'Equivalent weekly points used'
+    : 'Weekly points used'
+}
+
+export function weeklyPriceLabel(basis: string | null | undefined) {
+  return isEquivalentWeeklyBasis(basis)
+    ? 'Revenue per equivalent weekly point'
+    : 'Revenue per weekly point'
+}
+
+export function weeklyRemainingLabel(basis: string | null | undefined) {
+  return isEquivalentWeeklyBasis(basis)
+    ? 'Equivalent weekly points remaining'
+    : 'Weekly remaining points'
+}
+
+export function weeklyPrice24hLabel(basis: string | null | undefined) {
+  return isEquivalentWeeklyBasis(basis)
+    ? 'USD per equivalent weekly point (24h, estimate)'
+    : 'USD per weekly point (24h, estimate)'
+}
+
 // Only an observed channel-37 sample can back an estimate. A null price or a
 // non-observed source stays pending instead of showing a number.
 export function observedPrice(

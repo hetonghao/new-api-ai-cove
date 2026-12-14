@@ -76,6 +76,7 @@ describe('DeviMonSettlementTrend with the real chart', () => {
     const { container } = render(
       <DeviMonSettlementTrend
         pending={false}
+        basis=''
         points={[point(5), point(4), point(3), point(2), point(1)]}
       />
     )
@@ -94,6 +95,7 @@ describe('DeviMonSettlementTrend with the real chart', () => {
     const { container } = render(
       <DeviMonSettlementTrend
         pending={false}
+        basis=''
         points={[
           point(5),
           point(4),
@@ -113,6 +115,7 @@ describe('DeviMonSettlementTrend with the real chart', () => {
     const { container } = render(
       <DeviMonSettlementTrend
         pending={false}
+        basis=''
         points={[point(5), point(4), point(3, { revenue_usd: 4 }), point(2, { revenue_usd: 6 })]}
       />
     )
@@ -124,6 +127,7 @@ describe('DeviMonSettlementTrend with the real chart', () => {
     const { container } = render(
       <DeviMonSettlementTrend
         pending={false}
+        basis=''
         points={[
           point(3, { revenue_usd: 4 }),
           point(2, { revenue_usd: 6 }),

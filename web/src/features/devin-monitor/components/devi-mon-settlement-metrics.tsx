@@ -38,6 +38,9 @@ import {
   formatUSD,
   observedPrice,
   revenuePerCreditAllowanceUSD,
+  weeklyPointsLabel,
+  weeklyPriceLabel,
+  weeklyRemainingLabel,
 } from './devi-mon-settlement-format'
 
 function MetricBlock(props: {
@@ -151,17 +154,17 @@ export function DeviMonSettlementMetrics(props: {
           </p>
         </MetricBlock>
         <MetricBlock
-          title={t('Weekly points used')}
+          title={t(weeklyPointsLabel(summary.weekly_basis))}
           value={formatAmount(summary.weekly_used_points, locale, noData)}
         >
           <dl className='mt-3 space-y-1.5 text-xs'>
             <MetricRow
-              label={t('Revenue per weekly point')}
+              label={t(weeklyPriceLabel(summary.weekly_basis))}
               value={formatUnitPrice(weeklyPrice, locale, pending)}
               note={weeklyNote}
             />
             <MetricRow
-              label={t('Weekly remaining points')}
+              label={t(weeklyRemainingLabel(summary.weekly_basis))}
               value={formatAmount(
                 summary.weekly_remaining_points,
                 locale,

@@ -238,6 +238,8 @@ export const deviMonSettlementSchema = z.object({
   end_at: z.number().int(),
   status: z.enum(['baseline', 'complete', 'partial', 'unavailable']),
   weekly_used_points: z.number().nullable(),
+  // Empty on rows written before weekly points were weighted by tier.
+  weekly_basis: z.string().default(''),
   credit_used: z.number().nullable(),
   revenue_usd: z.number().nullable(),
   revenue_quota: z.number().int().nullable(),
@@ -307,6 +309,7 @@ export const deviMonSettlementSummarySchema = z.object({
   revenue_coverage_end_at: nullableTimestamp,
   revenue_covered_seconds: z.number().int().nonnegative(),
   weekly_used_points: nullableNumber,
+  weekly_basis: z.string().default(''),
   weekly_usage_interval_count: z.number().int().nonnegative(),
   weekly_usage_coverage_start_at: nullableTimestamp,
   weekly_usage_coverage_end_at: nullableTimestamp,

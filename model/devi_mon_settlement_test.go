@@ -215,3 +215,71 @@ func TestDeviMonManualCardObservationDatabaseMatrix(t *testing.T) {
 		})
 	}
 }
+
+// priorDeviMonSettlement is the settlement table as the previous release
+// created it, before the weekly points carried a basis.
+type priorDeviMonSettlement struct {
+	TaskID                       string `gorm:"type:varchar(64);primaryKey"`
+	StartAt                      *int64
+	EndAt                        int64  `gorm:"uniqueIndex"`
+	Status                       string `gorm:"type:varchar(16)"`
+	WeeklyUsedPoints             *float64
+	CreditUsed                   *float64
+	RevenueUSD                   *float64
+	PairedRevenueUSD             *float64
+	RevenueQuota                 *int64
+	RevenueChargeEntries         *int64
+	QuotaPerUSD                  *float64
+	AttributableWeeklyRevenueUSD *float64
+	USDPerWeeklyPoint            *float64
+	CreditUSDPerUnit             *float64
+	WeeklyPriceSource            string `gorm:"type:varchar(24)"`
+	CreditPriceSource            string `gorm:"type:varchar(24)"`
+	EligibleAccounts             int
+	WeeklyComparableAccounts     int
+	CreditComparableAccounts     int
+	WeeklyRemainingPoints        *float64
+	CreditRemaining              *float64
+	BalanceObservedAt            int64
+	Issues                       []string `gorm:"serializer:json;type:text"`
+	Observations                 []byte
+	CredentialSnapshot           []byte
+	ReceiptScope                 string `gorm:"type:varchar(64)"`
+}
+
+// The basis column has to arrive on a table that already holds rows, on every
+// database the gateway supports, and those rows must keep reading as the older
+// basis instead of failing the scan.
+func TestDeviMonSettlementWeeklyBasisUpgradeDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := useSystemTaskMatrixDB(t, dialect)
+			ctx := t.Context()
+			t.Cleanup(func() {
+				require.NoError(t, db.Migrator().DropTable(&DeviMonSettlement{}))
+			})
+			old := db.Table(db.NamingStrategy.TableName("DeviMonSettlement"))
+			require.NoError(t, old.AutoMigrate(&priorDeviMonSettlement{}))
+			used, remaining := 12.0, 88.0
+			require.NoError(t, old.Create(&priorDeviMonSettlement{
+				TaskID: "prior", EndAt: 100, Status: "settled",
+				WeeklyUsedPoints: &used, WeeklyRemainingPoints: &remaining,
+				BalanceObservedAt: 99, Issues: []string{}, Observations: []byte(`[]`),
+			}).Error)
+			for range 2 {
+				require.NoError(t, db.AutoMigrate(&DeviMonSettlement{}))
+			}
+			rows, total, err := ListDeviMonSettlements(ctx, 0, 10)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total)
+			require.Len(t, rows, 1)
+			require.Equal(t, "prior", rows[0].TaskID)
+			require.Empty(t, rows[0].WeeklyBasis)
+			observed, err := GetLastObservedDeviMonBalance(ctx, 200)
+			require.NoError(t, err)
+			require.NotNil(t, observed)
+			require.Empty(t, observed.WeeklyBasis)
+			require.Equal(t, 88.0, *observed.WeeklyRemainingPoints)
+		})
+	}
+}

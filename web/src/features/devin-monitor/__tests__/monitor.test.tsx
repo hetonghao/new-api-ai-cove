@@ -1340,6 +1340,28 @@ describe('devin monitor', () => {
     expect(screen.getByText('No Devin account')).toBeInTheDocument()
   })
 
+  it('labels each account with its subscription tier and never guesses an unreadable one', async () => {
+    const plans = ['prolite', 'pro', 'promax', '', 'team']
+    serveState({
+      ...SNAPSHOT,
+      accounts: plans.map((plan_type, index) => ({
+        ...SNAPSHOT.accounts[1],
+        email: `tier${index}@example.com`,
+        plan_type,
+      })),
+    })
+    renderMonitor()
+
+    const labels = ['Pro 100', 'Pro 200', 'Pro 500', 'Unknown', 'team']
+    for (const [index, label] of labels.entries()) {
+      const row = (await screen.findByText(`tier${index}@example.com`)).closest(
+        'li'
+      )
+      if (!row) throw new Error('Missing Codex account row')
+      expect(within(row).getByText(label)).toBeVisible()
+    }
+  })
+
   it('shows at most two cards inline and reveals the rest for the chosen account', async () => {
     const account = SNAPSHOT.accounts[0]
     const first = '2026-12-01T04:03:00Z',

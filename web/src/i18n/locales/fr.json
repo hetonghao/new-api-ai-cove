@@ -9110,6 +9110,16 @@
     "Select an OpenAI channel key": "Choisir une clé de canal OpenAI",
     "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.": "Le canal lié affiche le solde du cycle. Les coûts de l’organisation sont consultés avec la clé d’administration OpenAI.",
     "The channel key changed. Reload the list.": "La clé du canal a changé. Rechargez la liste.",
-    "Invalid account": "Compte invalide"
+    "Invalid account": "Compte invalide",
+    "Equivalent weekly points used": "Points hebdomadaires équivalents utilisés",
+    "Revenue per equivalent weekly point": "Revenu par point hebdomadaire équivalent (estimation)",
+    "Equivalent weekly points remaining": "Points hebdomadaires équivalents restants",
+    "USD per equivalent weekly point (24h, estimate)": "USD par point hebdomadaire équivalent (24 h, estimation)",
+    "Legacy basis: weekly points are not weighted by tier.": "Ancienne base : les points hebdomadaires ne sont pas pondérés par l’offre.",
+    "Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.": "Les intervalles écrits avant la pondération par offre sont exclus des totaux hebdomadaires et de la tendance.",
+    "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "L’offre d’un compte est inconnue ou a changé, ses points hebdomadaires sont donc exclus.",
+    "Pro 100": "Pro 100",
+    "Pro 200": "Pro 200",
+    "Pro 500": "Pro 500"
   }
 }

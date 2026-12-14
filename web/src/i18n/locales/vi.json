@@ -9110,6 +9110,16 @@
     "Select an OpenAI channel key": "Chọn khóa kênh OpenAI",
     "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.": "Kênh liên kết hiển thị số dư của chu kỳ. Chi phí tổ chức được truy vấn bằng khóa quản trị OpenAI riêng.",
     "The channel key changed. Reload the list.": "Khóa kênh đã thay đổi. Hãy tải lại danh sách.",
-    "Invalid account": "Tài khoản không hợp lệ"
+    "Invalid account": "Tài khoản không hợp lệ",
+    "Equivalent weekly points used": "Điểm hạn mức tuần tương đương đã dùng",
+    "Revenue per equivalent weekly point": "Doanh thu trên mỗi điểm tuần tương đương (ước tính)",
+    "Equivalent weekly points remaining": "Điểm tuần tương đương còn lại",
+    "USD per equivalent weekly point (24h, estimate)": "USD mỗi điểm tuần tương đương (24 giờ, ước tính)",
+    "Legacy basis: weekly points are not weighted by tier.": "Cách tính cũ: điểm tuần không được nhân trọng số theo gói.",
+    "Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.": "Các khoảng thời gian được ghi trước khi nhân trọng số theo gói bị loại khỏi tổng tuần và xu hướng.",
+    "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "Gói của một tài khoản không rõ hoặc đã thay đổi, nên điểm tuần của tài khoản đó không được tính.",
+    "Pro 100": "Pro 100",
+    "Pro 200": "Pro 200",
+    "Pro 500": "Pro 500"
   }
 }

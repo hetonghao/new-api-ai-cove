@@ -39,6 +39,7 @@ import { DeviMonAccountActions } from './devi-mon-account-actions'
 import { DeviMonAccountSettings } from './devi-mon-account-settings'
 import { DeviMonAPIBalanceValue } from './devi-mon-api-balance'
 import { DeviMonSubscriptionDates } from './devi-mon-plan-dates'
+import { DeviMonPlanTierBadge } from './devi-mon-plan-tier'
 import { DevinQuotaDetails } from './devi-mon-quota-details'
 import { DeviMonRemoveAccount } from './devi-mon-remove-account'
 import { DevinRequestHistory } from './devi-mon-request-history'
@@ -106,6 +107,7 @@ export function DeviMonRow({
         <h3 className='min-w-0 text-sm font-semibold [overflow-wrap:anywhere]'>
           <DeviMonAccountName email={account.email} remark={remark} />
         </h3>
+        <DeviMonPlanTierBadge planType={account.plan_type} />
         {bound && (
           <span className='text-muted-foreground min-w-0 text-xs [overflow-wrap:anywhere]'>
             {t('Devin account')}:{' '}

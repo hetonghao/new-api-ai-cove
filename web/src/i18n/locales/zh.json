@@ -9110,6 +9110,16 @@
     "Select an OpenAI channel key": "选择 OpenAI 渠道和密钥",
     "The linked channel shows the cycle balance. Organization costs are queried with the OpenAI admin key.": "关联渠道将显示本周期余额。查询组织费用需单独填写 OpenAI 管理密钥。",
     "The channel key changed. Reload the list.": "渠道密钥已变更，请刷新列表后重新选择。",
-    "Invalid account": "账号无效"
+    "Invalid account": "账号无效",
+    "Equivalent weekly points used": "等效周限消耗（百分点）",
+    "Revenue per equivalent weekly point": "每等效百分点收入（估值）",
+    "Equivalent weekly points remaining": "剩余等效周限（百分点）",
+    "USD per equivalent weekly point (24h, estimate)": "近 24 小时每等效百分点美元（估值）",
+    "Legacy basis: weekly points are not weighted by tier.": "旧口径：周限消耗未按订阅档位折算。",
+    "Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.": "按档位折算之前写入的区间不计入周限合计与趋势。",
+    "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "有账号的订阅档位未知或已变更，其周限消耗未计入。",
+    "Pro 100": "Pro 100",
+    "Pro 200": "Pro 200",
+    "Pro 500": "Pro 500"
   }
 }

@@ -36,8 +36,11 @@ import {
   formatIntervalRange,
   formatUnitPrice,
   formatUSD,
+  isEquivalentWeeklyBasis,
   observedPrice,
   revenuePerCreditAllowanceUSD,
+  weeklyPointsLabel,
+  weeklyPriceLabel,
 } from './devi-mon-settlement-format'
 
 const DISPLAY_ISSUES: Record<string, string> = {
@@ -58,6 +61,8 @@ const DISPLAY_ISSUES: Record<string, string> = {
     'The credit balance increased inside this interval.',
   mixed_resource_use:
     'Both weekly points and credit were used, so no single price applies.',
+  weekly_tier_unverified:
+    'An account’s subscription tier was unknown or changed, so its weekly points are left out.',
 }
 export function DeviMonSettlementTable(props: {
   readonly rows: readonly DeviMonSettlement[]
@@ -66,6 +71,8 @@ export function DeviMonSettlementTable(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language) ?? 'en'
   const noData = t('No data') ?? ''
   const pending = t('Pending estimate') ?? ''
+  // The newest record sets the wording; an older basis is marked per row.
+  const basis = props.rows[0]?.weekly_basis
   return (
     <div
       role='region'
@@ -81,13 +88,13 @@ export function DeviMonSettlementTable(props: {
               {t('Billed log net')}
             </TableHead>
             <TableHead scope='col' className='text-right'>
-              {t('Weekly points used')}
+              {t(weeklyPointsLabel(basis))}
             </TableHead>
             <TableHead scope='col' className='text-right'>
               {t('Credit usage (USD equivalent)')}
             </TableHead>
             <TableHead scope='col' className='text-right'>
-              {t('Revenue per weekly point')}
+              {t(weeklyPriceLabel(basis))}
             </TableHead>
             <TableHead scope='col' className='text-right'>
               {t('Revenue per $1 of Credit allowance')}
@@ -186,6 +193,13 @@ export function DeviMonSettlementTable(props: {
                             )
                             .map((issue) => t(DISPLAY_ISSUES[issue]))
                         ),
+                        ...(isEquivalentWeeklyBasis(row.weekly_basis)
+                          ? []
+                          : [
+                              t(
+                                'Legacy basis: weekly points are not weighted by tier.'
+                              ),
+                            ]),
                       ].join(' ') || '—'}
                 </span>
               </TableCell>

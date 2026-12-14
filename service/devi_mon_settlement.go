@@ -18,6 +18,8 @@ const (
 	deviMonUnavailablePrice     = "unavailable"
 	deviMonNoReadings           = "collection_no_readings"
 	deviMonUnverifiedRevenue    = "revenue_observation_window_unverified"
+	// Weekly points written from here on are weighted by subscription tier.
+	deviMonWeeklyBasisEquivalent = "equivalent"
 )
 
 type deviMonSettlementObservation struct {
@@ -26,6 +28,7 @@ type deviMonSettlementObservation struct {
 	FullPool        bool     `json:"full_pool,omitempty"`
 	DevinOnlyPool   string   `json:"devin_only_pool,omitempty"`
 	ObservedAtUS    int64    `json:"at_us,omitempty"`
+	PlanType        string   `json:"plan_type,omitempty"`
 	UsedPercent     *float64 `json:"used,omitempty"`
 	WindowEnd       int64    `json:"window_end,omitempty"`
 	CreditBalance   string   `json:"credit,omitempty"`
@@ -40,7 +43,8 @@ type deviMonSettlementAccount struct {
 }
 
 func (account DeviMonAccount) settlementObservation(key, credential string) deviMonSettlementObservation {
-	reading := deviMonSettlementObservation{Key: key, DevinCredential: credential, ObservedAtUS: account.quotaObservedAtUS}
+	reading := deviMonSettlementObservation{Key: key, DevinCredential: credential, ObservedAtUS: account.quotaObservedAtUS,
+		PlanType: strings.ToLower(strings.TrimSpace(account.PlanType))}
 	if reading.ObservedAtUS == 0 {
 		return reading
 	}
@@ -58,7 +62,7 @@ func (account DeviMonAccount) settlementObservation(key, credential string) devi
 }
 
 func finishScheduledDeviMon(ctx context.Context, task *model.SystemTask, runnerID string, snapshot *DeviMonSnapshot, collectionErr error, finishedAt int64) error {
-	row := model.DeviMonSettlement{TaskID: task.TaskID, Issues: []string{}}
+	row := model.DeviMonSettlement{TaskID: task.TaskID, Issues: []string{}, WeeklyBasis: deviMonWeeklyBasisEquivalent}
 	var accounts []deviMonSettlementAccount
 	if collectionErr != nil {
 		row.EndAt = finishedAt
@@ -199,6 +203,7 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 	weeklySpent := 0.0
 	knownWeekly, knownCredit := false, false
 	cardResetSeen, rolloverSeen, creditIncrease := false, false, false
+	tierUnverified := false
 	sameAccounts := len(keys) == len(oldKeys) && oldKeys[""] == 0 && keys[""] == 0
 	for _, account := range current {
 		reading := account.Closing
@@ -207,9 +212,11 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 			continue
 		}
 		if reading.UsedPercent != nil {
-			remainingWeekly += 100 - *reading.UsedPercent
-			weeklyBalanceCount++
 			row.BalanceObservedAt = max(row.BalanceObservedAt, reading.ObservedAtUS/1e6)
+			if tier, ok := deviMonPlanTier(reading.PlanType); ok {
+				remainingWeekly += (100 - *reading.UsedPercent) * tier.Weight
+				weeklyBalanceCount++
+			}
 		}
 		if available, ok := deviMonCreditBalance(reading.CreditBalance); ok {
 			remainingCredit = remainingCredit.Add(available)
@@ -248,15 +255,24 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 		cardResetSeen = cardResetSeen || weekly.cardReset
 		rolloverSeen = rolloverSeen || weekly.rollover
 		creditIncrease = creditIncrease || increased
+		weight, tierKnown := deviMonWeeklyWeight(prior.PlanType, reading.PlanType)
 		// An account this interval cannot measure is skipped instead of voiding
 		// the whole interval; the accounts that could be measured still settle.
 		if reading.DevinCredential == "" || !weekly.complete || !matched {
 			continue
 		}
-		weeklySpent += weekly.points
+		// Credit is an absolute balance, so an account whose tier is unknown
+		// or changed still settles its credit; only its weekly points, which
+		// have no weight, are left out.
+		if tierKnown {
+			weeklySpent += weekly.points * weight
+			knownWeekly = true
+			row.WeeklyComparableAccounts++
+		} else {
+			tierUnverified = true
+		}
 		creditSpent = creditSpent.Add(used)
-		knownWeekly, knownCredit = true, true
-		row.WeeklyComparableAccounts++
+		knownCredit = true
 		row.CreditComparableAccounts++
 	}
 	if weeklyBalanceCount != 0 && weeklyBalanceCount == row.EligibleAccounts {
@@ -298,6 +314,9 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 	}
 	if creditIncrease {
 		row.Issues = append(row.Issues, "credit_balance_increased")
+	}
+	if tierUnverified {
+		row.Issues = append(row.Issues, "weekly_tier_unverified")
 	}
 	if !sameAccounts {
 		row.Issues = append(row.Issues, "account_inventory_changed_or_ambiguous")

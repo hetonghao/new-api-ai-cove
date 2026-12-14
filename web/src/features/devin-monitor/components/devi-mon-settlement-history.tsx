@@ -176,6 +176,7 @@ export function DeviMonSettlementHistoryPanel(props: {
           <DeviMonSettlementTrend
             points={summary.data?.trend ?? []}
             pending={summary.isPending}
+            basis={summary.data?.weekly_basis ?? ''}
           />
         )}
 
@@ -185,6 +186,13 @@ export function DeviMonSettlementHistoryPanel(props: {
             <p className='text-muted-foreground text-xs'>
               {t(
                 'The earliest interval started before the selected range and is excluded from the totals.'
+              )}
+            </p>
+          )}
+          {summary.data?.issues.includes('weekly_basis_changed') && (
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Intervals written before weekly points were weighted by tier are excluded from the weekly totals and the trend.'
               )}
             </p>
           )}

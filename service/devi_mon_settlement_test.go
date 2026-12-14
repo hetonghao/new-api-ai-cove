@@ -21,7 +21,7 @@ func TestDeviMonSettlementUsesPerAccountDeltas(t *testing.T) {
 	end := start + 3600
 	window := end + 86400
 	reading := func(key string, at int64, used float64, credits string) deviMonSettlementObservation {
-		return deviMonSettlementObservation{Key: key, DevinCredential: key, ObservedAtUS: at * 1e6,
+		return deviMonSettlementObservation{Key: key, DevinCredential: key, ObservedAtUS: at * 1e6, PlanType: "pro",
 			UsedPercent: &used, WindowEnd: window, CreditBalance: credits}
 	}
 	previous := []deviMonSettlementObservation{
@@ -34,11 +34,11 @@ func TestDeviMonSettlementUsesPerAccountDeltas(t *testing.T) {
 		creditUsed    float64
 		creditOnly    bool
 	}{
-		{name: "observed weekly-only sample", first: "20", second: "20", weeklyUsed: 8},
-		{name: "mixed spend", first: "19.50", second: "20", weeklyUsed: 8, creditUsed: 0.5},
+		{name: "observed weekly-only sample", first: "20", second: "20", weeklyUsed: 160},
+		{name: "mixed spend", first: "19.50", second: "20", weeklyUsed: 160, creditUsed: 0.5},
 		// The topped-up account cannot be measured, so it is skipped whole: its
 		// 3 weekly points leave with it and it cannot cancel the other spend.
-		{name: "a topped-up account is skipped without cancelling another account's spend", first: "19.50", second: "20.50", weeklyUsed: 5, creditUsed: 0.5},
+		{name: "a topped-up account is skipped without cancelling another account's spend", first: "19.50", second: "20.50", weeklyUsed: 100, creditUsed: 0.5},
 		{name: "observed Credit-only sample", first: "19.50", second: "20", creditUsed: 0.5, creditOnly: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -67,7 +67,7 @@ func TestDeviMonSettlementUsesPerAccountDeltas(t *testing.T) {
 	settleDeviMonUsage(&row, previous, []deviMonSettlementAccount{
 		{Closing: reading("a", end-20, 15, "20")}, {Closing: reading("new", end-15, 30, "10")},
 	})
-	require.Equal(t, 5.0, *row.WeeklyUsedPoints)
+	require.Equal(t, 100.0, *row.WeeklyUsedPoints)
 	require.Equal(t, 2, row.EligibleAccounts)
 	require.Equal(t, 1, row.WeeklyComparableAccounts)
 	require.Contains(t, row.Issues, "account_inventory_changed_or_ambiguous")
@@ -80,14 +80,14 @@ func TestDeviMonSettlementUsesResetEvidenceAndKeepsGaps(t *testing.T) {
 	oldWindow := end - 100
 	newWindow := oldWindow + int64(7*24*time.Hour/time.Second)
 	reading := func(at, window int64, used float64) deviMonSettlementObservation {
-		return deviMonSettlementObservation{Key: "a", DevinCredential: "a", ObservedAtUS: at * 1e6, UsedPercent: &used, WindowEnd: window, CreditBalance: "0"}
+		return deviMonSettlementObservation{Key: "a", DevinCredential: "a", ObservedAtUS: at * 1e6, PlanType: "pro", UsedPercent: &used, WindowEnd: window, CreditBalance: "0"}
 	}
 	previous := reading(start-6, oldWindow, 95)
 	closing := reading(end-3, newWindow, 3)
 	row := model.DeviMonSettlement{StartAt: &start, EndAt: end, RevenueUSD: ptrFloat(4), PoolMatched: true}
 	settleDeviMonUsage(&row, []deviMonSettlementObservation{previous}, []deviMonSettlementAccount{{Closing: closing}})
 	require.NotNil(t, row.WeeklyUsedPoints)
-	require.Equal(t, 8.0, *row.WeeklyUsedPoints)
+	require.Equal(t, 160.0, *row.WeeklyUsedPoints)
 	require.Equal(t, 1, row.WeeklyComparableAccounts)
 	require.Nil(t, row.USDPerWeeklyPoint)
 	require.Contains(t, row.Issues, "weekly_window_rolled_over")
@@ -95,7 +95,7 @@ func TestDeviMonSettlementUsesResetEvidenceAndKeepsGaps(t *testing.T) {
 	beforeCard := reading(end-110, oldWindow, 100)
 	row = model.DeviMonSettlement{StartAt: &start, EndAt: end, RevenueUSD: ptrFloat(4), PoolMatched: true}
 	settleDeviMonUsage(&row, []deviMonSettlementObservation{previous}, []deviMonSettlementAccount{{Closing: closing, BeforeReset: &beforeCard, CardApplied: true}})
-	require.Equal(t, 8.0, *row.WeeklyUsedPoints)
+	require.Equal(t, 160.0, *row.WeeklyUsedPoints)
 	require.Equal(t, 1, row.WeeklyComparableAccounts)
 	require.Contains(t, row.Issues, "weekly_card_reset")
 	require.Nil(t, row.USDPerWeeklyPoint)
@@ -115,10 +115,10 @@ func TestDeviMonSettlementUsesResetEvidenceAndKeepsGaps(t *testing.T) {
 		cardAttempt   int64
 		want          *float64
 	}{
-		{name: "full consecutive windows exactly 10080 minutes apart", priorUsed: 100, want: ptrFloat(100)},
-		{name: "full consecutive windows with a slightly later read", priorUsed: 100, closingOffset: 43, want: ptrFloat(100)},
-		{name: "full consecutive windows with a slightly earlier read", priorUsed: 100, closingOffset: -43, want: ptrFloat(100)},
-		{name: "old window remaining included", priorUsed: 95, want: ptrFloat(105)},
+		{name: "full consecutive windows exactly 10080 minutes apart", priorUsed: 100, want: ptrFloat(2000)},
+		{name: "full consecutive windows with a slightly later read", priorUsed: 100, closingOffset: 43, want: ptrFloat(2000)},
+		{name: "full consecutive windows with a slightly earlier read", priorUsed: 100, closingOffset: -43, want: ptrFloat(2000)},
+		{name: "old window remaining included", priorUsed: 95, want: ptrFloat(2100)},
 		{name: "missed weekly window", priorUsed: 100, windowOffset: deviMonWeeklySeconds},
 		{name: "overlapping reported windows", priorUsed: 100, windowOffset: -60},
 		{name: "baseline before its reported window", priorUsed: 100, priorOffset: -deviMonWeeklySeconds},
@@ -150,7 +150,7 @@ func TestDeviMonIntervalSkipsOnlyTheAccountsItCannotMeasure(t *testing.T) {
 	start := time.Now().Add(-2 * time.Hour).Truncate(time.Hour).Unix()
 	end := start + 3600
 	reading := func(key, credential string, at int64, used float64) deviMonSettlementObservation {
-		return deviMonSettlementObservation{Key: key, DevinCredential: credential, FullPool: true, ObservedAtUS: at * 1e6,
+		return deviMonSettlementObservation{Key: key, DevinCredential: credential, FullPool: true, ObservedAtUS: at * 1e6, PlanType: "pro",
 			UsedPercent: &used, WindowEnd: end + 86400, CreditBalance: "20"}
 	}
 	measure := func(t *testing.T, prior, closing deviMonSettlementObservation) model.DeviMonSettlement {
@@ -186,7 +186,7 @@ func TestDeviMonIntervalSkipsOnlyTheAccountsItCannotMeasure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := measure(t, tc.prior(), tc.closing())
-			require.Equal(t, ptrFloat(5), row.WeeklyUsedPoints)
+			require.Equal(t, ptrFloat(100), row.WeeklyUsedPoints)
 			require.Equal(t, ptrFloat(0), row.CreditUsed)
 			require.Equal(t, 2, row.EligibleAccounts)
 			require.Equal(t, 1, row.WeeklyComparableAccounts)
@@ -194,7 +194,7 @@ func TestDeviMonIntervalSkipsOnlyTheAccountsItCannotMeasure(t *testing.T) {
 			require.Equal(t, "partial", row.Status)
 			require.NotContains(t, row.Issues, "attribution_pool_unverified")
 			require.Equal(t, row.RevenueUSD, row.PairedRevenueUSD)
-			require.Equal(t, ptrFloat(0.2), row.USDPerWeeklyPoint)
+			require.Equal(t, ptrFloat(0.01), row.USDPerWeeklyPoint)
 		})
 	}
 }
@@ -202,7 +202,7 @@ func TestDeviMonIntervalSkipsOnlyTheAccountsItCannotMeasure(t *testing.T) {
 func TestDeviMonWeeklyExpiryJitterIsNotAReset(t *testing.T) {
 	start := int64(1796594626)
 	end := start + 3600
-	reading := deviMonSettlementObservation{Key: "a", DevinCredential: "a", ObservedAtUS: start * 1e6,
+	reading := deviMonSettlementObservation{Key: "a", DevinCredential: "a", ObservedAtUS: start * 1e6, PlanType: "pro",
 		UsedPercent: ptrFloat(100), WindowEnd: end + 290000, CreditBalance: "100"}
 	closing := reading
 	closing.ObservedAtUS, closing.WindowEnd = (end-1)*1e6, reading.WindowEnd+1
@@ -437,7 +437,7 @@ func TestDeviMonManualCardBoundariesSurviveUntilScheduledSettlement(t *testing.T
 			body := "{}"
 			switch call.URL {
 			case deviMonUsageURL:
-				body = fmt.Sprintf(`{"account_id":"codex-account","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_at":%d}},"credits":{"balance":"30"}}`, used, windowEnd)
+				body = fmt.Sprintf(`{"account_id":"codex-account","plan_type":"pro","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_at":%d}},"credits":{"balance":"30"}}`, used, windowEnd)
 			case deviMonCardsURL:
 				body = fmt.Sprintf(`{"credits":[{"id":"fixture-card-%d","status":"available","expires_at":%q}]}`, cards, day.Add(48*time.Hour).Format(time.RFC3339))
 			case deviMonCardsURL + "/consume":
@@ -494,7 +494,7 @@ func TestDeviMonManualCardBoundariesSurviveUntilScheduledSettlement(t *testing.T
 		used = 10
 		first := collect(11)
 		require.Equal(t, baseline.EndAt, *first.StartAt)
-		require.Equal(t, 20.0, *first.WeeklyUsedPoints)
+		require.Equal(t, 400.0, *first.WeeklyUsedPoints)
 		require.Equal(t, 1, first.WeeklyComparableAccounts)
 		require.Nil(t, first.USDPerWeeklyPoint)
 		card(11, 15)
@@ -502,7 +502,7 @@ func TestDeviMonManualCardBoundariesSurviveUntilScheduledSettlement(t *testing.T
 		used = 10
 		second := collect(12)
 		require.Equal(t, first.EndAt, *second.StartAt)
-		require.Equal(t, 200.0, *second.WeeklyUsedPoints)
+		require.Equal(t, 4000.0, *second.WeeklyUsedPoints)
 		require.Equal(t, 1, second.WeeklyComparableAccounts)
 		_, total, err := model.ListDeviMonSettlements(ctx, 0, 10)
 		require.NoError(t, err)
@@ -572,11 +572,11 @@ func TestDeviMonSettlementUsesOnlyComparableIntervalRevenue(t *testing.T) {
 			base := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
 			previousEnd := base.Add(2 * time.Minute).Unix()
 			currentEnd := base.Add(time.Hour + 2*time.Minute).Unix()
-			prior := deviMonSettlementObservation{Key: "account", DevinCredential: "paired", FullPool: !tc.oldBaseline,
+			prior := deviMonSettlementObservation{Key: "account", DevinCredential: "paired", FullPool: !tc.oldBaseline, PlanType: "pro",
 				ObservedAtUS: base.UnixMicro(), UsedPercent: ptrFloat(10), WindowEnd: base.Add(24 * time.Hour).Unix(), CreditBalance: "30"}
 			closing := prior
 			closing.ObservedAtUS, closing.UsedPercent = base.Add(time.Hour).UnixMicro(), ptrFloat(12)
-			wantWeekly := ptrFloat(2)
+			wantWeekly := ptrFloat(40)
 			if tc.creditOnly || tc.mixed {
 				closing.CreditBalance = "26"
 			}
@@ -590,7 +590,7 @@ func TestDeviMonSettlementUsesOnlyComparableIntervalRevenue(t *testing.T) {
 			var account deviMonSettlementAccount
 			if tc.reset != "" {
 				prior.UsedPercent, closing.UsedPercent = ptrFloat(80), ptrFloat(10)
-				wantWeekly = ptrFloat(30)
+				wantWeekly = ptrFloat(600)
 				resetAt := base.Add(25 * time.Minute)
 				closing.WindowEnd = resetAt.Unix() + deviMonWeeklySeconds
 				if tc.reset == "rollover" {
@@ -745,7 +745,7 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 					_, _ = fmt.Fprint(w, `{"status_code":503,"body":"{}"}`)
 					return
 				}
-				body = fmt.Sprintf(`{"account_id":"codex-account","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_at":%d}},"credits":{"balance":"30"}}`, used, windowEnd)
+				body = fmt.Sprintf(`{"account_id":"codex-account","plan_type":"pro","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_at":%d}},"credits":{"balance":"30"}}`, used, windowEnd)
 			}
 			_, _ = fmt.Fprintf(w, `{"status_code":200,"body":%q}`, body)
 		default:
@@ -829,7 +829,7 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 	require.Equal(t, first.TaskID, baseline.TaskID)
 	require.Equal(t, "baseline", baseline.Status)
 	require.Nil(t, baseline.RevenueUSD)
-	require.Equal(t, 90.0, *baseline.WeeklyRemainingPoints)
+	require.Equal(t, 1800.0, *baseline.WeeklyRemainingPoints)
 	require.NotContains(t, string(baseline.Observations), "paired@example.test")
 
 	advance(one.Add(30 * time.Minute))
@@ -858,13 +858,13 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 	require.Equal(t, 1, failedWrites)
 	valid := latest()
 	require.Equal(t, second.TaskID, valid.TaskID)
-	require.Equal(t, 10.0, *valid.WeeklyUsedPoints)
+	require.Equal(t, 200.0, *valid.WeeklyUsedPoints)
 	require.Equal(t, 0.0, *valid.CreditUsed)
-	require.Equal(t, 80.0, *valid.WeeklyRemainingPoints)
+	require.Equal(t, 1600.0, *valid.WeeklyRemainingPoints)
 	require.Equal(t, 1, valid.EligibleAccounts)
 	require.Equal(t, ptrFloat(10), valid.RevenueUSD)
 	require.Equal(t, deviMonChannelObservedPrice, valid.WeeklyPriceSource)
-	require.Equal(t, ptrFloat(1), valid.USDPerWeeklyPoint)
+	require.Equal(t, ptrFloat(0.05), valid.USDPerWeeklyPoint)
 	state, err := GetDeviMonState()
 	require.NoError(t, err)
 	require.Len(t, state.Snapshot.UnpairedDevin, 1)
@@ -958,7 +958,7 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 	require.Equal(t, 1, summary.ValuatableIntervalCount)
 	require.Equal(t, float64(9500000)/common.QuotaPerUnit, *summary.RevenueUSD)
 	require.Equal(t, retryAt.Unix(), *summary.BalanceObservedAt)
-	require.Equal(t, 55.0, *summary.WeeklyRemainingPoints)
+	require.Equal(t, 1100.0, *summary.WeeklyRemainingPoints)
 	require.Nil(t, summary.WeeklyCapacityUSD)
 	rows, total, err := model.ListDeviMonSettlements(ctx, 0, 10)
 	require.NoError(t, err)
@@ -1004,7 +1004,7 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 	schedule(anchor.Add(2 * time.Hour))
 	run(model.SystemTaskStatusSucceeded)
 	naturalRollover := latest()
-	require.Equal(t, ptrFloat(100), naturalRollover.WeeklyUsedPoints)
+	require.Equal(t, ptrFloat(2000), naturalRollover.WeeklyUsedPoints)
 	require.Equal(t, 1, naturalRollover.WeeklyComparableAccounts)
 	require.Contains(t, naturalRollover.Issues, "weekly_window_rolled_over")
 	require.Nil(t, naturalRollover.USDPerWeeklyPoint)
@@ -1036,9 +1036,157 @@ func testDeviMonScheduledSettlementTimeline(t *testing.T) {
 		schedule(baseRead.Add(time.Duration(i+1) * time.Hour))
 		run(model.SystemTaskStatusSucceeded)
 		row := latest()
-		require.Equal(t, ptrFloat(10), row.WeeklyUsedPoints, tc.name)
+		require.Equal(t, ptrFloat(200), row.WeeklyUsedPoints, tc.name)
 		require.Equal(t, ptrFloat(1), row.RevenueUSD, tc.name)
 		require.Nil(t, row.USDPerWeeklyPoint, tc.name)
 		require.Contains(t, row.Issues, "attribution_pool_unverified", tc.name)
 	}
+}
+
+// A weekly point is a share of one account's own allowance, so points from
+// different tiers only add up once each account's tier weight is applied.
+func TestDeviMonSettlementWeightsWeeklyPointsByTier(t *testing.T) {
+	start := int64(1796601600)
+	end := start + 3600
+	window := end + 86400
+	reading := func(key, plan string, at int64, used float64) deviMonSettlementObservation {
+		return deviMonSettlementObservation{Key: key, DevinCredential: key, ObservedAtUS: at * 1e6, PlanType: plan,
+			UsedPercent: &used, WindowEnd: window, CreditBalance: "20"}
+	}
+	previous := []deviMonSettlementObservation{
+		reading("a", "pro", start-20, 10), reading("b", "prolite", start-15, 20), reading("c", "promax", start-10, 30),
+	}
+	closing := func(planA, planB, planC string) []deviMonSettlementAccount {
+		return []deviMonSettlementAccount{
+			{Closing: reading("a", planA, end-20, 15)},
+			{Closing: reading("b", planB, end-15, 25)},
+			{Closing: reading("c", planC, end-10, 35)},
+		}
+	}
+	settle := func(prior []deviMonSettlementObservation, accounts []deviMonSettlementAccount) model.DeviMonSettlement {
+		row := model.DeviMonSettlement{StartAt: &start, EndAt: end, RevenueUSD: ptrFloat(4), PoolMatched: true}
+		settleDeviMonUsage(&row, prior, accounts)
+		return row
+	}
+
+	row := settle(previous, closing("pro", "prolite", "promax"))
+	// Every account spent 5 points: 5×20 + 5×10 + 5×50.
+	require.Equal(t, 400.0, *row.WeeklyUsedPoints)
+	require.Equal(t, 3, row.WeeklyComparableAccounts)
+	// (100-15)×20 + (100-25)×10 + (100-35)×50.
+	require.Equal(t, 5700.0, *row.WeeklyRemainingPoints)
+	require.NotContains(t, row.Issues, "weekly_tier_unverified")
+	require.Equal(t, 3, row.CreditComparableAccounts)
+	require.Equal(t, "complete", row.Status)
+
+	// The upstream tier name is not case-sensitive.
+	row = settle(previous, closing(" Pro ", "ProLite", "PROMAX"))
+	require.Equal(t, 400.0, *row.WeeklyUsedPoints)
+
+	// The account left out of the weekly totals spent 0.5 of credit, which
+	// the interval still settles: credit does not depend on the tier.
+	spendCredit := func(accounts []deviMonSettlementAccount, index int) []deviMonSettlementAccount {
+		accounts[index].Closing.CreditBalance = "19.50"
+		return accounts
+	}
+
+	t.Run("an account whose tier cannot be read is left out of the weekly points only", func(t *testing.T) {
+		row := settle(previous, spendCredit(closing("pro", "", "promax"), 1))
+		require.Equal(t, 350.0, *row.WeeklyUsedPoints)
+		require.Equal(t, 2, row.WeeklyComparableAccounts)
+		require.Contains(t, row.Issues, "weekly_tier_unverified")
+		require.Equal(t, ptrFloat(0.5), row.CreditUsed)
+		require.Equal(t, 3, row.CreditComparableAccounts)
+		require.Equal(t, "partial", row.Status)
+		// The unreadable tier cannot weigh that account's remaining allowance.
+		require.Nil(t, row.WeeklyRemainingPoints)
+		require.Contains(t, row.Issues, "weekly_balance_incomplete")
+	})
+
+	t.Run("an account that changed tier is left out of the weekly points only", func(t *testing.T) {
+		row := settle(previous, spendCredit(closing("promax", "prolite", "promax"), 0))
+		require.Equal(t, 300.0, *row.WeeklyUsedPoints)
+		require.Equal(t, 2, row.WeeklyComparableAccounts)
+		require.Contains(t, row.Issues, "weekly_tier_unverified")
+		require.Equal(t, ptrFloat(0.5), row.CreditUsed)
+		require.Equal(t, 3, row.CreditComparableAccounts)
+	})
+
+	t.Run("a baseline written before tiers were recorded is left out of the weekly points only", func(t *testing.T) {
+		legacy := []deviMonSettlementObservation{
+			reading("a", "", start-20, 10), previous[1], previous[2],
+		}
+		row := settle(legacy, spendCredit(closing("pro", "prolite", "promax"), 0))
+		require.Equal(t, 300.0, *row.WeeklyUsedPoints)
+		require.Equal(t, 2, row.WeeklyComparableAccounts)
+		require.Contains(t, row.Issues, "weekly_tier_unverified")
+		require.Equal(t, ptrFloat(0.5), row.CreditUsed)
+		require.Equal(t, 3, row.CreditComparableAccounts)
+	})
+}
+
+// Intervals written before weekly points were weighted by tier cannot be added
+// to weighted ones, so a window that spans the change totals and prices only
+// the intervals that share the latest row's basis.
+func TestDeviMonSettlementSummaryKeepsWeeklyBasesApart(t *testing.T) {
+	now := int64(1796691600)
+	row := func(fromHours, toHours int64, basis string, revenue, weekly, price float64) model.DeviMonSettlement {
+		start := now - fromHours*3600
+		return model.DeviMonSettlement{StartAt: &start, EndAt: now - toHours*3600, WeeklyBasis: basis, Status: "complete",
+			RevenueUSD: ptrFloat(revenue), PairedRevenueUSD: ptrFloat(revenue), WeeklyUsedPoints: ptrFloat(weekly), CreditUsed: ptrFloat(0),
+			WeeklyPriceSource: deviMonChannelObservedPrice, USDPerWeeklyPoint: ptrFloat(price),
+			WeeklyEstimate: &model.DeviMonEstimateSample{RevenueUSD: revenue, Used: weekly}}
+	}
+	legacy := row(3, 2, "", 10, 5, 2)
+	weighted := row(2, 1, deviMonWeeklyBasisEquivalent, 4, 100, 0.04)
+	latest := row(1, 0, deviMonWeeklyBasisEquivalent, 2, 200, 0.01)
+	latest.WeeklyRemainingPoints, latest.PoolMatched = ptrFloat(1500), true
+	summary := summarizeDeviMonSettlements("24h", now-24*3600, now, &latest, []model.DeviMonSettlement{legacy, weighted, latest})
+
+	require.Equal(t, deviMonWeeklyBasisEquivalent, summary.WeeklyBasis)
+	// Revenue does not depend on the weekly basis.
+	require.Equal(t, 16.0, *summary.RevenueUSD)
+	require.Equal(t, 300.0, *summary.WeeklyUsedPoints)
+	// (4 + 2) over (100 + 200): the legacy interval prices nothing.
+	require.Equal(t, 0.02, *summary.USDPerWeeklyPoint)
+	require.Equal(t, 2, summary.WeeklySampleCount)
+	require.Equal(t, 30.0, *summary.WeeklyCapacityUSD)
+	require.Contains(t, summary.Issues, "weekly_basis_changed")
+	require.Contains(t, summary.Issues, "weekly_coverage_incomplete")
+	require.Len(t, summary.Trend, 3)
+	require.Nil(t, summary.Trend[0].USDPerWeeklyPoint)
+	require.Equal(t, ptrFloat(0.04), summary.Trend[1].USDPerWeeklyPoint)
+	require.Equal(t, ptrFloat(0.01), summary.Trend[2].USDPerWeeklyPoint)
+}
+
+// A stale balance stands in for the latest row only when it was measured the
+// same way: a weekly balance of another basis is not this row's allowance.
+func TestDeviMonStaleBalanceOfAnotherBasisIsNotAdopted(t *testing.T) {
+	truncate(t)
+	ctx := t.Context()
+	now := time.Now().Truncate(time.Hour)
+	legacyStart := now.Add(-2 * time.Hour).Unix()
+	legacy := model.DeviMonSettlement{TaskID: "legacy-balance", StartAt: &legacyStart, EndAt: now.Add(-time.Hour).Unix(), Status: "complete",
+		Issues: []string{model.DeviMonGPTRevenueScope}, PoolMatched: true, BalanceObservedAt: now.Add(-time.Hour).Unix(),
+		WeeklyRemainingPoints: ptrFloat(250), CreditRemaining: ptrFloat(300), WeeklyUsedPoints: ptrFloat(5),
+		RevenueUSD: ptrFloat(5), PairedRevenueUSD: ptrFloat(5), USDPerWeeklyPoint: ptrFloat(1), WeeklyPriceSource: deviMonChannelObservedPrice,
+		WeeklyEstimate: &model.DeviMonEstimateSample{RevenueUSD: 5, Used: 5}}
+	require.NoError(t, model.DB.Create(&legacy).Error)
+	latestStart := now.Add(-time.Hour).Unix()
+	latest := model.DeviMonSettlement{TaskID: "latest-without-readings", StartAt: &latestStart, EndAt: now.Unix(), Status: "partial",
+		Issues: []string{deviMonNoReadings}, WeeklyBasis: deviMonWeeklyBasisEquivalent}
+	require.NoError(t, model.DB.Create(&latest).Error)
+
+	summary, err := GetDeviMonSettlementSummary(ctx, DeviMonSettlementWindow{Window: "24h"}, now.Add(time.Minute))
+	require.NoError(t, err)
+	require.Contains(t, summary.Issues, "balance_stale")
+	require.Nil(t, summary.WeeklyRemainingPoints)
+	// The credit balance does not depend on the weekly basis.
+	require.Equal(t, ptrFloat(300), summary.CreditRemaining)
+
+	// The same basis is still adopted.
+	require.NoError(t, model.DB.Model(&model.DeviMonSettlement{}).Where("task_id = ?", "legacy-balance").Update("weekly_basis", deviMonWeeklyBasisEquivalent).Error)
+	summary, err = GetDeviMonSettlementSummary(ctx, DeviMonSettlementWindow{Window: "24h"}, now.Add(time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, ptrFloat(250), summary.WeeklyRemainingPoints)
 }
