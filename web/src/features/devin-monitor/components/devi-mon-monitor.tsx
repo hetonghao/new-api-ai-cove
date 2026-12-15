@@ -46,6 +46,7 @@ import {
   getDeviMonState,
   getDeviMonInventory,
   deviMonInventoryKey,
+  monitorReadOptions,
 } from '../api'
 import { DevinOperationMode } from '../operation-mode'
 import { sortDevinAccounts, type DevinSort } from '../sort'
@@ -143,7 +144,7 @@ export function DeviMonMonitor(props: {
     queryKey: deviMonQueryKey,
     queryFn: ({ signal }) => getDeviMonState(signal),
     refetchInterval: (query) => (query.state.data?.collecting ? 3_000 : 30_000),
-    retry: false,
+    ...monitorReadOptions,
   })
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -171,7 +172,7 @@ export function DeviMonMonitor(props: {
     refetchOnWindowFocus: ({ state }) => canPollInventory(state.error),
     refetchIntervalInBackground: false,
     staleTime: INVENTORY_INTERVAL_MS,
-    retry: false,
+    ...monitorReadOptions,
   })
   const live = inventory.data
   const accounts = useMemo(
@@ -253,6 +254,7 @@ export function DeviMonMonitor(props: {
   }
 
   const data = state.data
+  const failedReads = [state, inventory].filter((query) => query.isError)
   const busy = data.collecting || collect.isPending
 
   let nextRun = t('Not scheduled')
@@ -385,7 +387,7 @@ export function DeviMonMonitor(props: {
           </p>
         )}
 
-        {inventory.isError && (
+        {failedReads.length > 0 && (
           <p
             role='status'
             className='text-muted-foreground flex items-center gap-2 text-xs'
@@ -394,8 +396,10 @@ export function DeviMonMonitor(props: {
             <Button
               size='xs'
               variant='outline'
-              disabled={inventory.isFetching}
-              onClick={() => void inventory.refetch()}
+              disabled={failedReads.some((query) => query.isFetching)}
+              onClick={() => {
+                for (const query of failedReads) void query.refetch()
+              }}
             >
               {t('Retry')}
             </Button>

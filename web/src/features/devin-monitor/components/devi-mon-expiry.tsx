@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { TriangleAlert } from 'lucide-react'
+import { Check, TriangleAlert } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -55,9 +55,12 @@ export function DeviMonExpiry(props: {
   if (!Number.isFinite(deadline) || remaining > 2 * DAY_MS) return date
   if (confirmed) {
     return (
-      <span className='inline-flex flex-wrap items-center gap-x-1.5'>
+      <span className='inline-flex flex-wrap items-center gap-x-1'>
         {date}
-        <span className='text-muted-foreground'>{t('Confirmed')}</span>
+        <span className='text-muted-foreground inline-flex items-center gap-0.5'>
+          {t('Confirmed')}
+          <Check className='text-success size-3.5' aria-hidden />
+        </span>
       </span>
     )
   }

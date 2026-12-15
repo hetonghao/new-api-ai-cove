@@ -142,7 +142,7 @@ export function DeviMonRow({
         )}
       </div>
       <div className='@container/reading min-w-0 @3xl/accounts:col-start-1 @3xl/accounts:row-start-2'>
-        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[32rem]/reading:grid-cols-[minmax(0,1fr)_12rem] @min-[46rem]/reading:grid-cols-[minmax(0,1fr)_20rem_12rem] @min-[62rem]/reading:grid-cols-[minmax(0,1fr)_20rem_16.5rem]'>
+        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[32rem]/reading:grid-cols-[minmax(0,1fr)_12rem] @min-[46rem]/reading:grid-cols-[minmax(0,1fr)_21rem_12rem] @min-[62rem]/reading:grid-cols-[minmax(0,1fr)_21rem_16.5rem]'>
           <div className='col-span-full min-w-0 space-y-1 @min-[46rem]/reading:col-span-1'>
             <DeviMonAccountSettings
               email={account.email}
@@ -211,7 +211,7 @@ export function DeviMonRow({
             </dd>
             {account.api_balance && (
               <>
-                <dt className='text-muted-foreground'>{t('API')}</dt>
+                <dt className='text-muted-foreground'>{t('API')} (US$)</dt>
                 <dd className='min-w-0'>
                   <DeviMonAPIBalanceValue
                     balance={account.api_balance}

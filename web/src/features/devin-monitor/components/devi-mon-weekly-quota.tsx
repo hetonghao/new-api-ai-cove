@@ -36,6 +36,7 @@ import { unixSecondsToIso } from '@/lib/format'
 import {
   deviMonSettlementSummaryKey,
   getDeviMonSettlementSummary,
+  monitorReadOptions,
 } from '../api'
 import type { DeviMonAccount } from '../types'
 import {
@@ -60,7 +61,7 @@ export function DeviMonWeeklyQuota(props: {
   const summary = useQuery({
     queryKey: deviMonSettlementSummaryKey('24h'),
     queryFn: ({ signal }) => getDeviMonSettlementSummary('24h', signal),
-    retry: false,
+    ...monitorReadOptions,
     staleTime: 60_000,
   })
   // Opening the summary revalidates a stale view, so a page left open for hours

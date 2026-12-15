@@ -164,7 +164,7 @@ export function DeviMonAPIBalanceValue(props: {
       contentClassName='w-80 max-w-[min(var(--available-width),calc(100vw-2rem))]'
     >
       <span className='whitespace-nowrap tabular-nums'>
-        {usd(balance.remaining_usd)}
+        {formatNumber(balance.remaining_usd, locale)}
       </span>
     </QuotaDetailsPopover>
   )

@@ -20,12 +20,14 @@ For commercial licensing, please contact support@quantumnous.com
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { AxiosAdapter } from 'axios'
+import { AxiosError, type AxiosAdapter } from 'axios'
+import i18next from 'i18next'
 import { useState } from 'react'
-import { Toaster } from 'sonner'
+import { toast, Toaster } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { createAppQueryClient } from '@/lib/query-client'
 
 import { deviMonQueryKey } from '../api'
 import { DeviMonMonitor } from '../components/devi-mon-monitor'
@@ -116,6 +118,57 @@ function serveState(snapshot: unknown) {
 }
 
 describe('devin monitor', () => {
+  it('retries a dropped monitor read and keeps stale rows with an inline retry on persistent failure', async () => {
+    const client = createAppQueryClient()
+    client.setDefaultOptions({ queries: { retryDelay: 0 } })
+    const notify = vi.spyOn(toast, 'error').mockReturnValue('error')
+    let attempts = 0
+    api.defaults.adapter = async (config) => {
+      const monitor = config.url === '/api/devin-monitor'
+      if (monitor) attempts++
+      if (
+        config.url?.endsWith('/settlements/summary') ||
+        (monitor && [1, 3, 4].includes(attempts))
+      ) {
+        throw new AxiosError('Network Error', 'ERR_NETWORK', config)
+      }
+      const data = monitor
+        ? {
+            snapshot: SNAPSHOT,
+            configured: true,
+            collecting: false,
+            next_run_at: 0,
+          }
+        : {}
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <SortableMonitor />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText('busy@example.com')).toBeVisible()
+    expect(attempts).toBe(2)
+    await act(() =>
+      client.invalidateQueries({ queryKey: deviMonQueryKey, exact: true })
+    )
+    const warning = await screen.findByText(/Live Devin data unavailable/)
+    expect(attempts).toBe(4)
+    expect(screen.getByText('busy@example.com')).toBeVisible()
+    await userEvent.click(
+      within(warning).getByRole('button', { name: 'Retry' })
+    )
+    await waitFor(() => expect(warning).not.toBeInTheDocument())
+    expect(attempts).toBe(5)
+    expect(notify).not.toHaveBeenCalled()
+  })
+
   it('saves and clears a remark for the bound Devin mailbox and shows it on the account name', async () => {
     const user = userEvent.setup()
     const writes: unknown[] = []
@@ -218,8 +271,26 @@ describe('devin monitor', () => {
     const apiBalance = screen.getByRole('button', {
       name: 'OpenAI API balance · busy@example.com',
     })
-    expect(apiBalance).toHaveTextContent('48.23')
-    expect(screen.getByText('API').nextElementSibling).toContainElement(
+    try {
+      for (const lang of [
+        'zhCN',
+        'zhTW',
+        'en',
+        'ja',
+        'fr',
+        'ru',
+        'vi',
+        'bad_locale',
+      ]) {
+        i18next.addResourceBundle(lang, 'translation', {})
+        await act(() => i18next.changeLanguage(lang))
+        const decimal = ['fr', 'ru', 'vi'].includes(lang) ? ',' : '.'
+        expect(apiBalance.textContent).toBe(`48${decimal}23`)
+      }
+    } finally {
+      await act(() => i18next.changeLanguage('en'))
+    }
+    expect(screen.getByText('API (US$)').nextElementSibling).toContainElement(
       apiBalance
     )
     expect(
@@ -256,7 +327,7 @@ describe('devin monitor', () => {
     await user.click(screen.getByRole('button', { name: 'Confirmed' }))
     expect(yellow).not.toBeInTheDocument()
     expect(red).toBeVisible()
-    expect(screen.getByText('Confirmed')).toBeVisible()
+    expect(screen.getByText('Confirmed').querySelector('svg')).toBeVisible()
     view.unmount()
 
     const next = render(<DeviMonSubscriptionDates {...props} />)

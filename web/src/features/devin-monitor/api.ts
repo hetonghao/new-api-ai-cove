@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { isAxiosError } from 'axios'
 import { z } from 'zod'
 
 import { api } from '@/lib/api'
@@ -47,6 +48,13 @@ function deviMonData<T>(payload: unknown, schema: z.ZodType<T>): T {
     .object({ success: z.literal(true), data: z.unknown() })
     .parse(requireServerSuccess(payload))
   return schema.parse(response.data)
+}
+
+// The monitor already shows stale readings or a pending estimate inline.
+export const monitorReadOptions = {
+  meta: { errorToast: false },
+  retry: (failureCount: number, error: unknown) =>
+    failureCount === 0 && isAxiosError(error) && error.code === 'ERR_NETWORK',
 }
 
 export const deviMonQueryKey = ['devin-monitor'] as const
