@@ -142,7 +142,7 @@ export function DeviMonRow({
         )}
       </div>
       <div className='@container/reading min-w-0 @3xl/accounts:col-start-1 @3xl/accounts:row-start-2'>
-        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[36rem]/reading:grid-cols-[minmax(0,1fr)_auto]'>
+        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[25rem]/reading:grid-cols-[minmax(0,1fr)_12rem] @min-[40rem]/reading:grid-cols-[minmax(0,1fr)_12rem_16.5rem]'>
           <div className='min-w-0 space-y-1'>
             <DeviMonAccountSettings
               email={account.email}
@@ -187,8 +187,25 @@ export function DeviMonRow({
               </p>
             )}
           </div>
-          <div className='min-w-0'>
-            <dl className='grid min-w-0 grid-cols-[minmax(0,max-content)_minmax(min-content,1fr)] items-baseline gap-x-1 gap-y-1 text-xs leading-relaxed wrap-anywhere tabular-nums @min-[36rem]/reading:grid-cols-[max-content_minmax(28ch,min-content)] @min-[36rem]/reading:gap-x-3'>
+          <DeviMonSubscriptionDates
+            email={account.email}
+            devinEmail={devinEmail}
+            accountCards={accountCards}
+            renewAt={account.renew_at}
+            // The balance window is the authority on where the counted
+            // cycle starts, so the hover shows the same start.
+            renewStart={
+              account.api_balance
+                ? (unixSecondsToIso(account.api_balance.cycle_start_at) ??
+                  undefined)
+                : account.renew_start
+            }
+            renewSource={account.renew_source}
+            devinPlanEndsAt={account.devin_quota?.plan_ends_at}
+            now={now}
+          />
+          <div className='col-span-full min-w-0 @min-[40rem]/reading:col-span-1'>
+            <dl className='grid min-w-0 grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-xs leading-relaxed wrap-anywhere tabular-nums'>
               <dt className='text-muted-foreground'>{t('Credits')}</dt>
               <dd className='min-w-0' title={balance || undefined}>
                 {balanceText}
@@ -201,28 +218,6 @@ export function DeviMonRow({
                     />
                   </>
                 )}
-              </dd>
-              <dt className='text-muted-foreground'>
-                {t('Subscription renews')}
-              </dt>
-              <dd>
-                <DeviMonSubscriptionDates
-                  email={account.email}
-                  devinEmail={devinEmail}
-                  accountCards={accountCards}
-                  renewAt={account.renew_at}
-                  // The balance window is the authority on where the counted
-                  // cycle starts, so the hover shows the same start.
-                  renewStart={
-                    account.api_balance
-                      ? (unixSecondsToIso(account.api_balance.cycle_start_at) ??
-                        undefined)
-                      : account.renew_start
-                  }
-                  renewSource={account.renew_source}
-                  devinPlanEndsAt={account.devin_quota?.plan_ends_at}
-                  now={now}
-                />
               </dd>
               <dt className='text-muted-foreground'>{t('Reset cards')}</dt>
               <dd className='min-w-0'>

@@ -29,6 +29,7 @@ import { api } from '@/lib/api'
 
 import { deviMonQueryKey } from '../api'
 import { DeviMonMonitor } from '../components/devi-mon-monitor'
+import { DeviMonSubscriptionDates } from '../components/devi-mon-plan-dates'
 import { DevinRequestHistory } from '../components/devi-mon-request-history'
 import { DeviMonPage } from '../index'
 import { DEFAULT_DEVIN_SORT } from '../sort'
@@ -184,6 +185,61 @@ describe('devin monitor', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Unpaired note'
     )
+  })
+
+  it('dismisses only the selected renewal after confirmation and warns again next cycle', async () => {
+    const user = userEvent.setup()
+    const now = Date.parse('2026-12-10T01:00:00Z')
+    const day = 86_400_000
+    const props = {
+      email: 'renewal@example.com',
+      devinEmail: 'renewal@example.com',
+      accountCards: { chatgpt_card: 'Card A', devin_card: 'Card B' },
+      renewAt: new Date(now + 2 * day).toISOString(),
+      renewSource: 'live',
+      devinPlanEndsAt: (now + day) / 1000,
+      now,
+    }
+    const view = render(<DeviMonSubscriptionDates {...props} />)
+    expect(screen.getByText('Card A')).toBeVisible()
+    expect(screen.getByText('Card B')).toBeVisible()
+    const yellow = screen.getByRole('button', { name: /48 hours · ChatGPT/ })
+    const red = screen.getByRole('button', { name: /24 hours · Devin/ })
+    expect(yellow).toHaveClass('text-yellow-800')
+    expect(red).toHaveClass('text-red-700')
+    await user.click(yellow)
+    const dialog = within(screen.getByRole('alertdialog'))
+    expect(dialog.getByText(/renewal@example.com/)).toBeVisible()
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(yellow).toBeVisible()
+    await user.click(yellow)
+    await user.click(screen.getByRole('button', { name: 'Confirmed' }))
+    expect(yellow).not.toBeInTheDocument()
+    expect(red).toBeVisible()
+    expect(screen.getByText('Confirmed')).toBeVisible()
+    view.unmount()
+
+    const next = render(<DeviMonSubscriptionDates {...props} />)
+    expect(screen.getByText('Confirmed')).toBeVisible()
+    next.rerender(
+      <DeviMonSubscriptionDates
+        {...props}
+        renewAt={new Date(now + day).toISOString()}
+      />
+    )
+    expect(
+      screen.getByRole('button', { name: /24 hours · ChatGPT/ })
+    ).toHaveClass('text-red-700')
+    next.rerender(
+      <DeviMonSubscriptionDates
+        {...props}
+        renewAt={new Date(now + 2 * day + 1).toISOString()}
+      />
+    )
+    expect(screen.queryByRole('button', { name: /hours · ChatGPT/ })).toBeNull()
+    next.rerender(<DeviMonSubscriptionDates {...props} renewAt='' />)
+    expect(screen.getByText('Not provided')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /hours · ChatGPT/ })).toBeNull()
   })
 
   it.each(['Team A', 'Team B'])(

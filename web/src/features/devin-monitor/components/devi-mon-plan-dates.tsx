@@ -23,10 +23,9 @@ import { QuotaDetailsPopover } from '@/components/quota-details-popover'
 import { unixSecondsToIso } from '@/lib/format'
 
 import type { DeviMonAccountCards } from '../types'
+import { DeviMonExpiry } from './devi-mon-expiry'
 import { RenewalDate } from './devi-mon-renewal-date'
 
-// The row keeps showing the ChatGPT renewal date; the hover adds the cycle
-// start and the Devin plan end so both subscriptions can be compared.
 export function DeviMonSubscriptionDates(props: {
   readonly email: string
   readonly devinEmail: string
@@ -40,6 +39,7 @@ export function DeviMonSubscriptionDates(props: {
   const { t } = useTranslation()
   const chatCard = props.accountCards?.chatgpt_card
   const devinCard = props.accountCards?.devin_card
+  const devinEnd = unixSecondsToIso(props.devinPlanEndsAt)
   const chatDates = [
     {
       label: t('ChatGPT cycle starts'),
@@ -53,24 +53,21 @@ export function DeviMonSubscriptionDates(props: {
   const devinDates = [
     {
       label: t('Devin plan ends'),
-      value: (
-        <RenewalDate
-          value={unixSecondsToIso(props.devinPlanEndsAt)}
-          now={props.now}
-        />
-      ),
+      value: <RenewalDate value={devinEnd} now={props.now} />,
     },
   ]
   const subscriptions = [
     {
       service: 'ChatGPT',
       card: chatCard,
+      end: props.renewAt,
       email: props.email,
       dates: chatDates,
     },
     {
       service: 'Devin',
       card: devinCard,
+      end: devinEnd,
       email: props.devinEmail,
       dates: devinDates,
     },
@@ -134,15 +131,38 @@ export function DeviMonSubscriptionDates(props: {
           </div>
         )
       }
-      className='inline-block w-auto align-baseline'
-      // border-0: the button's transparent 1px border would add 2px to the
-      // renewal row, which must stay the height of a plain text line.
-      triggerClassName='h-auto w-auto gap-1 border-0 px-0 py-0 text-xs leading-relaxed font-normal'
+      className='space-y-1 text-xs leading-relaxed'
+      triggerClassName='text-muted-foreground w-auto border-0 py-0 text-xs underline decoration-dotted underline-offset-4'
+      afterTrigger={subscriptions.map((item) => (
+        <div key={item.service}>
+          <div className='flex items-baseline gap-1.5'>
+            <span className='font-medium'>{item.service}</span>
+            {item.card && (
+              <span className='text-muted-foreground inline-flex min-w-0 items-center gap-1 wrap-anywhere'>
+                <CreditCard className='size-3 shrink-0' aria-hidden />
+                {item.card}
+              </span>
+            )}
+          </div>
+          <DeviMonExpiry
+            key={`${item.email}:${item.end}`}
+            service={item.service}
+            email={item.email}
+            value={item.end}
+            now={props.now}
+          />
+          {item.service === 'ChatGPT' &&
+            item.end &&
+            props.renewSource === 'id_token' && (
+              <span className='text-muted-foreground'>
+                {' '}
+                {t('(sign-in snapshot)')}
+              </span>
+            )}
+        </div>
+      ))}
     >
-      <RenewalDate value={props.renewAt} now={props.now} />
-      {props.renewAt && props.renewSource === 'id_token' && (
-        <span className='text-muted-foreground'>{t('(sign-in snapshot)')}</span>
-      )}
+      {t('Subscription dates')}
     </QuotaDetailsPopover>
   )
 }

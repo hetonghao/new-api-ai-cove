@@ -34,13 +34,12 @@ export function RenewalDate({
   if (!value || !date.isValid()) return <>{t('Not provided')}</>
   const days = date.startOf('day').diff(dayjs(now).startOf('day'), 'day')
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const relative =
-    days === 0
-      ? t('Today')
-      : new Intl.RelativeTimeFormat(locale, { numeric: 'always' }).format(
-          days,
-          'day'
-        )
+  const remaining = date.valueOf() - now
+  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'always' })
+  let relative = days === 0 ? t('Today') : formatter.format(days, 'day')
+  if (remaining > 0 && remaining <= 48 * 3_600_000) {
+    relative = formatter.format(Math.ceil(remaining / 3_600_000), 'hour')
+  }
   return (
     <time
       className='inline-flex flex-wrap gap-x-2 tabular-nums'
