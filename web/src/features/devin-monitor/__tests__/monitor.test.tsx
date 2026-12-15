@@ -327,11 +327,14 @@ describe('devin monitor', () => {
     await user.click(screen.getByRole('button', { name: 'Confirmed' }))
     expect(yellow).not.toBeInTheDocument()
     expect(red).toBeVisible()
-    expect(screen.getByText('Confirmed').querySelector('svg')).toBeVisible()
+    const check = screen.getByRole('img', { name: 'Confirmed' })
+    expect(screen.queryByText('Confirmed')).not.toBeInTheDocument()
+    await user.hover(check)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Confirmed')
     view.unmount()
 
     const next = render(<DeviMonSubscriptionDates {...props} />)
-    expect(screen.getByText('Confirmed')).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Confirmed' })).toBeVisible()
     next.rerender(
       <DeviMonSubscriptionDates
         {...props}

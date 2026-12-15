@@ -22,6 +22,11 @@ import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { useDevinRenewalStore } from '@/stores/devin-renewal-store'
@@ -57,10 +62,16 @@ export function DeviMonExpiry(props: {
     return (
       <span className='inline-flex flex-wrap items-center gap-x-1'>
         {date}
-        <span className='text-muted-foreground inline-flex items-center gap-0.5'>
-          {t('Confirmed')}
-          <Check className='text-success size-3.5' aria-hidden />
-        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={<span role='img' tabIndex={0} />}
+            aria-label={t('Confirmed')}
+            className='text-success inline-flex size-5 cursor-help items-center justify-center'
+          >
+            <Check className='size-3.5' aria-hidden />
+          </TooltipTrigger>
+          <TooltipContent role='tooltip'>{t('Confirmed')}</TooltipContent>
+        </Tooltip>
       </span>
     )
   }
