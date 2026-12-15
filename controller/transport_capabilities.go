@@ -77,10 +77,7 @@ func TransportCapabilities(c *gin.Context) {
 		item.Allowed = capability.Allowed
 		item.HTTP = capability.HTTP
 		if item.Allowed && item.HTTP {
-			item.ImageProcessing = "v1"
-			if capability.ImageWebP {
-				item.ImageProcessing = "v1/webp"
-			}
+			item.ImageProcessing = "v1/webp"
 		}
 		item.ResponsesWebSocket = capability.ResponsesWebSocket
 		if !item.Allowed {
