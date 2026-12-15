@@ -112,6 +112,9 @@ func (p *RetryParam) RecordChannel(channel *model.Channel) {
 		p.TriedChannelIDs = make(map[int]bool)
 	}
 	p.TriedChannelIDs[channel.Id] = true
+	if p.Ctx != nil && !p.RequireWebSockets {
+		RequestPolicy(p.Ctx).rate.retry = p
+	}
 	p.LastChannelID = channel.Id
 	p.LastChannelRoute = channelRetryRouteKey(channel)
 }

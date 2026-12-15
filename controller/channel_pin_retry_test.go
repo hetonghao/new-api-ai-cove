@@ -35,12 +35,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRelayMultiKeyChannelAffinity(t *testing.T) {
-	require.NoError(t, i18n.Init())
+func disableRetryTestMetrics(t *testing.T) {
+	t.Helper()
 	perfSetting := config.GlobalConfig.Get("perf_metrics_setting").(*perf_metrics_setting.PerfMetricsSetting)
 	previousPerfEnabled := perfSetting.Enabled
 	perfSetting.Enabled = false
 	t.Cleanup(func() { perfSetting.Enabled = previousPerfEnabled })
+}
+
+func TestRelayMultiKeyChannelAffinity(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	disableRetryTestMetrics(t)
 	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
 		t.Run(dialect.kind, func(t *testing.T) {
 			if dialect.env != "" && os.Getenv(dialect.env) == "" {
@@ -302,10 +307,7 @@ func TestRelayMultiKeyChannelAffinity(t *testing.T) {
 
 func TestResponsesWebSocketMultiKeyAffinityPreservesChannelBinding(t *testing.T) {
 	require.NoError(t, i18n.Init())
-	perfSetting := config.GlobalConfig.Get("perf_metrics_setting").(*perf_metrics_setting.PerfMetricsSetting)
-	previousPerfEnabled := perfSetting.Enabled
-	perfSetting.Enabled = false
-	t.Cleanup(func() { perfSetting.Enabled = previousPerfEnabled })
+	disableRetryTestMetrics(t)
 	db := setupResponsesWebSocketHandlerTest(t)
 	affinity := operation_setting.GetChannelAffinitySetting()
 	previousAffinity, previousCount := *affinity, constant.CountToken
@@ -758,6 +760,7 @@ func TestRequestPolicyRoutingDatabaseMatrix(t *testing.T) {
 }
 
 func TestRelayOpenAIRateRecovery(t *testing.T) {
+	disableRetryTestMetrics(t)
 	require.NoError(t, i18n.Init())
 	db := setupResponsesWebSocketHandlerTest(t)
 	service.InitHttpClient()

@@ -44,14 +44,16 @@ for i, key in ipairs({org .. ':rpm', org .. ':tpm', project .. ':tpm'}) do
 end
 local cooldown = org .. ':cooldown'
 if cost == 0 then
+    if ARGV[13] == 'project' then cooldown = project .. ':cooldown' end
     local delay = tonumber(ARGV[3])
     if delay > 0 and now + delay > tonumber(redis.call('GET', cooldown) or 0) then
         redis.call('SET', cooldown, now + delay, 'PX', delay)
     end
     return 0
 end
-wait = math.max(wait, tonumber(redis.call('GET', cooldown) or 0) - now)
-if wait == 0 then
+local blocks = redis.call('MGET', cooldown, project .. ':cooldown')
+wait = math.max(wait, tonumber(blocks[1] or 0) - now, tonumber(blocks[2] or 0) - now)
+if wait == 0 and ARGV[3] ~= 'probe' then
     for key, left in pairs(pending) do
         redis.call('HSET', key, 'left', left, 'at', now)
         redis.call('HDEL', key, 'reset')

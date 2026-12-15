@@ -315,7 +315,6 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		RequestPath: c.Request.URL.Path,
 		Retry:       common.GetPointer(0),
 	}
-	service.RequestPolicy(c).TrackOpenAIRetries(retryParam)
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 

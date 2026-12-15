@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -58,54 +59,102 @@ func openAILimitKind(err *types.NewAPIError) string {
 var rateLimitLua string
 var openAIBudgets = redis.NewScript(rateLimitLua)
 
+type poolRejection struct {
+	until    time.Time
+	attempts int
+}
+
 type openAIRateState struct {
 	keys       []string
 	scope      string
 	retryAfter time.Duration
 	headers    http.Header
 	waited     time.Duration
-	rejected   map[string]time.Time
-	retries    int
-	retry      *RetryParam
+	rejected   map[string]poolRejection
+
+	retry *RetryParam
 }
 
 func rateKey(scope, id string) string {
 	return fmt.Sprintf("openai:rate:%x", sha256.Sum256([]byte(scope+"/"+id)))
 }
 
+func openAIRateKeys(scope, credential, organization, projectID string) []string {
+	key := rateKey(scope, "key/"+credential)
+	org, project := key, key+":project"
+	if organization != "" {
+		org = rateKey(scope, "org/"+organization)
+	}
+	if projectID != "" {
+		project = rateKey(scope, "project/"+projectID)
+	}
+	return []string{org, key, project}
+}
+
+// Only re-read rewritten requests. The replay cursor leaves the outbound body intact.
+func openAIWireRequest(req *http.Request) (dto.Request, string) {
+	body, err := req.GetBody()
+	if err != nil {
+		return nil, ""
+	}
+	defer body.Close()
+	if strings.HasSuffix(req.URL.Path, "/responses") {
+		var request dto.OpenAIResponsesRequest
+		if common.DecodeJson(body, &request) == nil {
+			return &request, request.Model
+		}
+	} else {
+		var request dto.GeneralOpenAIRequest
+		if common.DecodeJson(body, &request) == nil {
+			return &request, request.Model
+		}
+	}
+	return nil, ""
+}
+
 func AdmitOpenAI(c *gin.Context, info *relaycommon.RelayInfo, req *http.Request) *types.NewAPIError {
 	if info.GetChannelType() != constant.ChannelTypeOpenAI || info.IsChannelTest || info.UpstreamModelName == "" || info.ApiKey == "" {
 		return nil
 	}
+	switch info.Request.(type) {
+	case *dto.GeneralOpenAIRequest, *dto.OpenAIResponsesRequest:
+	default:
+		return nil
+	}
+	payload, modelName := info.Request, info.UpstreamModelName
+	input := info.GetEstimatePromptTokens()
+	if req.GetBody != nil && (len(info.ParamOverride) > 0 || len(info.RequestPluginSteps) > 0) {
+		if wire, name := openAIWireRequest(req); wire != nil && name != "" {
+			payload, modelName = wire, name
+			input = tokenkit.Estimate(name, wire.GetTokenCountMeta().CombineText)
+		}
+	}
 	var output uint
-	switch request := info.Request.(type) {
+	switch request := payload.(type) {
 	case *dto.GeneralOpenAIRequest:
 		output = request.GetMaxTokens()
 	case *dto.OpenAIResponsesRequest:
 		if request.MaxOutputTokens != nil {
 			output = *request.MaxOutputTokens
 		}
-	default:
-		return nil
 	}
 	state := &RequestPolicy(c).rate
-	state.scope = req.URL.Host + "/" + info.UpstreamModelName
-	key := rateKey(state.scope, "key/"+info.ApiKey)
-	org, project := key, key+":project"
-	if info.Organization != "" {
-		org = rateKey(state.scope, "org/"+info.Organization)
+	state.scope = req.URL.Host + "/" + modelName
+	credential := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+	if credential == "" {
+		credential = info.ApiKey
 	}
-	if id := req.Header.Get("OpenAI-Project"); id != "" {
-		project = rateKey(state.scope, "project/"+id)
-	}
-	state.keys = []string{org, key, project}
-	until, rejected := state.rejected[org]
-	if rejected && until.IsZero() {
+	state.keys = openAIRateKeys(state.scope, credential, req.Header.Get("OpenAI-Organization"), req.Header.Get("OpenAI-Project"))
+	refusal, rejected := state.rejection(state.keys)
+	if rejected && refusal.until.IsZero() {
 		return rateAdmissionError(rateTooLarge)
 	}
-	input := info.GetEstimatePromptTokens()
+	if refusal.attempts >= 2 {
+		state.retryAfter = max(time.Second, time.Until(refusal.until))
+		return rateAdmissionError(rateTemporary)
+	}
 	if input == 0 && !constant.CountToken && common.RedisEnabled && common.RDB != nil {
-		input = tokenkit.Estimate(info.UpstreamModelName, info.Request.GetTokenCountMeta().CombineText)
+		input = tokenkit.Estimate(modelName, payload.GetTokenCountMeta().CombineText)
 	}
 	cost := max(uint(max(input, 1)), output)
 	ctx := c.Request.Context()
@@ -113,7 +162,7 @@ func AdmitOpenAI(c *gin.Context, info *relaycommon.RelayInfo, req *http.Request)
 		if ctx.Err() != nil {
 			return types.NewError(ctx.Err(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 		}
-		delay := time.Until(until)
+		delay := time.Until(refusal.until)
 		if delay <= 0 && common.RedisEnabled && common.RDB != nil {
 			ms, err := openAIBudgets.Run(ctx, common.RDB, state.keys, cost, "").Int64()
 			if err != nil {
@@ -121,7 +170,7 @@ func AdmitOpenAI(c *gin.Context, info *relaycommon.RelayInfo, req *http.Request)
 					return types.NewError(ctx.Err(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 				}
 				// A failed forecast must not take the upstream offline.
-				logger.LogWarn(c, "OpenAI rate forecast unavailable")
+				logger.LogWarn(c, common.LogText("OpenAI rate forecast unavailable"))
 				return nil
 			}
 			if ms < 0 {
@@ -134,7 +183,7 @@ func AdmitOpenAI(c *gin.Context, info *relaycommon.RelayInfo, req *http.Request)
 			return nil
 		}
 		state.retryAfter = delay
-		if delay > 5*time.Second-state.waited || c.Writer.Written() || state.hasAlternative(c, info) {
+		if delay > 5*time.Second-state.waited || c.Writer.Written() || state.hasAlternative(c, info, cost) {
 			return rateAdmissionError(rateTemporary)
 		}
 		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= delay {
@@ -163,25 +212,88 @@ func rateAdmissionError(kind string) *types.NewAPIError {
 	return types.NewErrorWithStatusCode(errors.New(kind), types.ErrorCode(kind), http.StatusTooManyRequests)
 }
 
-func (state *openAIRateState) hasAlternative(c *gin.Context, info *relaycommon.RelayInfo) bool {
+func (state *openAIRateState) rejection(keys []string) (poolRejection, bool) {
+	org, ok := state.rejected[keys[0]]
+	project, hasProject := state.rejected[keys[2]]
+	if !ok {
+		return project, hasProject
+	}
+	if hasProject && !org.until.IsZero() {
+		org.attempts = max(org.attempts, project.attempts)
+		if project.until.After(org.until) {
+			org.until = project.until
+		}
+	}
+	return org, true
+}
+
+func (state *openAIRateState) ready(c *gin.Context, keys []string, cost uint) bool {
+	if r, rejected := state.rejection(keys); rejected && (r.attempts >= 2 || r.until.IsZero() || time.Now().Before(r.until)) {
+		return false
+	}
+	if !common.RedisEnabled || common.RDB == nil {
+		return true
+	}
+	ms, err := openAIBudgets.Run(c.Request.Context(), common.RDB, keys, cost, "", "probe").Int64()
+	return err == nil && ms == 0
+}
+
+func (state *openAIRateState) hasAlternative(c *gin.Context, info *relaycommon.RelayInfo, cost uint) bool {
 	p := state.retry
 	if p == nil || !ShouldRetryRelayError(c, rateAdmissionError(rateTemporary), 1) {
 		return false
 	}
-	if info.ChannelIsMultiKey && info.Organization == "" && RequestPolicy(c).Attempts == 1 {
+	if info.ChannelIsMultiKey && state.keys[0] == state.keys[1] && RequestPolicy(c).Attempts == 1 {
 		v, _ := c.Get("selected_multi_key_channel")
 		if ch, ok := v.(*model.Channel); ok && ch.ChannelInfo.MultiKeyRetries > 0 {
-			_, _, available := ch.SelectUntriedKey("", map[[32]byte]struct{}{sha256.Sum256([]byte(info.ApiKey)): {}})
+			key, _, available := ch.SelectUntriedKey("", map[[32]byte]struct{}{sha256.Sum256([]byte(info.ApiKey)): {}})
 			if available {
-				return true
+				return state.ready(c, openAIRateKeys(state.scope, key, "", ""), cost)
 			}
 		}
 	}
 	if p.GetRetry() >= common.RetryTimes {
 		return false
 	}
-	candidate, err := model.GetRandomSatisfiedChannelWithSelection(info.UsingGroup, p.ModelName, 0, p.RequestPath, false, retryExcludedChannelIDs(p), channelSelectionFilters(c))
-	return err == nil && candidate != nil
+	var candidate *model.Channel
+	var err error
+	if p.TokenGroup == "auto" && common.GetContextKeyBool(c, constant.ContextKeyTokenCrossGroupRetry) {
+		groups := GetRequestAutoGroups(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup))
+		candidate, _, _, err = selectRetryCandidateAcrossGroups(p, groups, common.GetContextKeyInt(c, constant.ContextKeyAutoGroupIndex))
+	} else {
+		candidate, err = model.GetRandomSatisfiedChannelWithSelection(info.UsingGroup, p.ModelName, 0, p.RequestPath, false, retryExcludedChannelIDs(p), channelSelectionFilters(c))
+	}
+	if err != nil || candidate == nil {
+		return false
+	}
+	if candidate.Type != constant.ChannelTypeOpenAI {
+		return true
+	}
+	// An override can change both the account and the cost. Keep the known short wait.
+	if len(candidate.GetHeaderOverride()) > 0 || len(candidate.GetParamOverride()) > 0 || candidate.GetModelMapping() != "" && candidate.GetModelMapping() != "{}" {
+		return false
+	}
+	base := candidate.GetBaseURL()
+	if base == "" {
+		base = constant.GetChannelBaseURL(candidate.Type)
+	}
+	endpoint, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	key := candidate.Key
+	if candidate.ChannelInfo.IsMultiKey {
+		var ok bool
+		key, _, ok = candidate.SelectUntriedKey(channelAffinityKeySeed(c), nil)
+		if !ok {
+			return false
+		}
+	}
+	org := ""
+	if candidate.OpenAIOrganization != nil {
+		org = *candidate.OpenAIOrganization
+	}
+	return state.ready(c, openAIRateKeys(endpoint.Host+"/"+p.ModelName, key, org, ""), cost)
 }
 
 func ObserveOpenAIHeaders(c *gin.Context, resp *http.Response) {
@@ -191,11 +303,11 @@ func ObserveOpenAIHeaders(c *gin.Context, resp *http.Response) {
 	}
 	state.headers = resp.Header
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		state.update(c, resp.Header)
+		state.update(c, resp.Header, false)
 	}
 }
 
-func (state *openAIRateState) update(c *gin.Context, h http.Header) {
+func (state *openAIRateState) update(c *gin.Context, h http.Header, projectOnly bool) {
 	if len(state.keys) == 0 || !common.RedisEnabled || common.RDB == nil {
 		return
 	}
@@ -215,16 +327,18 @@ func (state *openAIRateState) update(c *gin.Context, h http.Header) {
 		changed = changed || limit > 0
 		args = append(args, limit, remaining, reset.Milliseconds())
 	}
-	if changed {
-		if err := openAIBudgets.Run(c.Request.Context(), common.RDB, state.keys, args...).Err(); err != nil && c.Request.Context().Err() == nil {
-			logger.LogWarn(c, "OpenAI rate feedback unavailable")
-		}
+	if !changed {
+		return
+	}
+	if projectOnly {
+		args = append(args, "project")
+	}
+	if err := openAIBudgets.Run(c.Request.Context(), common.RDB, state.keys, args...).Err(); err != nil && c.Request.Context().Err() == nil {
+		logger.LogWarn(c, common.LogText("OpenAI rate feedback unavailable"))
 	}
 }
 
 var rateTPMLimit = regexp.MustCompile("(?i)limit +([0-9]+),? +requested +([0-9]+)")
-
-func (s *RequestPolicyState) TrackOpenAIRetries(p *RetryParam) { s.rate.retry = p }
 
 func IsOpenAIRateError(c *gin.Context, err *types.NewAPIError) bool {
 	if c == nil || err == nil || c.GetInt("channel_type") != constant.ChannelTypeOpenAI {
@@ -250,14 +364,15 @@ func RecordOpenAIRateFailure(c *gin.Context, err *types.NewAPIError) {
 		return
 	}
 	if state.rejected == nil {
-		state.rejected = make(map[string]time.Time)
+		state.rejected = make(map[string]poolRejection)
 	}
-	if _, alreadyRejected := state.rejected[state.keys[0]]; alreadyRejected || c.Writer.Written() || c.Request.Context().Err() != nil {
+	if c.Writer.Written() || c.Request.Context().Err() != nil {
 		types.ErrOptionWithSkipRetry()(err)
 	}
 	h := state.headers
+	projectOnly := kind == rateTemporary && h.Get("X-RateLimit-Remaining-Project-Tokens") == "0" && h.Get("X-RateLimit-Remaining-Tokens") != "0" && h.Get("X-RateLimit-Remaining-Requests") != "0"
 	if kind == rateTooLarge {
-		state.rejected[state.keys[0]] = time.Time{}
+		state.rejected[state.keys[0]] = poolRejection{}
 		if match := rateTPMLimit.FindStringSubmatch(err.Error()); match != nil && h.Get("X-RateLimit-Remaining-Tokens") == "" {
 			h = h.Clone()
 			if h == nil {
@@ -267,7 +382,12 @@ func RecordOpenAIRateFailure(c *gin.Context, err *types.NewAPIError) {
 			h.Set("X-RateLimit-Remaining-Tokens", match[1])
 		}
 	} else {
-		state.retries++
+		pool := state.keys[0]
+		if projectOnly {
+			pool = state.keys[2]
+		}
+		refusal := state.rejected[pool]
+		refusal.attempts++
 		delay := time.Duration(0)
 		raw := h.Get("Retry-After")
 		if seconds, e := strconv.ParseUint(raw, 10, 32); e == nil {
@@ -285,10 +405,11 @@ func RecordOpenAIRateFailure(c *gin.Context, err *types.NewAPIError) {
 			}
 		}
 		if delay <= 0 {
-			delay = (250 * time.Millisecond << min(state.retries-1, 4)) + rand.N(250*time.Millisecond)
+			delay = (250 * time.Millisecond << min(refusal.attempts-1, 4)) + rand.N(250*time.Millisecond)
 		}
 		state.retryAfter = min(delay, 24*time.Hour)
-		state.rejected[state.keys[0]] = time.Now().Add(state.retryAfter)
+		refusal.until = time.Now().Add(state.retryAfter)
+		state.rejected[pool] = refusal
 	}
-	state.update(c, h)
+	state.update(c, h, projectOnly)
 }
