@@ -176,7 +176,7 @@ func ProcessChannelFailure(c *gin.Context, channelError types.ChannelError, err 
 	if c != nil && c.Request != nil && c.GetHeader(common.QualityInspectionHeader) != "" {
 		return
 	}
-	if ShouldDisableChannel(err) && channelError.AutoBan {
+	if ShouldDisableChannel(err, channelError.ChannelType) && channelError.AutoBan {
 		reason := err.MaskSensitiveErrorWithStatusCode(upstreamURLs...)
 		gopool.Go(func() {
 			DisableChannel(channelError, reason)

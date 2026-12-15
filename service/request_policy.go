@@ -32,15 +32,16 @@ type PolicyEvent struct {
 	ErrorCode    string         `json:"error_code,omitempty"`
 	ErrorSource  string         `json:"error_source,omitempty"`
 	FailureScope string         `json:"failure_scope,omitempty"`
+	WaitMS       int64          `json:"wait_ms,omitempty"`
 	ElapsedMS    int64          `json:"elapsed_ms"`
 	Decision     PolicyDecision `json:"decision"`
 	Health       string         `json:"health,omitempty"`
 }
 
 // RequestPolicyState records how one request was routed so administrators can
-// read the decision flow in the log details. Channel selection and the retry
-// decision stay in the relay flows; this state only records them.
+// read the decision flow in the log details. Rate budgets span all attempts.
 type RequestPolicyState struct {
+	rate              openAIRateState
 	FinalLogged       bool
 	StartedAt         time.Time
 	Attempts          int
@@ -90,6 +91,7 @@ func (s *RequestPolicyState) Events() []PolicyEvent {
 }
 
 func (s *RequestPolicyState) BeginAttempt(channel *model.Channel, group string) {
+	s.rate.keys, s.rate.headers, s.rate.retryAfter = nil, nil, 0
 	s.Attempts++
 	s.Successful = false
 	s.OutcomeRecorded = false
@@ -144,7 +146,7 @@ func RecordPolicyFailure(c *gin.Context, channelID int, err *types.NewAPIError, 
 	}
 	state.AddEvent(event)
 	event.Decision, event.Health = decision, "unchanged"
-	if c.GetBool("auto_ban") && ShouldDisableChannel(err) {
+	if c.GetBool("auto_ban") && ShouldDisableChannel(err, c.GetInt("channel_type")) {
 		event.Health = "channel_disable_requested"
 		if common.GetContextKeyBool(c, constant.ContextKeyChannelIsMultiKey) {
 			event.Health = "key_disable_requested"

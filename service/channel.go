@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -77,7 +78,7 @@ func EnableChannel(channelId int, usingKey string, channelName string) {
 	}
 }
 
-func ShouldDisableChannel(err *types.NewAPIError) bool {
+func ShouldDisableChannel(err *types.NewAPIError, channelType int) bool {
 	if !common.AutomaticDisableChannelEnabled {
 		return false
 	}
@@ -94,7 +95,7 @@ func ShouldDisableChannel(err *types.NewAPIError) bool {
 	case "local":
 		return false
 	}
-	if types.IsSkipRetryError(err) {
+	if types.IsSkipRetryError(err) || (channelType == constant.ChannelTypeOpenAI && openAILimitKind(err) != "") {
 		return false
 	}
 	if operation_setting.ShouldDisableByStatusCode(err.StatusCode) {

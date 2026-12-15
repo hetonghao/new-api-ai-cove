@@ -221,6 +221,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				writeRelayStreamError(c, relayFormat, newAPIError)
 				return
 			}
+			if seconds := service.OpenAIRetryAfter(c, newAPIError); seconds > 0 {
+				c.Header("Retry-After", strconv.Itoa(seconds))
+			}
 			publicError := service.PublicRelayError(c, newAPIError)
 			publicError.SetMessage(common.MessageWithRequestId(publicError.Error(), requestId))
 			if relayFormat != types.RelayFormatOpenAIRealtime {
@@ -324,7 +327,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
-			newAPIError = channelErr
+			if channelErr.GetErrorCode() != types.ErrorCodeGetChannelFailed || !service.IsOpenAIRateError(c, newAPIError) {
+				newAPIError = channelErr
+			}
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
@@ -382,6 +387,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.LastError = newAPIError
 		service.RecordRelayAttemptError(c, newAPIError)
 
+		service.RecordOpenAIRateFailure(c, newAPIError)
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
 		decision = retryParam.PlanKeyRetry(channel, newAPIError, decision)
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
