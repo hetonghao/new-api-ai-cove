@@ -8926,7 +8926,7 @@
     "Could not read the session JSON": "Could not read the session JSON",
     "Devin account disabled": "Devin account disabled",
     "Devin account enabled": "Devin account enabled",
-    "Devin account": "Devin account",
+    "ChatGPT account": "Tài khoản ChatGPT",
     "Remove {{email}}": "Remove {{email}}",
     "Remove this account?": "Remove this account?",
     "CPA no longer lists its Devin account. This deletes the stored session, the OpenAI key, the saved readings and the reset policy for {{email}}. CPA credentials are not touched.": "CPA no longer lists its Devin account. This deletes the stored session, the OpenAI key, the saved readings and the reset policy for {{email}}. CPA credentials are not touched.",

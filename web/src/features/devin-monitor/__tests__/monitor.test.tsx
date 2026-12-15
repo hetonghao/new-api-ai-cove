@@ -149,7 +149,9 @@ describe('devin monitor', () => {
     const settings = await screen.findByRole('button', {
       name: 'Subscription channel for busy@example.com',
     })
-    expect(screen.getByText('busy@example.com')).not.toHaveAttribute('tabindex')
+    expect(screen.getByText('Devin@example.com')).not.toHaveAttribute(
+      'tabindex'
+    )
     await user.click(settings)
     const input = await screen.findByRole('textbox', { name: 'Remark' })
     const save = screen.getByRole('button', { name: 'Save' })
@@ -162,7 +164,7 @@ describe('devin monitor', () => {
       { url, body: { email: 'devin@example.com', remark: 'Renewal pending' } },
     ])
     await user.keyboard('{Escape}')
-    const name = screen.getByText('busy@example.com')
+    const name = screen.getByText('Devin@example.com')
     await user.hover(name)
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Renewal pending'
@@ -179,12 +181,50 @@ describe('devin monitor', () => {
       body: { email: 'devin@example.com', remark: '' },
     })
     await user.keyboard('{Escape}')
-    expect(screen.getByText('busy@example.com')).not.toHaveAttribute('tabindex')
+    expect(screen.getByText('Devin@example.com')).not.toHaveAttribute(
+      'tabindex'
+    )
     const unpaired = screen.getByText('orphan@example.com')
     await user.hover(unpaired)
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Unpaired note'
     )
+  })
+
+  it('leads with Devin and separates API funds from credits and empty reset cards', async () => {
+    serveState({
+      ...SNAPSHOT,
+      accounts: [
+        {
+          ...SNAPSHOT.accounts[0],
+          devin_email: 'devin@example.com',
+          cards: [],
+          api_balance: {
+            limit_usd: 100,
+            spent_usd: 51.77,
+            remaining_usd: 48.23,
+            cycle_start_at: SNAPSHOT.collected_at,
+            cycle_end_at: SNAPSHOT.collected_at + 86400,
+            observed_at_ms: SNAPSHOT.collected_at * 1000,
+          },
+        },
+      ],
+    })
+    renderMonitor()
+    expect(
+      await screen.findByRole('heading', { name: 'devin@example.com' })
+    ).toBeVisible()
+    expect(screen.getByText('ChatGPT account: busy@example.com')).toBeVisible()
+    const apiBalance = screen.getByRole('button', {
+      name: 'OpenAI API balance · busy@example.com',
+    })
+    expect(apiBalance).toHaveTextContent('48.23')
+    expect(screen.getByText('API').nextElementSibling).toContainElement(
+      apiBalance
+    )
+    expect(
+      screen.getByText('Reset cards').nextElementSibling
+    ).toHaveTextContent(/^-$/)
   })
 
   it('dismisses only the selected renewal after confirmation and warns again next cycle', async () => {

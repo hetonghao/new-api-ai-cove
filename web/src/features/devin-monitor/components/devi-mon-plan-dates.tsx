@@ -131,16 +131,18 @@ export function DeviMonSubscriptionDates(props: {
           </div>
         )
       }
-      className='space-y-1 text-xs leading-relaxed'
+      className='space-y-0.5 text-xs leading-relaxed'
       triggerClassName='text-muted-foreground w-auto border-0 py-0 text-xs underline decoration-dotted underline-offset-4'
       afterTrigger={subscriptions.map((item) => (
-        <div key={item.service}>
-          <div className='flex items-baseline gap-1.5'>
-            <span className='font-medium'>{item.service}</span>
+        <div key={item.service} className='flex flex-wrap items-center gap-x-2'>
+          <div className={grouped ? 'flex w-36 items-center gap-1.5' : 'flex'}>
+            <span className='w-13 shrink-0 font-medium'>{item.service}</span>
             {item.card && (
-              <span className='text-muted-foreground inline-flex min-w-0 items-center gap-1 wrap-anywhere'>
+              <span className='text-muted-foreground inline-flex min-w-0 items-center gap-1'>
                 <CreditCard className='size-3 shrink-0' aria-hidden />
-                {item.card}
+                <span className='truncate' title={item.card}>
+                  {item.card}
+                </span>
               </span>
             )}
           </div>

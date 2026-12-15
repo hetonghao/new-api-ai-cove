@@ -8926,7 +8926,7 @@
     "Could not read the session JSON": "無法讀取工作階段 JSON",
     "Devin account disabled": "已停用 Devin 帳號",
     "Devin account enabled": "已啟用 Devin 帳號",
-    "Devin account": "Devin 帳號",
+    "ChatGPT account": "ChatGPT 帳號",
     "Remove {{email}}": "移除 {{email}}",
     "Remove this account?": "移除這個帳號？",
     "CPA no longer lists its Devin account. This deletes the stored session, the OpenAI key, the saved readings and the reset policy for {{email}}. CPA credentials are not touched.": "CPA 已不再列出它的 Devin 帳號。這會刪除 {{email}} 的已儲存工作階段、OpenAI 金鑰、已儲存讀數和重置策略，不會改動 CPA 憑證。",

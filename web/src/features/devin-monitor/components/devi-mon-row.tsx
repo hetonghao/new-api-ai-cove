@@ -105,13 +105,13 @@ export function DeviMonRow({
     <li className='grid min-w-0 gap-x-5 gap-y-1.5 px-3 py-2.5 sm:px-4 @3xl/accounts:grid-cols-[minmax(0,1fr)_auto]'>
       <div className='col-start-1 row-start-1 flex min-w-0 flex-wrap items-baseline gap-x-2 self-center'>
         <h3 className='min-w-0 text-sm font-semibold [overflow-wrap:anywhere]'>
-          <DeviMonAccountName email={account.email} remark={remark} />
+          <DeviMonAccountName email={devinEmail} remark={remark} />
         </h3>
         <DeviMonPlanTierBadge planType={account.plan_type} />
         {bound && (
           <span className='text-muted-foreground min-w-0 text-xs [overflow-wrap:anywhere]'>
-            {t('Devin account')}:{' '}
-            <DeviMonAccountName email={devinEmail} remark={remark} />
+            {t('ChatGPT account')}:{' '}
+            <DeviMonAccountName email={account.email} remark={remark} />
           </span>
         )}
       </div>
@@ -142,8 +142,8 @@ export function DeviMonRow({
         )}
       </div>
       <div className='@container/reading min-w-0 @3xl/accounts:col-start-1 @3xl/accounts:row-start-2'>
-        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[25rem]/reading:grid-cols-[minmax(0,1fr)_12rem] @min-[40rem]/reading:grid-cols-[minmax(0,1fr)_12rem_16.5rem]'>
-          <div className='min-w-0 space-y-1'>
+        <div className='grid min-w-0 items-start gap-x-4 gap-y-2 @min-[32rem]/reading:grid-cols-[minmax(0,1fr)_12rem] @min-[46rem]/reading:grid-cols-[minmax(0,1fr)_20rem_12rem] @min-[62rem]/reading:grid-cols-[minmax(0,1fr)_20rem_16.5rem]'>
+          <div className='col-span-full min-w-0 space-y-1 @min-[46rem]/reading:col-span-1'>
             <DeviMonAccountSettings
               email={account.email}
               remark={remark}
@@ -204,31 +204,31 @@ export function DeviMonRow({
             devinPlanEndsAt={account.devin_quota?.plan_ends_at}
             now={now}
           />
-          <div className='col-span-full min-w-0 @min-[40rem]/reading:col-span-1'>
-            <dl className='grid min-w-0 grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-xs leading-relaxed wrap-anywhere tabular-nums'>
-              <dt className='text-muted-foreground'>{t('Credits')}</dt>
-              <dd className='min-w-0' title={balance || undefined}>
-                {balanceText}
-                {account.api_balance && (
-                  <>
-                    {' · '}
-                    <DeviMonAPIBalanceValue
-                      balance={account.api_balance}
-                      email={account.email}
-                    />
-                  </>
-                )}
-              </dd>
-              <dt className='text-muted-foreground'>{t('Reset cards')}</dt>
-              <dd className='min-w-0'>
-                <DeviMonResetCards
-                  cards={account.cards}
-                  email={account.email}
-                  hasError={Boolean(account.error)}
-                />
-              </dd>
-            </dl>
-          </div>
+          <dl className='grid min-w-0 grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-xs leading-relaxed wrap-anywhere tabular-nums'>
+            <dt className='text-muted-foreground'>{t('Credits')}</dt>
+            <dd className='min-w-0' title={balance || undefined}>
+              {balanceText}
+            </dd>
+            {account.api_balance && (
+              <>
+                <dt className='text-muted-foreground'>{t('API')}</dt>
+                <dd className='min-w-0'>
+                  <DeviMonAPIBalanceValue
+                    balance={account.api_balance}
+                    email={account.email}
+                  />
+                </dd>
+              </>
+            )}
+            <dt className='text-muted-foreground'>{t('Reset cards')}</dt>
+            <dd className='min-w-0'>
+              <DeviMonResetCards
+                cards={account.cards}
+                email={account.email}
+                hasError={Boolean(account.error)}
+              />
+            </dd>
+          </dl>
         </div>
       </div>
     </li>

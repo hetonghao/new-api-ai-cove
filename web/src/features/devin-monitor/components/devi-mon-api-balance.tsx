@@ -53,8 +53,6 @@ function SpendList(props: {
   )
 }
 
-// The balance sits inside the Credits value so it adds no row of its own; the
-// hover panel carries the cycle window and the spend breakdown.
 export function DeviMonAPIBalanceValue(props: {
   readonly balance: DeviMonAPIBalance
   readonly email: string
@@ -162,13 +160,11 @@ export function DeviMonAPIBalanceValue(props: {
         </>
       }
       className='inline-block w-auto align-baseline'
-      // border-0: the button's transparent 1px border would add 2px to the
-      // Credits row, which must stay the height of a plain text line.
-      triggerClassName='h-auto w-auto border-0 px-0 py-0 text-xs leading-relaxed font-normal text-muted-foreground hover:text-foreground'
+      triggerClassName='text-foreground h-auto w-auto border-0 px-0 py-0 text-xs leading-relaxed font-normal'
       contentClassName='w-80 max-w-[min(var(--available-width),calc(100vw-2rem))]'
     >
       <span className='whitespace-nowrap tabular-nums'>
-        {t('API')} {usd(balance.remaining_usd)}
+        {usd(balance.remaining_usd)}
       </span>
     </QuotaDetailsPopover>
   )

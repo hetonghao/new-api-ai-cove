@@ -85,7 +85,7 @@ export function DeviMonResetCards({
   readonly hasError: boolean
 }) {
   const { t } = useTranslation()
-  if (!cards.length) return hasError ? t('Not provided') : t('None')
+  if (!cards.length) return hasError ? t('Not provided') : '-'
   const extra = cards.slice(2)
   const moreLabel = `${t('Reset cards')} · ${t('More')} (${extra.length}) · ${email}`
   return (

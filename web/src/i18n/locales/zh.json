@@ -8926,7 +8926,7 @@
     "Could not read the session JSON": "无法读取会话 JSON",
     "Devin account disabled": "已禁用 Devin 账号",
     "Devin account enabled": "已启用 Devin 账号",
-    "Devin account": "Devin 账号",
+    "ChatGPT account": "ChatGPT 账号",
     "Remove {{email}}": "移除 {{email}}",
     "Remove this account?": "移除这个账号？",
     "CPA no longer lists its Devin account. This deletes the stored session, the OpenAI key, the saved readings and the reset policy for {{email}}. CPA credentials are not touched.": "CPA 已不再列出它的 Devin 账号。这会删除 {{email}} 的已存会话、OpenAI 密钥、已保存读数和重置策略，不会改动 CPA 凭据。",
