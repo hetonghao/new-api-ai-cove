@@ -22,6 +22,8 @@ For commercial licensing, please contact support@quantumnous.com
 export type PlanTier = {
   readonly key: string
   readonly label: string
+  // The plan's weekly multiplier, matching the backend's deviMonTiers.
+  readonly weight: number
   // One tint per plan, built from the theme's own colour tokens.
   readonly className: string
 }
@@ -30,16 +32,19 @@ const PLAN_TIERS: Record<string, PlanTier> = {
   prolite: {
     key: 'prolite',
     label: 'Pro 100',
+    weight: 10,
     className: 'border-info/40 bg-info/10 text-info',
   },
   pro: {
     key: 'pro',
     label: 'Pro 200',
+    weight: 20,
     className: 'border-success/40 bg-success/10 text-success',
   },
   promax: {
     key: 'promax',
     label: 'Pro 500',
+    weight: 50,
     className: 'border-warning/40 bg-warning/10 text-warning',
   },
 }

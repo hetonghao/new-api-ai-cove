@@ -38,6 +38,7 @@ import {
   getDeviMonSettlementSummary,
   monitorReadOptions,
 } from '../api'
+import { planTierFor } from '../lib/plan-tier'
 import type { DeviMonAccount } from '../types'
 import {
   formatUnitPrice,
@@ -72,16 +73,24 @@ export function DeviMonWeeklyQuota(props: {
     if (next && summary.isStale) void summary.refetch()
   }
 
-  let totalUsed = 0
-  let count = 0
+  let weightedUsed = 0
+  let weight = 0
+  let tierUnknown = false
   let nextReset:
     | { readonly seconds: number; readonly email: string }
     | undefined
 
   for (const account of props.accounts) {
     if (account.used_percent !== null) {
-      totalUsed += Math.min(account.used_percent, 100)
-      count += 1
+      const tier = planTierFor(account.plan_type)
+      if (!tier) {
+        // A reading without a known tier cannot be weighted, so the aggregate
+        // stays unknown instead of presenting an unweighted mix as equivalent.
+        tierUnknown = true
+      } else {
+        weightedUsed += Math.min(account.used_percent, 100) * tier.weight
+        weight += tier.weight
+      }
     }
     const resetAt = account.reset_at
     if (resetAt === null || resetAt * 1000 <= props.now) continue
@@ -94,8 +103,7 @@ export function DeviMonWeeklyQuota(props: {
   // expired, so it reads pending instead of flashing the old amount. A failed
   // revalidation of a stale view cannot prove the amount is still valid either,
   // so it stays pending until a later open succeeds.
-  const unproven =
-    summary.isFetching || (summary.isError && summary.isStale)
+  const unproven = summary.isFetching || (summary.isError && summary.isStale)
   const data = unproven ? undefined : summary.data
   const weeklyPrice = data
     ? observedPrice(data.weekly_price_source, data.usd_per_weekly_point)
@@ -157,7 +165,8 @@ export function DeviMonWeeklyQuota(props: {
           resetAccount={nextReset?.email}
           window={{
             status: 'ok',
-            used_percent: count > 0 ? totalUsed / count : null,
+            used_percent:
+              tierUnknown || weight === 0 ? null : weightedUsed / weight,
             resets_at: unixSecondsToIso(nextReset?.seconds),
           }}
         />

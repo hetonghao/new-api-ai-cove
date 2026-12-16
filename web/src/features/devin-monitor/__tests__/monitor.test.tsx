@@ -405,7 +405,7 @@ describe('devin monitor', () => {
     }
   )
 
-  it('averages the displayed weekly percentages and shows the nearest future reset on hover', async () => {
+  it('weights the displayed weekly percentages by plan tier and shows the nearest future reset on hover', async () => {
     const user = userEvent.setup()
     const now = SNAPSHOT.collected_at
     const nextReset = now + 8_220
@@ -417,18 +417,21 @@ describe('devin monitor', () => {
         {
           ...account,
           email: 'ahead@example.com',
+          plan_type: 'prolite',
           used_percent: 24,
           reset_at: now + 86_400,
         },
         {
           ...account,
           email: 'soonest@example.com',
+          plan_type: 'pro',
           used_percent: 59,
           reset_at: nextReset,
         },
         {
           ...account,
           email: 'spent@example.com',
+          plan_type: 'promax',
           used_percent: 107,
           reset_at: now - 1,
         },
@@ -451,7 +454,7 @@ describe('devin monitor', () => {
     )
     expect(summary.getByRole('progressbar')).toHaveAttribute(
       'aria-valuenow',
-      '39'
+      '19.75'
     )
     const countdown = summary.getByText(
       /2 hours 17 minutes, soonest@example\.com/
@@ -460,6 +463,34 @@ describe('devin monitor', () => {
       'datetime',
       new Date(nextReset * 1000).toISOString()
     )
+  })
+
+  it('leaves the weighted weekly average unknown when a reading has no known tier', async () => {
+    const user = userEvent.setup()
+    const account = SNAPSHOT.accounts[0]
+    serveState({
+      ...SNAPSHOT,
+      accounts: [
+        { ...account, email: 'known@example.com', used_percent: 20 },
+        {
+          ...account,
+          email: 'unreadable@example.com',
+          plan_type: '',
+          used_percent: 60,
+        },
+      ],
+    })
+    renderMonitor()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.hover(trigger)
+    const summary = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    expect(summary.getByText('Quota unknown')).toBeVisible()
+    expect(summary.queryByRole('progressbar')).toBeNull()
   })
 
   it('opens the weekly summary from the keyboard and leaves missing quota unknown', async () => {
