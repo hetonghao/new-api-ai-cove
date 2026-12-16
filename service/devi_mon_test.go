@@ -3,9 +3,12 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -390,4 +393,155 @@ func TestDeviMonCannotPublishUnpairedAccountsFromFailedInventory(t *testing.T) {
 	snapshot, err := collectDeviMon(context.Background(), nil, false)
 	require.ErrorContains(t, err, "cpa-pro-2: HTTP 502")
 	require.Nil(t, snapshot)
+}
+
+func TestDeviMonRetriesFailedAccountsOnceAfterTheWholeCollection(t *testing.T) {
+	truncate(t)
+	resetDeviMonChatGPTAccounts(t)
+	const (
+		broken = "broken@example.com"
+		flaky  = "flaky@example.com"
+		steady = "steady@example.com"
+		orphan = "orphan@example.com"
+	)
+	sessions := map[string]struct{ email, accountID string }{
+		"session-broken": {broken, "acct-broken"},
+		"session-flaky":  {flaky, "acct-flaky"},
+		"session-steady": {steady, "acct-steady"},
+	}
+	accountByID := map[string]string{
+		"acct-broken": broken,
+		"acct-flaky":  flaky,
+		"acct-steady": steady,
+	}
+	var mu sync.Mutex
+	var events []string
+	record := func(event string) {
+		mu.Lock()
+		events = append(events, event)
+		mu.Unlock()
+	}
+	var brokenSubscriptions, flakySubscriptions, steadySubscriptions, orphanRefresh atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/auth/session":
+			token, ok := strings.CutPrefix(r.Header.Get("Cookie"), "__Secure-next-auth.session-token=")
+			session, known := sessions[token]
+			if !ok || !known {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			raw, _ := common.Marshal(map[string]any{
+				"accessToken":  deviMonTestJWT(map[string]any{"exp": time.Now().Add(2 * time.Hour).Unix()}),
+				"sessionToken": token,
+				"expires":      "2027-02-25T08:49:22.981Z",
+				"user":         map[string]any{"email": session.email},
+				"account":      map[string]any{"id": session.accountID},
+			})
+			_, _ = w.Write(raw)
+		case "/v0/management/auth-files":
+			raw, _ := common.Marshal(map[string]any{"files": []any{
+				map[string]any{"email": orphan, "provider": "devin", "name": "orphan.json", "auth_index": "dev-orphan", "disabled": false},
+			}})
+			_, _ = w.Write(raw)
+		case "/v8/management/credentials/refresh":
+			var body map[string]string
+			if common.DecodeJson(r.Body, &body) != nil || body["name"] != "orphan.json" || body["auth_index"] != "dev-orphan" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			count := orphanRefresh.Add(1)
+			record(fmt.Sprintf("orphan:refresh:%d", count))
+			if count == 1 {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			raw, _ := common.Marshal(map[string]any{"ok": true, "auth": map[string]any{
+				"provider": "devin", "email": orphan, "name": "orphan.json", "auth_index": "dev-orphan",
+				"quota": map[string]any{
+					"observed_at": time.Now().UTC().Format(time.RFC3339Nano),
+					"signals":     map[string]string{"weekly_quota_remaining_percent": "82%"},
+				},
+			}})
+			_, _ = w.Write(raw)
+		case "/backend-api/wham/usage":
+			accountID := r.Header.Get("ChatGPT-Account-Id")
+			if accountByID[accountID] == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"account_id":%q,"plan_type":"pro","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25,"reset_at":1795865529}},"credits":{"balance":"100"}}`, accountID)
+		case "/backend-api/wham/rate-limit-reset-credits":
+			_, _ = w.Write([]byte(`{"credits":[]}`))
+		case "/backend-api/subscriptions":
+			accountID := r.Header.Get("ChatGPT-Account-Id")
+			switch accountID {
+			case "acct-broken":
+				count := brokenSubscriptions.Add(1)
+				record(fmt.Sprintf("broken:subscriptions:%d", count))
+				w.WriteHeader(http.StatusInternalServerError)
+			case "acct-flaky":
+				count := flakySubscriptions.Add(1)
+				record(fmt.Sprintf("flaky:subscriptions:%d", count))
+				if count == 1 {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				_, _ = w.Write([]byte(`{"active_until":"2027-01-14T15:27:21Z"}`))
+			case "acct-steady":
+				count := steadySubscriptions.Add(1)
+				record(fmt.Sprintf("steady:subscriptions:%d", count))
+				_, _ = w.Write([]byte(`{"active_until":"2027-01-14T06:37:31Z"}`))
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	t.Cleanup(deviMonReplaceBase(t, upstream.URL))
+	deviMonReplaceChatGPTTargets(t, upstream.URL)
+
+	ctx := context.Background()
+	for token, session := range sessions {
+		_, err := DeviMonSaveSession(ctx, deviMonSessionJSON(session.email, session.accountID, token), "")
+		require.NoError(t, err)
+	}
+	snapshot, err := collectDeviMon(ctx, nil, false)
+	require.NoError(t, err)
+	require.Len(t, snapshot.Accounts, 3)
+	require.Len(t, snapshot.UnpairedDevin, 1)
+	byEmail := make(map[string]DeviMonAccount, len(snapshot.Accounts))
+	for _, account := range snapshot.Accounts {
+		byEmail[account.Email] = account
+	}
+	assert.Equal(t, "subscription: HTTP 500", byEmail[broken].Error)
+	assert.EqualValues(t, 2, brokenSubscriptions.Load())
+	assert.Empty(t, byEmail[flaky].Error)
+	assert.Equal(t, "2027-01-14T15:27:21Z", byEmail[flaky].RenewAt)
+	assert.Equal(t, "live", byEmail[flaky].RenewSource)
+	assert.EqualValues(t, 2, flakySubscriptions.Load())
+	assert.Empty(t, byEmail[steady].Error)
+	assert.EqualValues(t, 1, steadySubscriptions.Load())
+	assert.Empty(t, snapshot.Errors)
+	orphanQuota := snapshot.UnpairedDevin[0].Quota
+	require.NotNil(t, orphanQuota)
+	assert.False(t, orphanQuota.RefreshFailed)
+	require.NotNil(t, orphanQuota.WeeklyRemaining)
+	assert.Equal(t, 82, *orphanQuota.WeeklyRemaining)
+	assert.EqualValues(t, 2, orphanRefresh.Load())
+	mu.Lock()
+	gotEvents := slices.Clone(events)
+	mu.Unlock()
+	assert.Equal(t, []string{
+		"broken:subscriptions:1",
+		"flaky:subscriptions:1",
+		"steady:subscriptions:1",
+		"orphan:refresh:1",
+		"broken:subscriptions:2",
+		"flaky:subscriptions:2",
+		"orphan:refresh:2",
+	}, gotEvents)
 }

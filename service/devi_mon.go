@@ -362,6 +362,14 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 		}
 		snapshot.settlementAccounts = make([]deviMonSettlementAccount, 0, len(codexAccounts))
 	}
+	type deviMonCollectedAccount struct {
+		file      map[string]any
+		devin     DeviMonDevin
+		paired    bool
+		account   DeviMonAccount
+		candidate *deviMonResetCandidate
+	}
+	collected := make([]deviMonCollectedAccount, 0, len(codexAccounts))
 	for i, file := range codexAccounts {
 		if i > 0 {
 			if err := waitDeviMonAccountGap(ctx); err != nil {
@@ -377,13 +385,74 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 			devin = DeviMonDevin{}
 		}
 		account, candidate := collectDeviMonAccount(ctx, key, file, devin)
+		collected = append(collected, deviMonCollectedAccount{file: file, devin: devin, paired: paired[devinKey] == 1, account: account, candidate: candidate})
+	}
+	sort.Slice(snapshot.UnpairedDevin, func(i, j int) bool {
+		return snapshot.UnpairedDevin[i].Email < snapshot.UnpairedDevin[j].Email
+	})
+	for i := range snapshot.UnpairedDevin {
+		if len(codexAccounts) > 0 || i > 0 {
+			if err := waitDeviMonAccountGap(ctx); err != nil {
+				return nil, err
+			}
+		}
+		devin := &snapshot.UnpairedDevin[i]
+		devin.Quota = refreshDeviMonDevinQuota(ctx, key, *devin)
+	}
+	type deviMonRetryTarget struct {
+		account  *deviMonCollectedAccount
+		unpaired *DeviMonDevin
+	}
+	var retries []deviMonRetryTarget
+	for i := range collected {
+		entry := &collected[i]
+		if entry.account.Error != "" || (entry.account.DevinQuota != nil && entry.account.DevinQuota.RefreshFailed && entry.devin.name != "" && entry.devin.authIndex != "") {
+			retries = append(retries, deviMonRetryTarget{account: entry})
+		}
+	}
+	for i := range snapshot.UnpairedDevin {
+		devin := &snapshot.UnpairedDevin[i]
+		if devin.Quota != nil && devin.Quota.RefreshFailed && devin.name != "" && devin.authIndex != "" {
+			retries = append(retries, deviMonRetryTarget{unpaired: devin})
+		}
+	}
+	// A failed account is retried once after every account finished its first
+	// read, so a transient upstream failure does not leave the row incomplete
+	// for a whole collection interval.
+	for _, target := range retries {
+		if err := waitDeviMonAccountGap(ctx); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if target.unpaired != nil {
+			target.unpaired.Quota = refreshDeviMonDevinQuota(ctx, key, *target.unpaired)
+			continue
+		}
+		entry := target.account
+		if entry.account.Error == "" {
+			entry.account.DevinQuota = refreshDeviMonDevinQuota(ctx, key, entry.devin)
+			continue
+		}
+		previousQuota := entry.account.DevinQuota
+		if previousQuota != nil && !previousQuota.RefreshFailed {
+			entry.account, entry.candidate = readDeviMonCodexAccount(ctx, key, entry.file, entry.devin)
+			entry.account.DevinQuota = previousQuota
+			continue
+		}
+		entry.account, entry.candidate = collectDeviMonAccount(ctx, key, entry.file, entry.devin)
+	}
+	for i := range collected {
+		entry := collected[i]
+		file, devin, account, candidate := entry.file, entry.devin, entry.account, entry.candidate
 		accountKey := account.ResetKey
 		var settlement deviMonSettlementAccount
 		var devinCredential string
 		if settle && devin.name != "" && devin.authIndex != "" {
 			devinCredential = devin.pauseID()
 		}
-		if paired[devinKey] != 1 {
+		if !entry.paired {
 			account.ResetKey = ""
 		}
 		policy, err := account.observeQuotaPolicy(ctx)
@@ -416,18 +485,6 @@ func collectDeviMon(ctx context.Context, task *model.SystemTask, autoUseCard boo
 			snapshot.settlementAccounts = append(snapshot.settlementAccounts, settlement)
 		}
 		snapshot.Accounts = append(snapshot.Accounts, account)
-	}
-	sort.Slice(snapshot.UnpairedDevin, func(i, j int) bool {
-		return snapshot.UnpairedDevin[i].Email < snapshot.UnpairedDevin[j].Email
-	})
-	for i := range snapshot.UnpairedDevin {
-		if len(codexAccounts) > 0 || i > 0 {
-			if err := waitDeviMonAccountGap(ctx); err != nil {
-				return nil, err
-			}
-		}
-		devin := &snapshot.UnpairedDevin[i]
-		devin.Quota = refreshDeviMonDevinQuota(ctx, key, *devin)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
