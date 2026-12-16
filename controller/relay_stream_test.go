@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	hostdto "github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel"
@@ -331,16 +332,18 @@ func TestStreamKeepAliveCancellation(t *testing.T) {
 }
 
 func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
+	require.NoError(t, i18n.Init())
 	const modelName = "gpt-6.1-sol"
 	const created = `{"type":"response.created","response":{"id":"resp_primary","status":"in_progress","output":[],"usage":null,"reasoning":{"effort":"high"},"tools":[{"type":"function","name":"lookup"}]}}`
 	const limited = `{"type":"response.failed","response":{"id":"resp_primary","status":"failed","output":[],"usage":null,"error":{"code":"rate_limit_exceeded","type":"rate_limit_error","message":"TPM limit reached"}}}`
 	startup := "data: " + created + "\n\n" + "data: " + `{"type":"response.in_progress","response":{"id":"resp_primary","status":"in_progress","output":[],"usage":null}}` + "\n\n"
+	emptyMessage := startup + "data: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[]}}` + "\n\n"
 	for _, format := range []types.RelayFormat{types.RelayFormatOpenAIResponses, types.RelayFormatOpenAI} {
 		for _, tc := range []struct {
 			name, prefix, failure, wantText, paramOverride                                       string
 			fallback, noBudget, pin, strict, continuation, stateHeader, hold, cancel, nativeOnly bool
 			retry500, writeFailure, cancelOnClose, cancelBeforeSend, itemReference, requestState bool
-			settled, chatFallback, azureFallback                                                 bool
+			settled, chatFallback, azureFallback, unbilled, subscription                         bool
 		}{
 			{name: "nested limit", prefix: startup, failure: limited, fallback: true, settled: true},
 			{name: "standard response metadata", prefix: strings.Replace(startup, `"output":[]`, `"completed_at":null,"output_text":"","tool_usage":{"web_search":{"num_requests":0}},"billing":{"payer":"developer"},"moderation":null,"prompt_cache_diagnostics":{"cache_missed_tokens":7,"reason":"model_changed","type":"cache_miss","comparison_reusable_tokens":0},"output":[]`, 1), failure: strings.Replace(limited, `"output":[]`, `"completed_at":null,"output_text":"","tool_usage":{"web_search":{"num_requests":0}},"billing":{"payer":"developer"},"moderation":null,"prompt_cache_diagnostics":{"cache_missed_tokens":7,"reason":"model_changed","type":"cache_miss","comparison_reusable_tokens":0},"output":[]`, 1), fallback: true, settled: true},
@@ -348,6 +351,10 @@ func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
 			{name: "flat limit", prefix: startup, failure: `{"type":"error","code":"rate_limit_exceeded","message":"TPM limit reached"}`, fallback: true, settled: true},
 			{name: "nested error envelope", prefix: startup, failure: `{"type":"error","error":{"code":"rate_limit_exceeded","type":"rate_limit_error","message":"TPM limit reached"}}`, fallback: true, settled: true},
 			{name: "explicit zero usage", prefix: startup, failure: strings.Replace(limited, `"usage":null`, `"usage":{"input_tokens":0,"output_tokens_details":{"reasoning_tokens":"0"},"future":{"cost":0}}`, 1), fallback: true, settled: true},
+			{name: "metadata only after queue", prefix: startup + "data: " + `{"type":"response.queued","response":{"status":"queued","output":[],"usage":null}}` + "\n\n", failure: limited, unbilled: true},
+			{name: "empty message before rate limit", prefix: emptyMessage, failure: limited, unbilled: true, subscription: true},
+			{name: "empty message part and delta", prefix: emptyMessage + "data: " + `{"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}` + "\n\ndata: " + `{"type":"response.output_text.delta","delta":""}` + "\n\n", failure: limited, unbilled: true},
+			{name: "empty message with reported usage", prefix: emptyMessage, failure: strings.Replace(limited, `"usage":null`, `"usage":{"input_tokens":7,"output_tokens":0,"total_tokens":7}`, 1), settled: true},
 			{name: "text already emitted", prefix: startup + "data: " + `{"type":"response.output_text.delta","delta":"already-visible"}` + "\n\n", failure: limited, wantText: "already-visible", settled: true},
 			{name: "reasoning already emitted", prefix: startup + "data: " + `{"type":"response.reasoning_summary_text.delta","delta":"already-thinking"}` + "\n\n", failure: limited, settled: true},
 			{name: "tool already emitted", prefix: startup + "data: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":""}}` + "\n\n", failure: limited, wantText: "lookup", settled: true},
@@ -357,7 +364,7 @@ func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
 			{name: "unknown usage extension", prefix: startup, failure: strings.Replace(limited, `"usage":null`, `"usage":{"future_charge":{"tokens":1}}`, 1), settled: true},
 			{name: "top-level usage", prefix: startup, failure: strings.Replace(limited, `"type":"response.failed"`, `"type":"response.failed","usage":{"input_tokens":7}`, 1), settled: true},
 			{name: "unknown startup field", prefix: strings.Replace(startup, `"output":[]`, `"vendor_output":"opaque","output":[]`, 1), failure: limited, settled: true},
-			{name: "oversized startup", prefix: strings.Replace(startup, `"output":[]`, `"instructions":"`+strings.Repeat("x", 128<<10)+`end-instructions","output":[]`, 1), failure: limited, wantText: "end-instructions", nativeOnly: true, settled: true},
+			{name: "oversized startup", prefix: strings.Replace(startup, `"output":[]`, `"instructions":"`+strings.Repeat("x", 128<<10)+`end-instructions","output":[]`, 1), failure: limited, wantText: "end-instructions", nativeOnly: true, unbilled: true},
 			{name: "bare EOF preserves prefix", prefix: startup, wantText: "resp_primary", nativeOnly: true},
 			{name: "DONE preserves prefix", prefix: startup + "data: [DONE]\n\n", wantText: "resp_primary", nativeOnly: true},
 			{name: "EOF prefix write fails", prefix: startup, nativeOnly: true, writeFailure: true},
@@ -372,7 +379,7 @@ func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
 			{name: "item reference input", prefix: startup, failure: limited, itemReference: true, nativeOnly: true},
 			{name: "header passthrough remains replayable", prefix: startup, failure: limited, paramOverride: `{"operations":[{"mode":"pass_headers","keep_origin":true,"value":["User-Agent"]}]}`, fallback: true, settled: true},
 			{name: "request turn state", prefix: startup, failure: limited, paramOverride: `{"operations":[{"mode":"pass_headers","value":["X-Codex-Turn-State"]}]}`, requestState: true, nativeOnly: true},
-			{name: "provider turn state", prefix: startup, failure: limited, stateHeader: true, nativeOnly: true},
+			{name: "provider turn state", prefix: startup, failure: limited, stateHeader: true, nativeOnly: true, unbilled: true},
 			{name: "idle timeout", prefix: startup, hold: true},
 			{name: "client cancellation", prefix: startup, hold: true, cancel: true},
 			{name: "cancel during stream cleanup", prefix: startup, failure: limited, cancelOnClose: true},
@@ -517,13 +524,20 @@ func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
 				if tc.itemReference {
 					body = strings.Replace(body, `"input":"hello"`, `"input":[{"type":"item_reference","id":"msg_server"}]`, 1)
 				}
+				preference := "wallet_only"
+				if tc.subscription {
+					preference = "subscription_only"
+					require.NoError(t, db.AutoMigrate(&model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}))
+					require.NoError(t, db.Create(&model.SubscriptionPlan{Id: 708, Title: "stream test", Enabled: true}).Error)
+					require.NoError(t, db.Create(&model.UserSubscription{Id: 709, UserId: 42, PlanId: 708, Status: "active", AmountTotal: 100_000, AmountUsed: 125, EndTime: time.Now().Add(time.Hour).Unix()}).Error)
+				}
 				engine := gin.New()
 				engine.POST(path, func(c *gin.Context) {
 					common.SetContextKey(c, constant.ContextKeyUserId, 42)
 					common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
 					common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
 					common.SetContextKey(c, constant.ContextKeyUserQuota, 1_000_000)
-					common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{BillingPreference: "wallet_only"})
+					common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{BillingPreference: preference})
 					common.SetContextKey(c, constant.ContextKeyTokenId, 43)
 					common.SetContextKey(c, constant.ContextKeyTokenKey, "sse-retry-token")
 					common.SetContextKey(c, constant.ContextKeyTokenGroup, "default")
@@ -608,13 +622,26 @@ func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
 					}
 					assert.Equal(t, wantChannel, logs[0].ChannelId)
 				}
-				if tc.noBudget || tc.pin || tc.strict || tc.cancelOnClose || tc.cancelBeforeSend {
+				if tc.unbilled {
+					assert.Contains(t, recorder.Body.String(), "rate_limit_exceeded")
+					assert.NotContains(t, recorder.Body.String(), "fallback-ok")
+				}
+				if tc.unbilled || tc.noBudget || tc.pin || tc.strict || tc.cancelOnClose || tc.cancelBeforeSend {
 					assert.Empty(t, logs)
 					assert.Zero(t, charged)
 				}
 				if tc.hold && !tc.cancel {
 					require.Len(t, logs, 1)
 					assert.Contains(t, logs[0].Other, `"end_reason":"timeout"`)
+				}
+				if tc.subscription {
+					require.Eventually(t, func() bool {
+						var record model.SubscriptionPreConsumeRecord
+						return db.Where("user_subscription_id = ?", 709).First(&record).Error == nil && record.PreConsumed == 5000 && record.Status == "refunded"
+					}, 5*time.Second, 10*time.Millisecond)
+					var subscription model.UserSubscription
+					require.NoError(t, db.First(&subscription, 709).Error)
+					assert.EqualValues(t, 125, subscription.AmountUsed)
 				}
 				var user model.User
 				require.Eventually(t, func() bool {

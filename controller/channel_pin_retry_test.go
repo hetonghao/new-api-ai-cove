@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -840,4 +841,76 @@ func TestRelayOpenAIRateRecovery(t *testing.T) {
 	w = send(20)
 	require.Equal(t, 429, w.Code)
 	require.EqualValues(t, 6, calls.Load(), "a transient rejection can replay the same request only once on the same pool")
+}
+
+func TestRelayOpenAIKeyForecast(t *testing.T) {
+	server := miniredis.RunT(t)
+	server.SetTime(time.Unix(1700000000, 0))
+	oldRedis, enabled := common.RDB, common.RedisEnabled
+	oldCodes := operation_setting.AutomaticRetryStatusCodesToString()
+	common.RDB, common.RedisEnabled = redis.NewClient(&redis.Options{Addr: server.Addr()}), true
+	t.Cleanup(func() {
+		_ = common.RDB.Close()
+		common.RDB, common.RedisEnabled = oldRedis, enabled
+		require.NoError(t, operation_setting.AutomaticRetryStatusCodesFromString(oldCodes))
+	})
+	require.NoError(t, operation_setting.AutomaticRetryStatusCodesFromString("429"))
+	ch := &model.Channel{Id: 76, Type: constant.ChannelTypeOpenAI, Key: "primary\nbackup", AutoBan: common.GetPointer(1), ChannelInfo: model.ChannelInfo{
+		IsMultiKey: true, MultiKeySize: 2, MultiKeyMode: constant.MultiKeyModeWeighted, MultiKeyRetries: 1,
+		KeyPolicies: map[int]model.ChannelKeyPolicy{0: {Priority: 10}, 1: {SkipAutoDisable: true}},
+	}}
+	req := httptest.NewRequest(http.MethodPost, "https://api.openai.com/v1/chat/completions", nil)
+	seed := func(key string, left string) {
+		c := newPinRetryContext()
+		info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelType: ch.Type, ApiKey: key, UpstreamModelName: "example"}, Request: &relaydto.GeneralOpenAIRequest{}}
+		info.SetEstimatePromptTokens(1)
+		require.Nil(t, service.AdmitOpenAI(c, info, req))
+		h := http.Header{}
+		h.Set("X-RateLimit-Limit-Tokens", "100")
+		h.Set("X-RateLimit-Remaining-Tokens", left)
+		service.ObserveOpenAIHeaders(c, &http.Response{StatusCode: 200, Header: h})
+	}
+	seed("primary", "25")
+	seed("backup", "70")
+	selectKey := func(tokens int, mode string, want int, blocked bool) {
+		t.Helper()
+		c := newPinRetryContext()
+		if mode == "pinned" {
+			service.GetChannelConstraints(c).AddPin(dto.ChannelPin{ChannelId: ch.Id, Source: dto.PinSourceToken, Rank: dto.PinRankToken, RetryMode: dto.PinRetrySingleAttempt})
+		}
+		require.Nil(t, middleware.SetupContextForSelectedChannel(c, ch, "alias"))
+		info := &relaycommon.RelayInfo{OriginModelName: "alias", Request: &relaydto.GeneralOpenAIRequest{Model: "example"}}
+		info.SetEstimatePromptTokens(tokens)
+		_, err := getChannel(c, info, &service.RetryParam{Ctx: c})
+		require.Nil(t, err)
+		info.InitChannelMeta(c)
+		info.UpstreamModelName = "example"
+		info.UseRuntimeHeadersOverride = true
+		info.RuntimeHeadersOverride = map[string]any{"User-Agent": "test"}
+		if mode == "override" {
+			info.RuntimeHeadersOverride["Authorization"] = "Bearer primary"
+		}
+		wire := req.Clone(t.Context())
+		wire.Header.Set("Authorization", "Bearer "+info.ApiKey)
+		admissionErr := service.AdmitOpenAI(c, info, wire)
+		if blocked {
+			require.NotNil(t, admissionErr)
+			assert.Equal(t, http.StatusTooManyRequests, admissionErr.StatusCode)
+		} else {
+			require.Nil(t, admissionErr)
+		}
+		assert.Equal(t, "Bearer "+ch.GetKeys()[want], wire.Header.Get("Authorization"))
+		assert.Equal(t, want, common.GetContextKeyInt(c, constant.ContextKeyChannelMultiKeyIndex))
+		assert.Equal(t, want, info.ChannelMultiKeyIndex)
+		assert.Equal(t, ch.GetKeys()[want], info.ApiKey)
+		assert.Equal(t, want == 0, common.GetContextKeyBool(c, constant.ContextKeyChannelAutoBan))
+		assert.Equal(t, 1, service.RequestPolicy(c).Attempts)
+	}
+	selectKey(10, "", 0, false)
+	selectKey(50, "pinned", 0, true)
+	selectKey(50, "override", 0, true)
+	selectKey(50, "", 1, false)
+	selectKey(50, "", 0, true) // Both budgets are now short.
+	server.SetTime(time.Unix(1700000061, 0))
+	selectKey(50, "", 0, false)
 }

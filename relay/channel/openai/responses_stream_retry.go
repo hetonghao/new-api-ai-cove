@@ -27,6 +27,8 @@ func scanResponsesStream(c *gin.Context, resp *http.Response, info *relaycommon.
 	buffering := responsesStreamReplayable(c, resp, info)
 	retryRestricted = info.ChannelMeta != nil && info.GetChannelType() == constant.ChannelTypeOpenAI && !buffering
 	guarded := buffering
+	// Releasing metadata closes the replay window, but does not establish usage.
+	metadataOnly := buffering || retryRestricted
 	var pending []string
 	pendingBytes := 0
 	var lastResult *helper.StreamResult
@@ -44,14 +46,15 @@ func scanResponsesStream(c *gin.Context, resp *http.Response, info *relaycommon.
 		if guarded && !buffering {
 			committed = true // A later event cannot reopen a released pre-output window.
 		}
-		if buffering {
+		if metadataOnly {
 			event := gjson.Parse(data)
 			kind := event.Get("type").String()
 			startup := kind == "response.created" || kind == "response.in_progress"
 			terminal := kind == "response.failed" || kind == "response.error" || kind == "error"
-			unused := len(data) <= responsesRetryPrefixMax && gjson.Valid(data) &&
-				(startup || terminal) && responsesRetryEnvelope(event, false, terminal)
-			if terminal && unused && c.Request.Context().Err() == nil {
+			valid := gjson.Valid(data)
+			unused := valid && (startup || terminal || kind == "response.queued") && responsesRetryEnvelope(event, false, terminal)
+			metadataOnly = !terminal && (unused || valid && emptyResponsesMessage(event, kind))
+			if terminal && unused {
 				errValue := event.Get("response.error")
 				if !errValue.IsObject() {
 					errValue = event.Get("error")
@@ -63,12 +66,19 @@ func scanResponsesStream(c *gin.Context, resp *http.Response, info *relaycommon.
 					var upstreamError types.OpenAIError
 					if common.UnmarshalJsonStr(errValue.Raw, &upstreamError) == nil && upstreamError.Code == "rate_limit_exceeded" {
 						retryErr = types.WithOpenAIError(upstreamError, http.StatusTooManyRequests)
+						if !buffering || len(data) > responsesRetryPrefixMax || c.Writer.Written() {
+							types.ErrOptionWithSkipRetry()(retryErr)
+						}
 						info.StreamStatus.MarkFailed("rate_limit_exceeded", upstreamError.Type, http.StatusTooManyRequests)
 						pending = nil
 						sr.Stop(nil) // Keep upstream messages out of public stream_status diagnostics.
 						return
 					}
 				}
+			}
+			if !buffering {
+				handle(data, sr)
+				return
 			}
 			if startup && unused && pendingBytes+len(data) <= responsesRetryPrefixMax {
 				pending = append(pending, data)
@@ -99,6 +109,36 @@ func scanResponsesStream(c *gin.Context, resp *http.Response, info *relaycommon.
 		}
 	}
 	return retryErr, committed, retryRestricted
+}
+
+// A message shell or empty text part carries no generated text. Tool calls,
+// reasoning and unfamiliar items remain on the normal settlement path.
+func emptyResponsesMessage(event gjson.Result, kind string) bool {
+	var part gjson.Result
+	switch kind {
+	case "response.output_item.added":
+		part = event.Get("item")
+		content := part.Get("content")
+		if part.Get("type").String() != "message" || !content.IsArray() || len(content.Array()) != 0 {
+			return false
+		}
+	case "response.content_part.added":
+		part = event.Get("part")
+		text := part.Get("text")
+		if part.Get("type").String() != "output_text" || text.Type != gjson.String || text.String() != "" {
+			return false
+		}
+	case "response.output_text.delta":
+		delta := event.Get("delta")
+		if delta.Type != gjson.String || delta.String() != "" {
+			return false
+		}
+	default:
+		return false
+	}
+	return !event.Get("response").Exists() && !event.Get("output").Exists() &&
+		responsesRetryUsageZero(event.Get("usage"), 0) && responsesRetryUsageZero(event.Get("tool_usage"), 0) &&
+		responsesRetryUsageZero(part.Get("usage"), 0) && responsesRetryUsageZero(part.Get("tool_usage"), 0)
 }
 
 func responsesStreamReplayable(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) bool {

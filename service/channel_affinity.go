@@ -648,6 +648,15 @@ func channelAffinityKeySeed(c *gin.Context) string {
 	return c.GetString(ginKeyChannelAffinityKeySeed)
 }
 
+func SetSelectedChannelKey(c *gin.Context, channel *model.Channel, key string, index int) {
+	common.SetContextKey(c, constant.ContextKeyChannelIsMultiKey, channel.ChannelInfo.IsMultiKey)
+	if channel.ChannelInfo.IsMultiKey {
+		common.SetContextKey(c, constant.ContextKeyChannelMultiKeyIndex, index)
+	}
+	common.SetContextKey(c, constant.ContextKeyChannelKey, key)
+	common.SetContextKey(c, constant.ContextKeyChannelAutoBan, channel.GetAutoBan() && !channel.KeyPolicy(index).SkipAutoDisable)
+}
+
 func GetChannelAffinityKey(c *gin.Context, channel *model.Channel) (string, int, bool, *types.NewAPIError) {
 	if c == nil || channel == nil || !channel.ChannelInfo.IsMultiKey {
 		return "", 0, false, nil

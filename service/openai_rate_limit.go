@@ -173,6 +173,9 @@ func AdmitOpenAI(c *gin.Context, info *relaycommon.RelayInfo, req *http.Request)
 				logger.LogWarn(c, common.LogText("OpenAI rate forecast unavailable"))
 				return nil
 			}
+			if ms != 0 && state.admitAlternateKey(c, info, req, cost) {
+				return nil
+			}
 			if ms < 0 {
 				return rateAdmissionError(rateTooLarge)
 			}
@@ -236,6 +239,52 @@ func (state *openAIRateState) ready(c *gin.Context, keys []string, cost uint) bo
 	}
 	ms, err := openAIBudgets.Run(c.Request.Context(), common.RDB, keys, cost, "", "probe").Int64()
 	return err == nil && ms == 0
+}
+
+// The first key was denied locally, before any upstream submission. Use the
+// effective model and headers, reserving each candidate atomically. A denied
+// reservation leaves all budgets unchanged and is not a failed relay attempt.
+func (state *openAIRateState) admitAlternateKey(c *gin.Context, info *relaycommon.RelayInfo, req *http.Request, cost uint) bool {
+	if !info.ChannelIsMultiKey || state.retry == nil || RequestPolicy(c).Attempts != 1 || c.Writer.Written() ||
+		!ShouldRetryRelayError(c, rateAdmissionError(rateTemporary), 1) || req.Header.Get("Authorization") != "Bearer "+info.ApiKey {
+		return false
+	}
+	selected, _ := c.Get("selected_multi_key_channel")
+	channel, ok := selected.(*model.Channel)
+	if !ok || channel.Id != info.ChannelId || !channel.ChannelInfo.IsMultiKey || channel.ChannelInfo.MultiKeyRetries <= 0 {
+		return false
+	}
+	// Only the adaptor's own bearer header may follow a key switch.
+	for name, value := range relaycommon.GetEffectiveHeaderOverride(info) {
+		template, _ := value.(string)
+		if strings.EqualFold(strings.TrimSpace(name), "Authorization") || strings.Contains(template, "{api_key}") {
+			return false
+		}
+	}
+	excluded := map[[32]byte]struct{}{sha256.Sum256([]byte(info.ApiKey)): {}}
+	for range channel.ChannelInfo.MultiKeyRetries {
+		key, index, available := channel.SelectUntriedKey("", excluded)
+		if !available {
+			return false
+		}
+		excluded[sha256.Sum256([]byte(key))] = struct{}{}
+		keys := openAIRateKeys(state.scope, key, req.Header.Get("OpenAI-Organization"), req.Header.Get("OpenAI-Project"))
+		ms, err := openAIBudgets.Run(c.Request.Context(), common.RDB, keys, cost, "").Int64()
+		if err != nil {
+			return false
+		}
+		if ms != 0 {
+			continue
+		}
+		RecordChannelAffinityKeyFailure(c, channel.Id)
+		SetSelectedChannelKey(c, channel, key, index)
+		info.ApiKey, info.ChannelMultiKeyIndex = key, index
+		req.Header.Set("Authorization", "Bearer "+key)
+		state.keys, state.retryAfter = keys, 0
+		RequestPolicy(c).AddEvent(PolicyEvent{ChannelID: channel.Id, Decision: PolicyDecision{Action: "select", Reason: "key_budget_available", Source: "routing"}})
+		return true
+	}
+	return false
 }
 
 func (state *openAIRateState) hasAlternative(c *gin.Context, info *relaycommon.RelayInfo, cost uint) bool {
