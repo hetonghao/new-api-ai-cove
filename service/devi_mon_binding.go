@@ -68,13 +68,17 @@ type deviMonBinding struct {
 	row     model.DeviMonChatGPTAccount
 }
 
-// deviMonBindings lists the stored sessions that serve another mailbox's Devin
-// account, in a stable order so two reads cannot disagree.
-func deviMonBindings(owned map[string]model.DeviMonChatGPTAccount) []deviMonBinding {
+// Include new same-mailbox sessions so their first refresh has a row to
+// update even when neither provider was in the last collection.
+func deviMonBindings(accounts []DeviMonAccount, owned map[string]model.DeviMonChatGPTAccount) []deviMonBinding {
+	collected := make(map[string]bool, len(accounts))
+	for _, account := range accounts {
+		collected[model.DeviMonChatGPTEmail(account.Email)] = true
+	}
 	bindings := make([]deviMonBinding, 0, len(owned))
-	for _, row := range owned {
-		devin := model.DeviMonChatGPTEmail(row.DevinEmail)
-		if row.Channel != model.DeviMonChannelChatGPT || devin == "" || devin == row.Email {
+	for email, row := range owned {
+		devin := deviMonSessionDevinEmail(row)
+		if row.Channel != model.DeviMonChannelChatGPT || email == "" || (devin == email && collected[email]) {
 			continue
 		}
 		bindings = append(bindings, deviMonBinding{session: row.Email, devin: devin, row: row})
@@ -103,8 +107,11 @@ func checkDeviMonDevinBinding(ctx context.Context, sessionEmail, target string) 
 // right now. It only reads gateway rows, so opening the page never probes an
 // upstream account.
 func applyDeviMonBindings(snapshot *DeviMonSnapshot, owned map[string]model.DeviMonChatGPTAccount) {
-	bindings := deviMonBindings(owned)
-	if snapshot == nil || len(bindings) == 0 {
+	if snapshot == nil || len(owned) == 0 {
+		return
+	}
+	bindings := deviMonBindings(snapshot.Accounts, owned)
+	if len(bindings) == 0 {
 		return
 	}
 	bound := make(map[string]bool, len(bindings))

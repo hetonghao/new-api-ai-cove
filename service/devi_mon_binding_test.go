@@ -307,3 +307,31 @@ func TestDeviMonRestoredSessionIsNotHiddenByAnEarlierRemoval(t *testing.T) {
 	require.Len(t, state.Snapshot.Accounts, 1)
 	assert.Equal(t, "devin@example.test", state.Snapshot.Accounts[0].DevinEmail)
 }
+
+func TestDeviMonNewSameEmailSessionAppearsBeforeNextCollection(t *testing.T) {
+	truncate(t)
+	resetDeviMonChatGPTAccounts(t)
+	ctx := t.Context()
+	const email = "new@example.test"
+	seedDeviMonSnapshot(t, &DeviMonSnapshot{StartedAtUS: 10, Accounts: []DeviMonAccount{{Email: "existing@example.test", CreditBalance: "20"}}})
+	for _, mailbox := range []string{email, "existing@example.test"} {
+		require.NoError(t, model.SaveDeviMonChatGPTAccount(ctx, &model.DeviMonChatGPTAccount{
+			Email: mailbox, Channel: model.DeviMonChannelChatGPT,
+		}))
+	}
+	for _, mailbox := range []string{email, "removed@example.test"} {
+		require.NoError(t, saveDeviMonReading(ctx, mailbox, 20, deviMonReading{Account: &DeviMonAccount{
+			Email: mailbox, DevinEmail: mailbox, Channel: model.DeviMonChannelChatGPT, ObservedAtUS: 20, CreditBalance: "90",
+		}}))
+	}
+	state, err := GetDeviMonState()
+	require.NoError(t, err)
+	require.NotNil(t, state.Snapshot)
+	require.Len(t, state.Snapshot.Accounts, 2)
+	balances := map[string]string{}
+	for _, account := range state.Snapshot.Accounts {
+		balances[account.Email] = account.CreditBalance
+	}
+	assert.Equal(t, map[string]string{email: "90", "existing@example.test": "20"}, balances)
+	assert.Empty(t, state.Snapshot.UnpairedDevin)
+}
