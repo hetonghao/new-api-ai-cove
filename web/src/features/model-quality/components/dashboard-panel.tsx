@@ -271,9 +271,19 @@ export function DashboardPanel(props: DashboardPanelProps) {
   function samplesContent() {
     if (samplesQuery.isPending) {
       return (
-        <div className='grid auto-cols-fr grid-flow-col gap-3'>
+        <div
+          aria-busy={samplesQuery.isFetching}
+          className='grid auto-cols-fr grid-flow-col gap-3'
+        >
           {Array.from({ length: cardsPerRow }, (_, index) => (
-            <Skeleton key={index} className='aspect-[3/2] w-full' />
+            <Skeleton
+              key={index}
+              className={
+                samplesQuery.isFetching
+                  ? 'skeleton-shimmer aspect-[3/2] min-h-24 w-full'
+                  : 'aspect-[3/2] min-h-24 w-full animate-none'
+              }
+            />
           ))}
         </div>
       )

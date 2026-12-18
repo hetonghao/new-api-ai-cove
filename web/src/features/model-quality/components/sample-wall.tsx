@@ -25,7 +25,7 @@ import {
   Tag,
   Wrench,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
@@ -55,6 +55,7 @@ import type { ModelQualitySample } from '../types'
 
 type SampleCardProps = {
   sample: ModelQualitySample
+  priority?: boolean
   disabled?: boolean
   selectable: boolean
   selected: boolean
@@ -63,7 +64,9 @@ type SampleCardProps = {
   onOpen: (sample: ModelQualitySample) => void
 }
 
-function SampleArtifactPreview(props: { sample: ModelQualitySample }) {
+type PreviewProps = Pick<SampleCardProps, 'sample' | 'priority'>
+
+function SampleArtifactPreview(props: PreviewProps) {
   const { t } = useTranslation()
   const container = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(
@@ -80,7 +83,8 @@ function SampleArtifactPreview(props: { sample: ModelQualitySample }) {
   const paused = useQualityPaused()
   const artifactQuery = useQuery({
     queryKey: ['model-quality', 'artifact', props.sample.id],
-    queryFn: ({ client }) => loadPreview(client, props.sample.id),
+    queryFn: ({ client }) =>
+      loadPreview(client, props.sample.id, props.priority),
     enabled: visible && !paused,
     staleTime: 'static',
     retry: false,
@@ -88,14 +92,14 @@ function SampleArtifactPreview(props: { sample: ModelQualitySample }) {
   })
   if (artifactQuery.isPending) {
     return (
-      <div ref={container} className='h-4/5 w-4/5'>
-        <Skeleton
-          className={cn(
-            'bg-background/70 h-full w-full',
-            !artifactQuery.isFetching && 'animate-none'
-          )}
-        />
-      </div>
+      <div
+        ref={container}
+        aria-busy={artifactQuery.isFetching}
+        className={cn(
+          'size-full',
+          artifactQuery.isFetching && 'skeleton-shimmer'
+        )}
+      />
     )
   }
   const artifact = artifactQuery.data
@@ -116,28 +120,48 @@ function SampleArtifactPreview(props: { sample: ModelQualitySample }) {
       </p>
     )
   }
-  const sanitized = sanitizeSvg(artifact.svg)
-  if (sanitized === '') {
+  return <SvgPreview svg={artifact.svg} />
+}
+
+function SvgPreview({ svg }: { svg: string }) {
+  const { t } = useTranslation()
+  const src = useMemo(() => {
+    const sanitized = sanitizeSvg(svg)
+    return sanitized ? svgDataUri(sanitized) : ''
+  }, [svg])
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  if (!src || state === 'failed') {
     return (
       <span className='text-muted-foreground text-xs'>
-        {t('Preview blocked')}
+        {src ? t('Preview unavailable') : t('Preview blocked')}
       </span>
     )
   }
   return (
-    <div className='h-full w-full bg-white'>
+    <div
+      aria-busy={state === 'loading'}
+      className={cn(
+        'size-full bg-white',
+        state === 'loading' && 'skeleton-shimmer'
+      )}
+    >
       <img
-        src={svgDataUri(sanitized)}
+        src={src}
         alt={t('Sample preview')}
         loading='lazy'
-        data-mq-develop=''
-        className='h-full w-full object-contain'
+        onLoad={() => setState('ready')}
+        onError={() => setState('failed')}
+        data-mq-develop={state === 'ready' ? '' : undefined}
+        className={cn(
+          'size-full object-contain',
+          state === 'loading' && 'opacity-0'
+        )}
       />
     </div>
   )
 }
 
-function SampleCardBody(props: { sample: ModelQualitySample }) {
+function SampleCardBody(props: PreviewProps) {
   const { t } = useTranslation()
   const sample = props.sample
 
@@ -187,7 +211,7 @@ function SampleCardBody(props: { sample: ModelQualitySample }) {
       </div>
     )
   }
-  return <SampleArtifactPreview sample={sample} />
+  return <SampleArtifactPreview {...props} />
 }
 
 export function SampleCard(props: SampleCardProps) {
@@ -210,7 +234,7 @@ export function SampleCard(props: SampleCardProps) {
         className='focus-visible:ring-ring block w-full rounded-lg text-left focus-visible:ring-2 focus-visible:outline-none'
       >
         <div className='bg-muted flex aspect-[3/2] min-h-24 items-center justify-center overflow-hidden rounded-t-lg'>
-          <SampleCardBody sample={sample} />
+          <SampleCardBody sample={sample} priority={props.priority} />
         </div>
         <div className='space-y-1 px-2.5 py-2 text-xs'>
           <div className='flex items-center gap-1.5'>
@@ -306,6 +330,14 @@ export function SampleWall(props: SampleWallProps) {
       />
     )
   }
+  // Only split the leading preview on multi-row walls. The visibility gate
+  // still applies, and scrolling later rows never starts a new priority read.
+  const leadingPreview =
+    props.samples.length > props.columns
+      ? props.samples.find(
+          (sample) => sample.status === 'succeeded' && !sample.artifact_expired
+        )
+      : undefined
   return (
     <div className='space-y-3'>
       <div
@@ -319,6 +351,7 @@ export function SampleWall(props: SampleWallProps) {
           <SampleCard
             key={sample.id}
             sample={sample}
+            priority={sample === leadingPreview}
             selectable={isTerminalSample(sample)}
             disabled={
               !props.selectedIds.has(sample.id) &&

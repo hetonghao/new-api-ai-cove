@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -157,6 +157,7 @@ describe('SampleCard', () => {
     const wall = sampleWall(samples)
     const view = render(wall)
     expect(get).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[aria-busy=true]')).toBeNull()
     act(() => {
       reveal[0]()
       reveal[1]()
@@ -173,7 +174,49 @@ describe('SampleCard', () => {
     expect(get).toHaveBeenCalledTimes(1)
   })
 
-  test('simultaneous 429s across preview batches notify once and respect the longer retry delay', async () => {
+  test('the first usable preview appears before the rest of a multi-row wall', async () => {
+    let completeBatch!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      completeBatch = resolve
+    })
+    get.mockImplementation(async (url: string) => {
+      if (url.endsWith('/artifact')) {
+        return {
+          data: { success: true, data: { sample_id: 3, text: 'first' } },
+        }
+      }
+      await waiting
+      return {
+        data: {
+          success: true,
+          data: [4, 5, 6].map((id) => ({ sample_id: id, text: `item ${id}` })),
+        },
+      }
+    })
+    const wall = sampleWall([
+      makeSample({ id: 1, status: 'failed' }),
+      makeSample({ id: 2, artifact_expired: true }),
+      ...[3, 4, 5, 6].map((id) => makeSample({ id, output_type: 'text' })),
+    ])
+    const view = render(wall)
+    expect(await screen.findByText('first')).toBeVisible()
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    expect(get.mock.calls[0][0]).toBe('/api/model-quality/samples/3/artifact')
+    expect(get).toHaveBeenCalledWith('/api/model-quality/artifacts', {
+      params: { ids: '4,5,6' },
+    })
+    expect(screen.queryByText('item 4')).not.toBeInTheDocument()
+    expect(view.container.querySelectorAll('[aria-busy=true]')).toHaveLength(3)
+    completeBatch()
+    expect(await screen.findByText('item 4')).toBeVisible()
+    expect(view.container.querySelector('[aria-busy=true]')).toBeNull()
+    view.rerender(null)
+    view.rerender(wall)
+    expect(screen.getByText('first')).toBeVisible()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  test('simultaneous 429s across single and batched reads notify once and respect the longer retry delay', async () => {
     vi.useFakeTimers()
     const notify = vi.spyOn(toast, 'error').mockReturnValue('limited')
     const samples = Array.from({ length: 25 }, (_, i) =>
@@ -189,15 +232,23 @@ describe('SampleCard', () => {
     get
       .mockReturnValueOnce(pending)
       .mockRejectedValueOnce(failure('2'))
-      .mockImplementation(async (_url, { params }) => ({
-        data: {
-          success: true,
-          data: params.ids.split(',').map((id: string) => ({
-            sample_id: Number(id),
-            text: `loaded ${id}`,
-          })),
-        },
-      }))
+      .mockImplementation(async (url: string, config) => {
+        if (url.endsWith('/artifact')) {
+          return {
+            data: { success: true, data: { sample_id: 1, text: 'loaded 1' } },
+          }
+        }
+        const { params } = config
+        return {
+          data: {
+            success: true,
+            data: params.ids.split(',').map((id: string) => ({
+              sample_id: Number(id),
+              text: `loaded ${id}`,
+            })),
+          },
+        }
+      })
     render(sampleWall(samples))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100)
@@ -244,6 +295,9 @@ describe('SampleCard', () => {
     const src = decodeURIComponent(image.getAttribute('src') ?? '')
     expect(src).toContain('rect')
     expect(src).not.toContain('script')
+    expect(image.parentElement).toHaveAttribute('aria-busy', 'true')
+    fireEvent.load(image)
+    expect(image.parentElement).toHaveAttribute('aria-busy', 'false')
   })
 
   test('only a tool-generated sample shows the tool call marker', () => {
@@ -292,6 +346,9 @@ describe('SampleCard', () => {
     renderCard(makeSample({}))
     const image = await screen.findByAltText('Sample preview')
     expect(image.parentElement?.className).toContain('bg-white')
+    fireEvent.error(image)
+    expect(screen.getByText('Preview unavailable')).toBeVisible()
+    expect(screen.queryByAltText('Sample preview')).not.toBeInTheDocument()
   })
 
   test('an unknown error code falls back to the raw code in monospace', () => {

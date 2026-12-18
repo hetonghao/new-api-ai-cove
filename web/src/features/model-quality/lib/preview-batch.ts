@@ -20,7 +20,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import { requireServerSuccess } from '@/lib/server-error-message'
 
-import { getQualityArtifacts } from '../api'
+import { getQualityArtifact, getQualityArtifacts } from '../api'
 import { SAMPLES_PAGE_SIZE } from '../constants'
 import type { QualityArtifact } from '../types'
 
@@ -36,8 +36,17 @@ const pending = new WeakMap<
 
 export async function loadPreview(
   client: QueryClient,
-  sampleId: number
+  sampleId: number,
+  priority = false
 ): Promise<QualityArtifact> {
+  if (priority) {
+    const result = requireServerSuccess(await getQualityArtifact(sampleId))
+    if (result.data?.sample_id !== sampleId) {
+      throw new Error('Preview unavailable')
+    }
+    return result.data
+  }
+
   let batch = pending.get(client)
   if (!batch || batch.ids.length === SAMPLES_PAGE_SIZE) {
     const ids: number[] = []
