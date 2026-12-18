@@ -605,7 +605,7 @@ func GetQualityArtifacts(c *gin.Context) {
 	for raw := range strings.SplitSeq(c.Query("ids"), ",") {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 || len(ids) >= maxBatch {
-			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid sample ids"})
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 			return
 		}
 		ids = append(ids, id)

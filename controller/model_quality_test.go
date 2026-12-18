@@ -377,5 +377,6 @@ func TestQualityArtifactBatchRejectsInvalidIDs(t *testing.T) {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/artifacts?ids="+ids, nil))
 		assert.Equal(t, http.StatusBadRequest, w.Code, ids)
+		assert.Contains(t, w.Body.String(), `"message_key":"Invalid parameters"`, ids)
 	}
 }
