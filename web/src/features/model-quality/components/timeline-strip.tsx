@@ -66,9 +66,9 @@ export function TimelineStrip(props: TimelineStripProps) {
   const newestEnd = props.buckets.at(-1)?.end ?? 0
 
   return (
-    <div className='space-y-2'>
+    <div className='space-y-1'>
       <div
-        className='flex h-12 items-end sm:h-14'
+        className='flex h-7 items-end'
         role='group'
         aria-label={t('Last 24 hours results')}
       >
@@ -129,7 +129,7 @@ export function TimelineStrip(props: TimelineStripProps) {
                 className={cn(
                   'pointer-events-none w-full rounded-t-xs transition-opacity duration-150',
                   toneClass[tone],
-                  tone === 'empty' ? 'min-h-1' : 'min-h-2',
+                  tone === 'empty' ? 'min-h-0.5' : 'min-h-1',
                   props.selectedBucket &&
                     !selected &&
                     'opacity-40 group-hover/bar:opacity-100'
@@ -177,21 +177,27 @@ export function TimelineStrip(props: TimelineStripProps) {
         <span>{t('12h ago')}</span>
         <span>{t('Now')}</span>
       </div>
-      <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
-        {legendItems.map((item) => (
-          <span key={item.tone} className='flex items-center gap-1'>
-            <span
-              aria-hidden='true'
-              className={cn(
-                'inline-block size-2 rounded-sm',
-                toneClass[item.tone]
-              )}
-            />
-            {t(item.labelKey)}
-          </span>
-        ))}
-        <span className='sm:ml-auto'>{t('Bar height shows sample count')}</span>
-      </div>
+    </div>
+  )
+}
+
+export function TimelineLegend() {
+  const { t } = useTranslation()
+  return (
+    <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2 text-xs'>
+      {legendItems.map((item) => (
+        <span key={item.tone} className='flex items-center gap-1'>
+          <span
+            aria-hidden='true'
+            className={cn(
+              'inline-block size-2 rounded-sm',
+              toneClass[item.tone]
+            )}
+          />
+          {t(item.labelKey)}
+        </span>
+      ))}
+      <span className='w-full'>{t('Bar height shows sample count')}</span>
     </div>
   )
 }

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { ChevronRight, Clock3, Cpu, X } from 'lucide-react'
+import { ChevronRight, Clock3, Cpu, Info, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -31,6 +31,12 @@ import {
   CollapsibleTrigger,
   CollapsibleContent,
 } from '@/components/ui/collapsible'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatTimestampToDate } from '@/lib/format'
 import { getServerErrorStatus } from '@/lib/server-error-message'
@@ -60,7 +66,7 @@ import { CompareDialog } from './compare-dialog'
 import { RunControls } from './run-controls'
 import { SampleDetailDialog } from './sample-detail-dialog'
 import { CompareTray, SampleWall } from './sample-wall'
-import { TimelineStrip } from './timeline-strip'
+import { TimelineLegend, TimelineStrip } from './timeline-strip'
 
 const route = getRouteApi('/_authenticated/model-quality/')
 
@@ -76,21 +82,21 @@ function MetricCell(props: {
   tone?: 'success' | 'failure'
 }) {
   return (
-    <div className='min-w-0 space-y-1'>
+    <div className='flex min-w-0 flex-wrap items-baseline gap-x-1.5'>
       <dt className='text-muted-foreground flex items-center gap-1.5 text-xs wrap-anywhere'>
         {props.tone && (
           <span
             aria-hidden='true'
             className={
               props.tone === 'success'
-                ? 'bg-success size-2 shrink-0 rounded-full'
-                : 'bg-destructive size-2 shrink-0 rounded-full'
+                ? 'bg-success size-1.5 shrink-0 rounded-full'
+                : 'bg-destructive size-1.5 shrink-0 rounded-full'
             }
           />
         )}
         {props.label}
       </dt>
-      <dd className='overflow-hidden text-xl leading-tight font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-2xl'>
+      <dd className='overflow-hidden text-sm font-semibold wrap-anywhere tabular-nums'>
         <span key={props.value} data-mq-tick='' className='inline-block'>
           {props.value}
         </span>
@@ -308,7 +314,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
   }
 
   return (
-    <div ref={observePanel} className='min-w-0 space-y-4'>
+    <div ref={observePanel} className='min-w-0 space-y-3'>
       <section aria-label={qualityCase.name} className='space-y-2'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <div className='text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs'>
@@ -370,12 +376,96 @@ export function DashboardPanel(props: DashboardPanelProps) {
       </section>
       <section
         aria-label={t('Last 24 hours results')}
-        className='bg-card space-y-3 rounded-xl border p-3 sm:px-4'
+        className='@container space-y-1 rounded-lg border px-3 py-2'
       >
-        <div className='flex flex-wrap items-center justify-between gap-2'>
-          <h2 className='text-base font-semibold'>
-            {t('Last 24 hours results')}
-          </h2>
+        <div className='flex flex-wrap items-center gap-x-4 gap-y-1'>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant='ghost'
+                  size='sm'
+                  className='-ml-2 gap-1 text-sm'
+                />
+              }
+            >
+              {t('Last 24 hours')}
+              <Info
+                aria-hidden='true'
+                className='text-muted-foreground size-3.5'
+              />
+            </PopoverTrigger>
+            <PopoverContent
+              align='start'
+              className='w-80 max-w-[calc(100vw-2rem)] text-xs'
+            >
+              <PopoverTitle className='text-sm'>
+                {t('Last 24 hours results')}
+              </PopoverTitle>
+              <TimelineLegend />
+              <div className='text-muted-foreground grid gap-1 border-t pt-2'>
+                <span>
+                  {t(
+                    'Observes the local gateway route; results reflect this execution token and group only.'
+                  )}
+                </span>
+                <span className='tabular-nums'>
+                  {t('Window {{start}} – {{end}}', {
+                    start: formatTimestampToDate(
+                      dashboard.window_start,
+                      'milliseconds'
+                    ),
+                    end: formatTimestampToDate(
+                      dashboard.window_end,
+                      'milliseconds'
+                    ),
+                  })}
+                </span>
+              </div>
+            </PopoverContent>
+          </Popover>
+          <dl className='order-last flex w-full flex-wrap gap-x-4 gap-y-1 @min-[28rem]:gap-x-2 @min-[35rem]:gap-x-4 @min-[56rem]:order-none @min-[56rem]:w-auto'>
+            <MetricCell
+              label={t('Success rate')}
+              value={
+                summary.success_rate == null
+                  ? '—'
+                  : `${Math.round(summary.success_rate * 100)}%`
+              }
+            />
+            <MetricCell
+              label={t('Succeeded')}
+              tone='success'
+              value={String(summary.success)}
+            />
+            <MetricCell
+              label={t('Failed')}
+              tone='failure'
+              value={String(summary.failure)}
+            />
+            <MetricCell
+              label={t('Terminal samples')}
+              value={String(summary.total)}
+            />
+            <MetricCell
+              label={t('P50 duration')}
+              value={formatPercentileMs(
+                summary.p50_ms,
+                summary.total,
+                'p50',
+                t
+              )}
+            />
+            <MetricCell
+              label={t('P95 duration')}
+              value={formatPercentileMs(
+                summary.p95_ms,
+                summary.total,
+                'p95',
+                t
+              )}
+            />
+          </dl>
           {canViewChannels && dashboard.channels.length > 0 && (
             <ChannelSwitcher
               channels={dashboard.channels}
@@ -386,38 +476,6 @@ export function DashboardPanel(props: DashboardPanelProps) {
             />
           )}
         </div>
-        <dl className='grid grid-cols-3 gap-x-3 gap-y-3 lg:grid-cols-6'>
-          <MetricCell
-            label={t('Success rate')}
-            value={
-              summary.success_rate == null
-                ? '—'
-                : `${Math.round(summary.success_rate * 100)}%`
-            }
-          />
-          <MetricCell
-            label={t('Succeeded')}
-            tone='success'
-            value={String(summary.success)}
-          />
-          <MetricCell
-            label={t('Failed')}
-            tone='failure'
-            value={String(summary.failure)}
-          />
-          <MetricCell
-            label={t('Terminal samples')}
-            value={String(summary.total)}
-          />
-          <MetricCell
-            label={t('P50 duration')}
-            value={formatPercentileMs(summary.p50_ms, summary.total, 'p50', t)}
-          />
-          <MetricCell
-            label={t('P95 duration')}
-            value={formatPercentileMs(summary.p95_ms, summary.total, 'p95', t)}
-          />
-        </dl>
         <TimelineStrip
           key={qualityCase.id}
           buckets={dashboard.buckets}
@@ -425,24 +483,8 @@ export function DashboardPanel(props: DashboardPanelProps) {
           onSelect={setSelectedBucket}
           live={qualityCase.active_run_id !== ''}
         />
-        <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs'>
-          <span>
-            {t(
-              'Observes the local gateway route; results reflect this execution token and group only.'
-            )}
-          </span>
-          <span className='tabular-nums'>
-            {t('Window {{start}} – {{end}}', {
-              start: formatTimestampToDate(
-                dashboard.window_start,
-                'milliseconds'
-              ),
-              end: formatTimestampToDate(dashboard.window_end, 'milliseconds'),
-            })}
-          </span>
-        </div>
       </section>
-      <section aria-label={t('Samples')} className='space-y-3'>
+      <section aria-label={t('Samples')} className='space-y-2'>
         <div className='flex flex-wrap items-center gap-2'>
           <h2 className='text-base font-semibold'>{t('Samples')}</h2>
           {nonTerminalCounts

@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 
 import type { QualityChannelView } from '../types'
 
@@ -48,15 +49,19 @@ export function ChannelSwitcher(props: ChannelSwitcherProps) {
   if (count === 1) {
     const only = props.channels[0]
     return (
-      <span className='text-sm font-medium wrap-anywhere'>
+      <span
+        className='ml-auto max-w-[50%] truncate text-xs font-medium'
+        title={channelLabel(only.id, only.name, t)}
+      >
         {channelLabel(only.id, only.name, t)}
       </span>
     )
   }
+  const showTabs = count <= 3
   return (
     <>
       <NativeSelect
-        className='max-w-[50%] md:hidden'
+        className={cn('ml-auto max-w-[50%]', showTabs && '@min-[70rem]:hidden')}
         aria-label={t('Channel')}
         value={props.value ?? -2}
         onChange={(event) => props.onChange(Number(event.target.value))}
@@ -68,29 +73,34 @@ export function ChannelSwitcher(props: ChannelSwitcherProps) {
           </NativeSelectOption>
         ))}
       </NativeSelect>
-      <Tabs
-        className='hidden min-w-0 md:flex'
-        value={String(props.value ?? -2)}
-        onValueChange={(value) => props.onChange(Number(value))}
-      >
-        <TabsList
-          aria-label={t('Channel')}
-          className='max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto'
+      {showTabs && (
+        <Tabs
+          className='ml-auto hidden max-w-full min-w-0 @min-[70rem]:flex'
+          value={String(props.value ?? -2)}
+          onValueChange={(value) => props.onChange(Number(value))}
         >
-          <TabsTrigger className='h-7 flex-none px-3 text-xs' value='-2'>
-            {t('All')}
-          </TabsTrigger>
-          {props.channels.map((channel) => (
-            <TabsTrigger
-              className='h-auto min-h-7 max-w-full flex-none px-3 text-xs wrap-anywhere whitespace-normal'
-              key={channel.id}
-              value={String(channel.id)}
-            >
-              {channelLabel(channel.id, channel.name, t)}
+          <TabsList
+            aria-label={t('Channel')}
+            className='max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto'
+          >
+            <TabsTrigger className='h-7 flex-none px-2 text-xs' value='-2'>
+              {t('All')}
             </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+            {props.channels.map((channel) => (
+              <TabsTrigger
+                className='h-7 max-w-36 flex-none px-2 text-xs'
+                key={channel.id}
+                title={channelLabel(channel.id, channel.name, t)}
+                value={String(channel.id)}
+              >
+                <span className='truncate'>
+                  {channelLabel(channel.id, channel.name, t)}
+                </span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
     </>
   )
 }

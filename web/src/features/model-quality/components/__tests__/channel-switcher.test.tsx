@@ -100,3 +100,16 @@ test('the compact channel picker shows the current channel and supports the aggr
   fireEvent.change(picker, { target: { value: '-2' } })
   expect(onChange).toHaveBeenCalledWith(-2)
 })
+
+test('many channels stay in a single picker without adding rows of tabs', () => {
+  const channels = Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1,
+    name: `Channel ${i + 1}`,
+  }))
+  render(<ChannelSwitcher channels={channels} value={12} onChange={vi.fn()} />)
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Channel' })).toHaveDisplayValue(
+    'Channel 12'
+  )
+  expect(screen.getAllByRole('option')).toHaveLength(13)
+})

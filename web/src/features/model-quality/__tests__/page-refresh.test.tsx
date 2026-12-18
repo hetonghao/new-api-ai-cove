@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -105,7 +105,9 @@ async function renderSamplePanel() {
     dashboard: {
       channel_id: -2,
       channels: [],
-      buckets: [],
+      window_start: 1000,
+      window_end: 86401000,
+      buckets: [{ start: 1000, end: 601000, success: 0, failure: 1 }],
       summary: {
         success: 0,
         failure: 1,
@@ -200,4 +202,25 @@ test('sample density follows available width and restores the chosen layout afte
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+test('compact results keep metrics and the time filter visible while explanations open on demand', async () => {
+  await renderSamplePanel()
+  const stats = within(
+    screen.getByRole('region', { name: 'Last 24 hours results' })
+  )
+  expect(stats.getAllByRole('definition')).toHaveLength(6)
+  expect(
+    stats.getByRole('group', { name: 'Last 24 hours results' })
+  ).toHaveClass('h-7')
+  expect(
+    screen.queryByText('Bar height shows sample count')
+  ).not.toBeInTheDocument()
+  const info = stats.getByRole('button', { name: 'Last 24 hours' })
+  fireEvent.click(info)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText('Bar height shows sample count')).toBeVisible()
+  expect(dialog.getByText(/Observes the local gateway route/)).toBeVisible()
+  expect(dialog.getByText(/Window /)).toBeVisible()
+  expect(info).toHaveAttribute('aria-expanded', 'true')
 })

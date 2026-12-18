@@ -21,7 +21,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 
 import type { QualityBucket } from '../../types'
-import { TimelineStrip } from '../timeline-strip'
+import { TimelineLegend, TimelineStrip } from '../timeline-strip'
 
 function makeBuckets(): QualityBucket[] {
   return Array.from({ length: 144 }, (_, index) => ({
@@ -71,13 +71,7 @@ describe('TimelineStrip', () => {
   })
 
   test('a legend labels every tone without relying on color', () => {
-    render(
-      <TimelineStrip
-        buckets={makeBuckets()}
-        selectedBucket={null}
-        onSelect={vi.fn()}
-      />
-    )
+    render(<TimelineLegend />)
     for (const label of [
       'Success only',
       'Mostly success',
