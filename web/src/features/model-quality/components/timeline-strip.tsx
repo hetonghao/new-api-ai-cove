@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -35,7 +35,6 @@ type TimelineStripProps = {
   selectedBucket: QualityBucket | null
   onSelect: (bucket: QualityBucket | null) => void
   live?: boolean
-  legendExtra?: ReactNode
 }
 
 const toneClass: Record<string, string> = {
@@ -57,12 +56,19 @@ const legendItems: { tone: string; labelKey: string }[] = [
 export function TimelineStrip(props: TimelineStripProps) {
   const { t } = useTranslation()
   const [bucketTooltip] = useState(() => createTooltipHandle<number>())
+  const [focusedIndex, setFocusedIndex] = useState<number>()
+  const lastIndex = props.buckets.length - 1
+  const tabStop = Math.min(focusedIndex ?? lastIndex, lastIndex)
+  const peak = Math.max(
+    1,
+    ...props.buckets.map((bucket) => bucket.success + bucket.failure)
+  )
   const newestEnd = props.buckets.at(-1)?.end ?? 0
 
   return (
-    <div className='space-y-1.5'>
+    <div className='space-y-2'>
       <div
-        className='flex h-10 items-end gap-px'
+        className='flex h-12 items-end sm:h-14'
         role='group'
         aria-label={t('Last 24 hours results')}
       >
@@ -79,9 +85,22 @@ export function TimelineStrip(props: TimelineStripProps) {
               closeOnClick={false}
               type='button'
               data-tone={tone}
-              data-mq-bar=''
               data-mq-live={live ? '' : undefined}
-              style={{ '--mq-bar-index': index } as CSSProperties}
+              tabIndex={index === tabStop ? 0 : -1}
+              onFocus={() => setFocusedIndex(index)}
+              onKeyDown={(event) => {
+                const targets: Record<string, number> = {
+                  ArrowLeft: Math.max(0, index - 1),
+                  ArrowRight: Math.min(lastIndex, index + 1),
+                  Home: 0,
+                  End: lastIndex,
+                }
+                const target = targets[event.key]
+                if (target === undefined) return
+                event.preventDefault()
+                const next = event.currentTarget.parentElement?.children[target]
+                if (next instanceof HTMLElement) next.focus()
+              }}
               aria-label={t(
                 '{{range}}: {{success}} succeeded, {{failure}} failed',
                 {
@@ -93,13 +112,30 @@ export function TimelineStrip(props: TimelineStripProps) {
               aria-pressed={selected}
               onClick={() => props.onSelect(selected ? null : bucket)}
               className={cn(
-                'focus-visible:ring-ring h-full min-w-0 flex-1 cursor-pointer rounded-sm transition-[opacity,filter] duration-100 focus-visible:ring-2 focus-visible:outline-none',
-                'data-popup-open:brightness-90 dark:data-popup-open:brightness-125',
-                toneClass[tone],
-                props.selectedBucket && !selected && 'opacity-60',
-                selected && 'ring-ring ring-2 ring-inset'
+                'group/bar focus-visible:ring-ring flex h-full min-w-0 flex-1 cursor-pointer items-end rounded-xs transition-colors focus-visible:ring-2 focus-visible:outline-none sm:px-px',
+                'data-popup-open:bg-muted',
+                selected && 'bg-accent ring-ring ring-1'
               )}
-            />
+            >
+              <span
+                aria-hidden='true'
+                data-mq-bar=''
+                style={
+                  {
+                    height: `${((bucket.success + bucket.failure) / peak) * 100}%`,
+                    '--mq-bar-index': index,
+                  } as CSSProperties
+                }
+                className={cn(
+                  'pointer-events-none w-full rounded-t-xs transition-opacity duration-150',
+                  toneClass[tone],
+                  tone === 'empty' ? 'min-h-1' : 'min-h-2',
+                  props.selectedBucket &&
+                    !selected &&
+                    'opacity-40 group-hover/bar:opacity-100'
+                )}
+              />
+            </TooltipTrigger>
           )
         })}
       </div>
@@ -154,11 +190,7 @@ export function TimelineStrip(props: TimelineStripProps) {
             {t(item.labelKey)}
           </span>
         ))}
-        {props.legendExtra && (
-          <span className='ml-auto flex items-center gap-1'>
-            {props.legendExtra}
-          </span>
-        )}
+        <span className='sm:ml-auto'>{t('Bar height shows sample count')}</span>
       </div>
     </div>
   )

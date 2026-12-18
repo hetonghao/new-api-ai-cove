@@ -8352,6 +8352,7 @@
     "Provider calls": "Provider calls",
     "Local risk trigger rules": "Quy tắc kích hoạt rủi ro cục bộ",
     "Upstream error": "Lỗi upstream",
+    "Bar height shows sample count": "Chiều cao cột biểu thị số mẫu",
     "Last 24 hours results": "Kết quả 24 giờ qua",
     "{{start}} – {{end}}": "{{start}} – {{end}}",
     "Test the connection before activating this provider.": "Hãy kiểm tra kết nối trước khi kích hoạt nhà cung cấp này.",

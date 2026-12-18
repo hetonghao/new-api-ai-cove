@@ -8352,6 +8352,7 @@
     "Provider calls": "Provider calls",
     "Local risk trigger rules": "ローカルリスク起動ルール",
     "Upstream error": "上流エラー",
+    "Bar height shows sample count": "棒の高さはサンプル数を示します",
     "Last 24 hours results": "直近 24 時間の結果",
     "{{start}} – {{end}}": "{{start}} – {{end}}",
     "Test the connection before activating this provider.": "このプロバイダーを有効にする前に接続をテストしてください。",

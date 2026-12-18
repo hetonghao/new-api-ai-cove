@@ -36,13 +36,13 @@ import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { annotateQualitySample, getQualityArtifact } from '../api'
-import { useQualityPaused } from '../lib/quality-read'
 import {
   ANNOTATION_OPTIONS,
   errorCodeLabel,
   SAMPLE_STATUS_VARIANT,
   sampleStatusLabel,
 } from '../constants'
+import { useQualityPaused } from '../lib/quality-read'
 import { formatDurationMs, sanitizeSvg, svgDataUri } from '../lib/quality-view'
 import type { ModelQualitySample } from '../types'
 
@@ -271,7 +271,10 @@ export function SampleDetailDialog(props: SampleDetailDialogProps) {
       contentClassName='sm:max-w-3xl'
       footer={footer}
     >
-      <Tabs defaultValue='preview'>
+      <Tabs
+        defaultValue='preview'
+        className='motion-safe:[&_[data-slot=tabs-content]]:animate-in [&_[data-slot=tabs-content]]:fade-in [&_[data-slot=tabs-content]]:duration-150'
+      >
         <TabsList>
           <TabsTrigger value='preview'>{t('Preview')}</TabsTrigger>
           <TabsTrigger value='source'>{t('Source')}</TabsTrigger>

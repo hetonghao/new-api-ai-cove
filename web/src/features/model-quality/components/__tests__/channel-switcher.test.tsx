@@ -82,3 +82,21 @@ describe('ChannelSwitcher', () => {
     expect(screen.getByText('Unattributed channel')).toBeInTheDocument()
   })
 })
+
+test('the compact channel picker shows the current channel and supports the aggregate view', () => {
+  const onChange = vi.fn()
+  render(
+    <ChannelSwitcher
+      channels={[
+        { id: 1, name: 'a' },
+        { id: 2, name: 'b' },
+      ]}
+      value={2}
+      onChange={onChange}
+    />
+  )
+  const picker = screen.getByRole('combobox', { name: 'Channel' })
+  expect(picker).toHaveDisplayValue('b')
+  fireEvent.change(picker, { target: { value: '-2' } })
+  expect(onChange).toHaveBeenCalledWith(-2)
+})

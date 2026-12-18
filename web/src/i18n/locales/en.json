@@ -8352,6 +8352,7 @@
     "Provider calls": "Provider calls",
     "Local risk trigger rules": "Local risk trigger rules",
     "Upstream error": "Upstream error",
+    "Bar height shows sample count": "Bar height shows sample count",
     "Last 24 hours results": "Last 24 hours results",
     "{{start}} – {{end}}": "{{start}} – {{end}}",
     "Test the connection before activating this provider.": "Test the connection before activating this provider.",

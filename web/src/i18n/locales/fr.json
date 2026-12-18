@@ -8352,6 +8352,7 @@
     "Provider calls": "Provider calls",
     "Local risk trigger rules": "Règles locales de déclenchement du risque",
     "Upstream error": "Erreur amont",
+    "Bar height shows sample count": "La hauteur indique le nombre d’échantillons",
     "Last 24 hours results": "Résultats des dernières 24 h",
     "{{start}} – {{end}}": "{{start}} – {{end}}",
     "Test the connection before activating this provider.": "Testez la connexion avant d’activer ce fournisseur.",

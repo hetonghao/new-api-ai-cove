@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import type { QualityChannelView } from '../types'
@@ -47,27 +48,49 @@ export function ChannelSwitcher(props: ChannelSwitcherProps) {
   if (count === 1) {
     const only = props.channels[0]
     return (
-      <span className='text-sm font-medium'>
+      <span className='text-sm font-medium wrap-anywhere'>
         {channelLabel(only.id, only.name, t)}
       </span>
     )
   }
   return (
-    <Tabs
-      value={String(props.value ?? -2)}
-      onValueChange={(value) => props.onChange(Number(value))}
-    >
-      <TabsList
-        variant='line'
-        className='h-auto max-w-full flex-wrap justify-start gap-y-2 pb-1 group-data-horizontal/tabs:h-auto'
+    <>
+      <NativeSelect
+        className='max-w-[50%] md:hidden'
+        aria-label={t('Channel')}
+        value={props.value ?? -2}
+        onChange={(event) => props.onChange(Number(event.target.value))}
       >
-        <TabsTrigger value='-2'>{t('All')}</TabsTrigger>
+        <NativeSelectOption value={-2}>{t('All channels')}</NativeSelectOption>
         {props.channels.map((channel) => (
-          <TabsTrigger key={channel.id} value={String(channel.id)}>
+          <NativeSelectOption key={channel.id} value={channel.id}>
             {channelLabel(channel.id, channel.name, t)}
-          </TabsTrigger>
+          </NativeSelectOption>
         ))}
-      </TabsList>
-    </Tabs>
+      </NativeSelect>
+      <Tabs
+        className='hidden min-w-0 md:flex'
+        value={String(props.value ?? -2)}
+        onValueChange={(value) => props.onChange(Number(value))}
+      >
+        <TabsList
+          aria-label={t('Channel')}
+          className='max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto'
+        >
+          <TabsTrigger className='h-7 flex-none px-3 text-xs' value='-2'>
+            {t('All')}
+          </TabsTrigger>
+          {props.channels.map((channel) => (
+            <TabsTrigger
+              className='h-auto min-h-7 max-w-full flex-none px-3 text-xs wrap-anywhere whitespace-normal'
+              key={channel.id}
+              value={String(channel.id)}
+            >
+              {channelLabel(channel.id, channel.name, t)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+    </>
   )
 }

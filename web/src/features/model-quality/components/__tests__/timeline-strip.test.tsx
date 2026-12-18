@@ -20,8 +20,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 
-import { TimelineStrip } from '../timeline-strip'
 import type { QualityBucket } from '../../types'
+import { TimelineStrip } from '../timeline-strip'
 
 function makeBuckets(): QualityBucket[] {
   return Array.from({ length: 144 }, (_, index) => ({
@@ -37,7 +37,11 @@ describe('TimelineStrip', () => {
   test('renders one keyboard-focusable button per bucket', () => {
     const buckets = makeBuckets()
     const { container } = render(
-      <TimelineStrip buckets={buckets} selectedBucket={null} onSelect={vi.fn()} />
+      <TimelineStrip
+        buckets={buckets}
+        selectedBucket={null}
+        onSelect={vi.fn()}
+      />
     )
     const buttons = container.querySelectorAll('button')
     expect(buttons).toHaveLength(144)
@@ -52,7 +56,11 @@ describe('TimelineStrip', () => {
     buckets[3].success = 1
     buckets[3].failure = 1
     const { container } = render(
-      <TimelineStrip buckets={buckets} selectedBucket={null} onSelect={vi.fn()} />
+      <TimelineStrip
+        buckets={buckets}
+        selectedBucket={null}
+        onSelect={vi.fn()}
+      />
     )
     const buttons = container.querySelectorAll('button')
     expect(buttons[0]).toHaveAttribute('data-tone', 'success')
@@ -85,7 +93,11 @@ describe('TimelineStrip', () => {
     const buckets = makeBuckets()
     const onSelect = vi.fn()
     const { container, rerender } = render(
-      <TimelineStrip buckets={buckets} selectedBucket={null} onSelect={onSelect} />
+      <TimelineStrip
+        buckets={buckets}
+        selectedBucket={null}
+        onSelect={onSelect}
+      />
     )
     const target = buckets[10]
     fireEvent.click(container.querySelectorAll('button')[10])
@@ -109,7 +121,11 @@ describe('TimelineStrip', () => {
       { start, end: start + 600_000, success: 7, failure: 3, latest_at: 0 },
     ]
     const { container } = render(
-      <TimelineStrip buckets={buckets} selectedBucket={null} onSelect={vi.fn()} />
+      <TimelineStrip
+        buckets={buckets}
+        selectedBucket={null}
+        onSelect={vi.fn()}
+      />
     )
 
     await user.hover(container.querySelectorAll('button')[0])
@@ -188,10 +204,58 @@ describe('TimelineStrip', () => {
     buckets[4].success = 7
     buckets[4].failure = 3
     const { container } = render(
-      <TimelineStrip buckets={buckets} selectedBucket={null} onSelect={vi.fn()} />
+      <TimelineStrip
+        buckets={buckets}
+        selectedBucket={null}
+        onSelect={vi.fn()}
+      />
     )
     const button = container.querySelectorAll('button')[4]
     expect(button.getAttribute('aria-label')).toContain('7')
     expect(button.getAttribute('aria-label')).toContain('3')
   })
+})
+
+test('one tab stop reaches the newest interval and arrow keys navigate without filtering', async () => {
+  const user = userEvent.setup()
+  const buckets = makeBuckets().slice(0, 3)
+  const select = vi.fn()
+  render(
+    <>
+      <TimelineStrip
+        buckets={buckets}
+        selectedBucket={null}
+        onSelect={select}
+      />
+      <button type='button'>Next</button>
+    </>
+  )
+  const [first, middle, last, next] = screen.getAllByRole('button')
+  await user.tab()
+  expect(last).toHaveFocus()
+  await user.keyboard('{ArrowLeft}')
+  expect(middle).toHaveFocus()
+  await user.keyboard('{Home}')
+  expect(first).toHaveFocus()
+  await user.keyboard('{End}')
+  expect(last).toHaveFocus()
+  expect(select).not.toHaveBeenCalled()
+  await user.keyboard('{Enter}')
+  expect(select).toHaveBeenCalledWith(buckets[2])
+  await user.tab()
+  expect(next).toHaveFocus()
+})
+
+test('bar height represents sample volume and keeps empty intervals distinct', () => {
+  const buckets = makeBuckets().slice(0, 3)
+  buckets[1].failure = 2
+  buckets[2].success = 3
+  buckets[2].failure = 1
+  render(
+    <TimelineStrip buckets={buckets} selectedBucket={null} onSelect={vi.fn()} />
+  )
+  const bars = screen.getAllByRole('button')
+  expect(bars[0].firstElementChild).toHaveStyle({ height: '0%' })
+  expect(bars[1].firstElementChild).toHaveStyle({ height: '50%' })
+  expect(bars[2].firstElementChild).toHaveStyle({ height: '100%' })
 })

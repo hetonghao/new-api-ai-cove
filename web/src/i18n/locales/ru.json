@@ -8352,6 +8352,7 @@
     "Provider calls": "Provider calls",
     "Local risk trigger rules": "Локальные правила запуска проверки",
     "Upstream error": "Ошибка провайдера",
+    "Bar height shows sample count": "Высота столбца показывает число образцов",
     "Last 24 hours results": "Результаты за 24 часа",
     "{{start}} – {{end}}": "{{start}} – {{end}}",
     "Test the connection before activating this provider.": "Проверьте подключение перед активацией этого поставщика.",

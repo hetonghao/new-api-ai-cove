@@ -8352,6 +8352,7 @@
     "Provider calls": "Provider calls",
     "Local risk trigger rules": "本機風險觸發規則",
     "Upstream error": "上游錯誤",
+    "Bar height shows sample count": "柱高表示樣本數",
     "Last 24 hours results": "最近 24 小時結果",
     "{{start}} – {{end}}": "{{start}} – {{end}}",
     "Test the connection before activating this provider.": "設為生效供應商前，請先測試連線。",

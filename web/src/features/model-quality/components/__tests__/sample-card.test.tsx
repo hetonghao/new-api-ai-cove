@@ -94,13 +94,16 @@ function renderCard(sample: ModelQualitySample, selected = false) {
   )
 }
 
-function sampleWall(samples: ModelQualitySample[]) {
+function sampleWall(
+  samples: ModelQualitySample[],
+  selectedIds = new Set<number>()
+) {
   const client = new QueryClient()
   return (
     <QueryClientProvider client={client}>
       <SampleWall
         samples={samples}
-        selectedIds={new Set()}
+        selectedIds={selectedIds}
         showChannel
         columns={4}
         onToggleSelect={vi.fn()}
@@ -189,12 +192,10 @@ describe('SampleCard', () => {
       .mockImplementation(async (_url, { params }) => ({
         data: {
           success: true,
-          data: params.ids
-            .split(',')
-            .map((id: string) => ({
-              sample_id: Number(id),
-              text: `loaded ${id}`,
-            })),
+          data: params.ids.split(',').map((id: string) => ({
+            sample_id: Number(id),
+            text: `loaded ${id}`,
+          })),
         },
       }))
     render(sampleWall(samples))
@@ -323,4 +324,29 @@ describe('SampleCard', () => {
     expect(screen.getAllByText('Pending').length).toBeGreaterThan(0)
     expect(get).not.toHaveBeenCalled()
   })
+})
+
+test('a long channel can truncate without shrinking the sample status or duration', () => {
+  const channel = 'very-long-channel-name'.repeat(8)
+  renderCard(
+    makeSample({
+      channel_name: channel,
+      status: 'failed',
+      error_code: 'timeout',
+    })
+  )
+  expect(screen.getByTitle(channel)).toHaveClass('truncate')
+  expect(screen.getByTitle('Failed')).toHaveClass('shrink-0')
+  expect(screen.getByText('1.2s')).toHaveClass('shrink-0')
+})
+
+test('at the comparison limit only selected cards can still be toggled', () => {
+  const samples = [1, 2, 3, 4, 5].map((id) =>
+    makeSample({ id, status: 'failed' })
+  )
+  render(sampleWall(samples, new Set([1, 2, 3, 4])))
+  const boxes = screen.getAllByRole('checkbox')
+  expect(boxes[0]).toBeChecked()
+  expect(boxes[0]).not.toHaveAttribute('aria-disabled', 'true')
+  expect(boxes[4]).toHaveAttribute('aria-disabled', 'true')
 })

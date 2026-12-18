@@ -83,3 +83,121 @@ test('the test panel disables refresh and hides retry until the shared cooldown 
   expect(screen.getByText('No enabled test cases')).toBeInTheDocument()
   expect(get).toHaveBeenCalledTimes(4)
 })
+
+async function renderSamplePanel() {
+  const client = createAppQueryClient()
+  const responses: Record<string, unknown> = {
+    capabilities: { can_view: true },
+    cases: [
+      {
+        id: 1,
+        name: 'Drawing',
+        enabled: true,
+        active_run_id: '',
+        config: {
+          model: 'example',
+          prompt: 'Draw\na bird',
+          output_type: 'svg',
+        },
+        schedule: { enabled: false },
+      },
+    ],
+    dashboard: {
+      channel_id: -2,
+      channels: [],
+      buckets: [],
+      summary: {
+        success: 0,
+        failure: 1,
+        total: 1,
+        success_rate: 0,
+        p50_ms: null,
+        p95_ms: null,
+      },
+    },
+    samples: [
+      {
+        id: 1,
+        status: 'failed',
+        error_code: 'timeout',
+        annotation: '',
+        created_at: 10,
+        duration_ms: 1000,
+      },
+    ],
+  }
+  get.mockImplementation(async (url: string) => ({
+    data: { success: true, data: responses[url.split('/').pop() ?? ''] },
+  }))
+  render(
+    <QueryClientProvider client={client}>
+      <ModelQuality />
+    </QueryClientProvider>
+  )
+  await screen.findByText('Request timed out')
+}
+
+test('the prompt control exposes its expanded state and the complete prompt', async () => {
+  await renderSamplePanel()
+  const prompt = screen.getByRole('button', { name: 'Prompt' })
+  expect(prompt).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(prompt)
+  expect(prompt).toHaveAttribute('aria-expanded', 'true')
+  expect(
+    screen.getByText('Draw\na bird', { normalizer: (text) => text })
+  ).toBeVisible()
+  fireEvent.click(prompt)
+  expect(prompt).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('sample density follows available width and restores the chosen layout after resizing', async () => {
+  const observers = new Map<Element, (width: number) => void>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(
+        private callback: (
+          entries: { contentRect: { width: number } }[]
+        ) => void
+      ) {}
+      observe(element: Element) {
+        observers.set(element, (width) =>
+          this.callback([{ contentRect: { width } }])
+        )
+      }
+      unobserve(element: Element) {
+        observers.delete(element)
+      }
+      disconnect() {}
+    }
+  )
+  try {
+    await renderSamplePanel()
+    const resize = (width: number) =>
+      act(() => {
+        for (const [element, update] of observers) {
+          if (
+            element.contains(screen.getByRole('region', { name: 'Samples' }))
+          ) {
+            update(width)
+          }
+        }
+      })
+    resize(1400)
+    const eight = () => screen.getByRole('button', { name: '8 cards per row' })
+    fireEvent.click(eight())
+    expect(eight()).toHaveAttribute('aria-pressed', 'true')
+    resize(800)
+    expect(
+      screen.getByRole('button', { name: '4 cards per row' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    resize(350)
+    expect(
+      screen.queryByRole('group', { name: 'Cards per row' })
+    ).not.toBeInTheDocument()
+    resize(1400)
+    expect(eight()).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

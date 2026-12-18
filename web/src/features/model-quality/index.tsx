@@ -18,7 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { RefreshCw, Settings } from 'lucide-react'
+import {
+  ChartNoAxesCombined,
+  FileText,
+  History,
+  Image,
+  ListChecks,
+  RefreshCw,
+  Settings,
+} from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,6 +34,7 @@ import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
@@ -121,6 +130,7 @@ export function ModelQuality() {
   }, [capabilitiesQuery.data, canOperate, search.tab])
 
   const loading = capabilitiesQuery.isPending || casesQuery.isPending
+  const refreshing = capabilitiesQuery.isFetching || casesQuery.isFetching
   const failed =
     qualityReadFailed(capabilitiesQuery) || qualityReadFailed(casesQuery)
   const refetchAll = () => {
@@ -179,23 +189,53 @@ export function ModelQuality() {
     }
     return (
       <Tabs
+        className='min-w-0'
         value={String(activeCase?.id ?? '')}
         onValueChange={(value) =>
           setSearch({ case: Number(value), channel: undefined })
         }
       >
+        <label className='text-muted-foreground flex items-center gap-3 text-sm md:hidden'>
+          {t('Case')}
+          <NativeSelect
+            className='min-w-0 flex-1'
+            value={activeCase?.id}
+            onChange={(event) =>
+              setSearch({
+                case: Number(event.target.value),
+                channel: undefined,
+              })
+            }
+          >
+            {enabledCases.map((qualityCase) => (
+              <NativeSelectOption key={qualityCase.id} value={qualityCase.id}>
+                {qualityCase.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
         <TabsList
+          aria-label={t('Case')}
           variant='line'
-          className='h-auto max-w-full flex-wrap justify-start gap-y-2 pb-1 group-data-horizontal/tabs:h-auto'
+          className='hidden w-full max-w-full flex-wrap justify-start gap-y-2 border-b px-0 pb-1 group-data-horizontal/tabs:h-auto md:flex'
         >
           {enabledCases.map((qualityCase) => (
-            <TabsTrigger key={qualityCase.id} value={String(qualityCase.id)}>
+            <TabsTrigger
+              className='after:bg-primary data-active:text-foreground h-auto min-h-8 max-w-full flex-none px-2 wrap-anywhere whitespace-normal sm:px-3'
+              key={qualityCase.id}
+              value={String(qualityCase.id)}
+            >
+              {qualityCase.config.output_type === 'svg' ? (
+                <Image aria-hidden='true' />
+              ) : (
+                <FileText aria-hidden='true' />
+              )}
               {qualityCase.name}
             </TabsTrigger>
           ))}
         </TabsList>
         {activeCase && (
-          <div className='mt-3'>
+          <div className='mt-1 min-w-0'>
             <DashboardPanel
               qualityCase={activeCase}
               capabilities={capabilitiesQuery.data}
@@ -214,11 +254,15 @@ export function ModelQuality() {
         <Button
           size='sm'
           variant='outline'
-          disabled={paused}
+          disabled={paused || refreshing}
+          aria-busy={refreshing}
           onClick={refetchAll}
           aria-label={t('Refresh')}
         >
-          <RefreshCw data-icon='inline-start' />
+          <RefreshCw
+            className={refreshing ? 'motion-safe:animate-spin' : undefined}
+            data-icon='inline-start'
+          />
           {t('Refresh')}
         </Button>
         {capabilitiesQuery.data?.can_configure && (
@@ -243,20 +287,33 @@ export function ModelQuality() {
           <Tabs
             value={search.tab}
             onValueChange={(value) => setSearch({ tab: value })}
-            className='h-full min-h-0 min-w-0'
+            className='h-full min-h-0 min-w-0 [&_[data-slot=skeleton]]:[animation-iteration-count:2] motion-reduce:[&_[data-slot=skeleton]]:animate-none'
           >
             {canOperate && (
-              <TabsList className='h-auto max-w-full flex-wrap justify-start gap-y-2 pb-1 group-data-horizontal/tabs:h-auto'>
-                <TabsTrigger value='panel'>{t('Test Panel')}</TabsTrigger>
-                <TabsTrigger value='cases'>{t('Test Cases')}</TabsTrigger>
-                <TabsTrigger value='batches'>
+              <TabsList
+                aria-label={t('Model Quality')}
+                className='max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto'
+              >
+                <TabsTrigger className='h-8 px-2 sm:px-3' value='panel'>
+                  <ChartNoAxesCombined
+                    className='hidden sm:block'
+                    aria-hidden='true'
+                  />
+                  {t('Test Panel')}
+                </TabsTrigger>
+                <TabsTrigger className='h-8 px-2 sm:px-3' value='cases'>
+                  <ListChecks className='hidden sm:block' aria-hidden='true' />
+                  {t('Test Cases')}
+                </TabsTrigger>
+                <TabsTrigger className='h-8 px-2 sm:px-3' value='batches'>
+                  <History className='hidden sm:block' aria-hidden='true' />
                   {t('Batch Records')}
                 </TabsTrigger>
               </TabsList>
             )}
             <TabsContent
               value='panel'
-              className='-mx-1 mt-3 -mb-1 min-h-0 overflow-x-hidden overflow-y-auto p-1 [scrollbar-gutter:stable]'
+              className='-mx-1 mt-1 -mb-1 min-h-0 [scrollbar-gutter:stable] overflow-x-hidden overflow-y-auto p-1'
             >
               {panelContent()}
             </TabsContent>
@@ -264,7 +321,7 @@ export function ModelQuality() {
               <>
                 <TabsContent
                   value='cases'
-                  className='-mx-1 mt-3 -mb-1 min-h-0 overflow-x-hidden overflow-y-auto p-1 [scrollbar-gutter:stable]'
+                  className='-mx-1 mt-1 -mb-1 min-h-0 [scrollbar-gutter:stable] overflow-x-hidden overflow-y-auto p-1'
                 >
                   {tabContent(
                     <CaseManager
@@ -276,7 +333,7 @@ export function ModelQuality() {
                 </TabsContent>
                 <TabsContent
                   value='batches'
-                  className='-mx-1 mt-3 -mb-1 min-h-0 overflow-x-hidden overflow-y-auto p-1 [scrollbar-gutter:stable]'
+                  className='-mx-1 mt-1 -mb-1 min-h-0 [scrollbar-gutter:stable] overflow-x-hidden overflow-y-auto p-1'
                 >
                   {tabContent(
                     <RunsTable

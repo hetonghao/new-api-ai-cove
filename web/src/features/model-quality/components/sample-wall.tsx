@@ -55,6 +55,7 @@ import type { ModelQualitySample } from '../types'
 
 type SampleCardProps = {
   sample: ModelQualitySample
+  disabled?: boolean
   selectable: boolean
   selected: boolean
   showChannel: boolean
@@ -88,7 +89,12 @@ function SampleArtifactPreview(props: { sample: ModelQualitySample }) {
   if (artifactQuery.isPending) {
     return (
       <div ref={container} className='h-4/5 w-4/5'>
-        <Skeleton className='h-full w-full' />
+        <Skeleton
+          className={cn(
+            'bg-background/70 h-full w-full',
+            !artifactQuery.isFetching && 'animate-none'
+          )}
+        />
       </div>
     )
   }
@@ -104,7 +110,7 @@ function SampleArtifactPreview(props: { sample: ModelQualitySample }) {
     return (
       <p
         data-mq-develop=''
-        className='text-foreground line-clamp-5 w-full px-3 text-xs break-words whitespace-pre-wrap'
+        className='text-foreground line-clamp-5 w-full px-3 text-xs wrap-anywhere whitespace-pre-wrap'
       >
         {artifact.text}
       </p>
@@ -140,7 +146,10 @@ function SampleCardBody(props: { sample: ModelQualitySample }) {
       <div className='flex h-full flex-col items-center justify-center gap-2'>
         <Skeleton className='h-4 w-24' />
         <span className='text-muted-foreground flex items-center gap-1 text-xs'>
-          <Loader2 className='size-3 animate-spin' aria-hidden='true' />
+          <Loader2
+            className='size-3 motion-safe:animate-spin'
+            aria-hidden='true'
+          />
           {t(sampleStatusLabel(sample.status))}
         </span>
       </div>
@@ -160,8 +169,8 @@ function SampleCardBody(props: { sample: ModelQualitySample }) {
         ? t('Failed')
         : errorCodeLabel(sample.error_code, t)
     return (
-      <div className='flex h-full flex-col items-center justify-center gap-1 px-3'>
-        <AlertTriangle className='text-warning size-6' aria-hidden='true' />
+      <div className='bg-destructive/5 flex h-full w-full flex-col items-center justify-center gap-1 px-2'>
+        <AlertTriangle className='text-destructive size-5' aria-hidden='true' />
         <span className='text-center text-xs break-all'>{label}</span>
         {sample.error_code !== '' && (
           <span className='text-muted-foreground font-mono text-xs break-all'>
@@ -189,8 +198,8 @@ export function SampleCard(props: SampleCardProps) {
     <div
       data-selected={props.selected}
       className={cn(
-        'group/card bg-card relative rounded-lg border transition-[border-color,box-shadow] duration-150',
-        'hover:border-foreground/20',
+        'group/card bg-card relative min-w-0 rounded-lg border transition-[border-color,box-shadow] duration-150',
+        'hover:border-primary/60 hover:shadow-sm',
         props.selected &&
           'border-primary ring-primary hover:border-primary ring-1'
       )}
@@ -200,57 +209,69 @@ export function SampleCard(props: SampleCardProps) {
         onClick={() => props.onOpen(sample)}
         className='focus-visible:ring-ring block w-full rounded-lg text-left focus-visible:ring-2 focus-visible:outline-none'
       >
-        <div className='bg-muted flex aspect-[3/2] items-center justify-center overflow-hidden rounded-t-lg'>
+        <div className='bg-muted flex aspect-[3/2] min-h-24 items-center justify-center overflow-hidden rounded-t-lg'>
           <SampleCardBody sample={sample} />
         </div>
-        <div className='flex items-center gap-2 px-3 py-2 text-xs'>
-          {props.showChannel && (
-            <span className='truncate' title={sample.channel_name}>
-              {sample.channel_id === 0
-                ? t('Unattributed channel')
-                : sample.channel_name || `#${sample.channel_id}`}
-            </span>
-          )}
-          <span
-            className='text-muted-foreground shrink-0 tabular-nums'
-            title={formatTimestampToDate(sample.created_at, 'milliseconds')}
-          >
-            {dayjs(sample.created_at).format('MM-DD HH:mm')}
-          </span>
-          {sample.annotation !== '' && (
-            <Tag
-              className='text-muted-foreground size-3 shrink-0'
-              aria-hidden='true'
+        <div className='space-y-1 px-2.5 py-2 text-xs'>
+          <div className='flex items-center gap-1.5'>
+            {props.showChannel && (
+              <span
+                className='truncate font-medium'
+                title={sample.channel_name}
+              >
+                {sample.channel_id === 0
+                  ? t('Unattributed channel')
+                  : sample.channel_name || `#${sample.channel_id}`}
+              </span>
+            )}
+            {sample.annotation !== '' && (
+              <Tag
+                className='text-muted-foreground size-3 shrink-0'
+                aria-hidden='true'
+              />
+            )}
+            {sample.via_tool && (
+              <span
+                role='img'
+                aria-label={t('Generated via tool call')}
+                title={t('Generated via tool call')}
+                className='text-muted-foreground shrink-0'
+              >
+                <Wrench className='size-3' aria-hidden='true' />
+              </span>
+            )}
+
+            <StatusBadge
+              type='text'
+              className='text-foreground ml-auto shrink-0 text-xs'
+              showDot
+              variant={SAMPLE_STATUS_VARIANT[sample.status] ?? 'neutral'}
+              label={t(sampleStatusLabel(sample.status))}
+              copyable={false}
             />
-          )}
-          {sample.via_tool && (
-            <span
-              role='img'
-              aria-label={t('Generated via tool call')}
-              title={t('Generated via tool call')}
-              className='text-muted-foreground shrink-0'
+          </div>
+          <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-x-1 tabular-nums'>
+            <time
+              dateTime={dayjs(sample.created_at).toISOString()}
+              title={formatTimestampToDate(sample.created_at, 'milliseconds')}
             >
-              <Wrench className='size-3' aria-hidden='true' />
+              {dayjs(sample.created_at).format('MM-DD HH:mm')}
+            </time>
+            <span className='shrink-0'>
+              {formatDurationMs(sample.duration_ms)}
             </span>
-          )}
-          <span className='text-muted-foreground ml-auto tabular-nums'>
-            {formatDurationMs(sample.duration_ms)}
-          </span>
-          <StatusBadge
-            variant={SAMPLE_STATUS_VARIANT[sample.status] ?? 'neutral'}
-            label={t(sampleStatusLabel(sample.status))}
-            copyable={false}
-          />
+          </div>
         </div>
       </button>
       {props.selectable && (
         <Checkbox
           aria-label={t('Select for compare')}
+          disabled={props.disabled}
           checked={props.selected}
           onCheckedChange={() => props.onToggleSelect(sample)}
           onClick={(event) => event.stopPropagation()}
           className={cn(
-            'bg-background absolute top-2 left-2 shadow-sm transition-opacity duration-150',
+            'bg-background absolute top-2 left-2 shadow-sm disabled:cursor-not-allowed disabled:opacity-50 transition-opacity duration-150',
             'pointer-fine:opacity-0 pointer-fine:group-hover/card:opacity-100 pointer-fine:group-has-[:focus-visible]/card:opacity-100 pointer-fine:group-data-[selecting=true]/wall:opacity-100 pointer-fine:data-checked:opacity-100'
           )}
         />
@@ -271,13 +292,6 @@ type SampleWallProps = {
   onLoadMore: () => void
 }
 
-const WALL_COLUMN_CLASS: Record<number, string> = {
-  2: 'sm:grid-cols-2 lg:grid-cols-2',
-  4: 'sm:grid-cols-2 lg:grid-cols-4',
-  6: 'sm:grid-cols-3 lg:grid-cols-6',
-  8: 'sm:grid-cols-4 lg:grid-cols-8',
-}
-
 export function SampleWall(props: SampleWallProps) {
   const { t } = useTranslation()
 
@@ -296,16 +310,20 @@ export function SampleWall(props: SampleWallProps) {
     <div className='space-y-3'>
       <div
         data-selecting={props.selectedIds.size > 0}
-        className={cn(
-          'group/wall grid grid-cols-1 gap-3',
-          WALL_COLUMN_CLASS[props.columns] ?? WALL_COLUMN_CLASS[4]
-        )}
+        className='group/wall grid gap-3'
+        style={{
+          gridTemplateColumns: `repeat(${props.columns}, minmax(0, 1fr))`,
+        }}
       >
         {props.samples.map((sample) => (
           <SampleCard
             key={sample.id}
             sample={sample}
             selectable={isTerminalSample(sample)}
+            disabled={
+              !props.selectedIds.has(sample.id) &&
+              props.selectedIds.size >= MAX_COMPARE_SAMPLES
+            }
             selected={props.selectedIds.has(sample.id)}
             showChannel={props.showChannel}
             onToggleSelect={props.onToggleSelect}
@@ -341,9 +359,9 @@ export function CompareTray(props: CompareTrayProps) {
   return (
     <div
       className={cn(
-        'bg-popover ring-border fixed right-4 bottom-4 z-40 flex items-center gap-3',
-        'rounded-lg p-3 shadow-lg ring-1',
-        'motion-safe:animate-in fade-in slide-in-from-bottom-3 duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]'
+        'bg-popover ring-border fixed right-4 bottom-4 z-40 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2',
+        'rounded-xl p-2 shadow-lg ring-1 sm:p-3',
+        'motion-safe:animate-in fade-in slide-in-from-bottom-2 duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]'
       )}
     >
       <span className='overflow-hidden text-sm'>
