@@ -39,7 +39,7 @@ import { getApiKeys } from '@/features/keys/api'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { getQualitySettings, updateQualitySettings } from '../api'
-import { useQualityPaused, qualityReadFailed } from '../lib/quality-read'
+import { qualityReadFailed, runQualityRead, useQualityPaused } from '../lib/quality-read'
 import type { QualitySettingsConfig } from '../types'
 
 type SettingsDialogProps = {
@@ -90,8 +90,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const tokensQuery = useQuery({
     queryKey: ['model-quality', 'settings-tokens'],
+    meta: { inlineServerError: true },
     queryFn: async () => {
-      const response = await getApiKeys({ p: 1, size: 100 })
+      const response = await runQualityRead(() => getApiKeys({ p: 1, size: 100 }))
       if (!response.success || !response.data) {
         throw new Error(response.message ?? 'failed')
       }

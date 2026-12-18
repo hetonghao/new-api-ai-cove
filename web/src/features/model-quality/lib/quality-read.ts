@@ -33,10 +33,14 @@ export const useQualityPaused = create<boolean>(() => false)
 let resumeAt = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
-export async function qualityGet<T>(
+export function qualityGet<T>(
   url: string,
   config?: ApiRequestConfig
 ): Promise<AxiosResponse<T>> {
+  return runQualityRead(() => api.get<T>(url, config))
+}
+
+export async function runQualityRead<T>(request: () => Promise<T>): Promise<T> {
   // Manual refetch and already queued batches can bypass Query's enabled flag.
   if (useQualityPaused.getState()) {
     const error = new Error('Too many requests')
@@ -44,7 +48,7 @@ export async function qualityGet<T>(
     throw error
   }
   try {
-    return await api.get<T>(url, config)
+    return await request()
   } catch (error) {
     if (getServerErrorStatus(error) !== 429) throw error
     const headers = (

@@ -83,6 +83,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"DELETE /api/model-quality/cases/:id":                          accessTokenSessionRule,
 	"DELETE /api/risk/providers/:id":                               accessTokenSessionRule,
 	"DELETE /api/risk/rules/:id":                                   accessTokenSessionRule,
+	"GET /api/model-quality/artifacts":                             accessTokenSessionRule,
 	"GET /api/model-quality/capabilities":                          accessTokenSessionRule,
 	"GET /api/model-quality/cases":                                 accessTokenSessionRule,
 	"GET /api/model-quality/cases/:id":                             accessTokenSessionRule,
