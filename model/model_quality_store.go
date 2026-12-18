@@ -1583,6 +1583,20 @@ func scheduleQualityCase(kase ModelQualityCase, now time.Time) error {
 // Artifacts / annotation / retention
 // ---------------------------------------------------------------------------
 
+// GetQualityArtifacts omits missing and inaccessible samples alike. Keep the
+// visibility check in the same query as the payload read, even for mixed cases.
+func GetQualityArtifacts(sampleIDs []int64, admin bool) ([]ModelQualityArtifact, error) {
+	var artifacts []ModelQualityArtifact
+	query := DB.Model(&ModelQualityArtifact{}).Where("sample_id IN ?", sampleIDs)
+	if !admin {
+		visibleCases := DB.Model(&ModelQualityCase{}).Select("id").Where("admin_only = ?", false)
+		visibleSamples := DB.Model(&ModelQualitySample{}).Select("id").Where("case_id IN (?)", visibleCases)
+		query = query.Where("sample_id IN (?)", visibleSamples)
+	}
+	err := query.Find(&artifacts).Error
+	return artifacts, err
+}
+
 func GetQualityArtifact(sampleID int64) (*ModelQualityArtifact, error) {
 	var artifact ModelQualityArtifact
 	if err := DB.First(&artifact, sampleID).Error; err != nil {

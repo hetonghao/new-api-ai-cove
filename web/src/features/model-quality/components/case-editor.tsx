@@ -55,6 +55,7 @@ import {
   getQualityOutputContract,
   updateQualityCase,
 } from '../api'
+import { useQualityPaused } from '../lib/quality-read'
 import {
   defaultQualityCaseValues,
   formValuesToWrite,
@@ -201,11 +202,13 @@ export function CaseEditor(props: CaseEditorProps) {
   const outputType = form.watch('output_type')
   const protocol = form.watch('protocol')
   const [contractOpen, setContractOpen] = useState(false)
+  const paused = useQualityPaused()
   const contractQuery = useQuery({
     queryKey: ['model-quality', 'output-contract'],
     queryFn: getQualityOutputContract,
     staleTime: Infinity,
-    enabled: outputType === 'svg',
+    enabled: !paused && outputType === 'svg',
+    retry: false,
   })
   const maxOutputTokens = form.watch('max_output_tokens')
   const timeoutSeconds = form.watch('timeout_seconds')

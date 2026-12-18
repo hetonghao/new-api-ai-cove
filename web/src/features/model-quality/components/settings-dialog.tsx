@@ -39,6 +39,7 @@ import { getApiKeys } from '@/features/keys/api'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { getQualitySettings, updateQualitySettings } from '../api'
+import { useQualityPaused, qualityReadFailed } from '../lib/quality-read'
 import type { QualitySettingsConfig } from '../types'
 
 type SettingsDialogProps = {
@@ -66,7 +67,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [form, setForm] = useState<SettingsForm>(EMPTY_FORM)
   const [version, setVersion] = useState(0)
 
+  const paused = useQualityPaused()
   const settingsQuery = useQuery({
+    meta: { inlineServerError: true },
     queryKey: ['model-quality', 'settings'],
     queryFn: async () => {
       const response = await getQualitySettings()
@@ -75,7 +78,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       }
       return response.data
     },
-    enabled: props.open,
+    enabled: !paused && props.open,
     retry: false,
   })
   useEffect(() => {
@@ -94,7 +97,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       }
       return response.data.items
     },
-    enabled: props.open,
+    enabled: !paused && props.open,
     retry: false,
   })
 
@@ -205,7 +208,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
         </div>
       )
     }
-    if (settingsQuery.isError) {
+    if (qualityReadFailed(settingsQuery)) {
       return (
         <div className='text-muted-foreground text-sm'>
           {t('Failed to load settings')}

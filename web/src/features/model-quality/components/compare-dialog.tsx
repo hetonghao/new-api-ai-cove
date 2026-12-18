@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 import { getQualityArtifact } from '../api'
+import { useQualityPaused } from '../lib/quality-read'
 import { SAMPLE_STATUS_VARIANT, sampleStatusLabel } from '../constants'
 import { formatDurationMs, sanitizeSvg, svgDataUri } from '../lib/quality-view'
 import type { ModelQualitySample } from '../types'
@@ -40,7 +41,9 @@ function ComparePreview(props: { sample: ModelQualitySample }) {
   const { t } = useTranslation()
   const enabled =
     props.sample.status === 'succeeded' && !props.sample.artifact_expired
+  const paused = useQualityPaused()
   const artifactQuery = useQuery({
+    meta: { inlineServerError: true },
     queryKey: ['model-quality', 'artifact', props.sample.id],
     queryFn: async () => {
       const response = await getQualityArtifact(props.sample.id)
@@ -49,8 +52,8 @@ function ComparePreview(props: { sample: ModelQualitySample }) {
       }
       return response.data
     },
-    enabled,
-    staleTime: Infinity,
+    enabled: enabled && !paused,
+    staleTime: 'static',
     retry: false,
   })
 

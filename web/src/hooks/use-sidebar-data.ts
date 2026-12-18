@@ -47,6 +47,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { SidebarBadges, SidebarData } from '@/components/layout/types'
 import { getQualityCapabilities } from '@/features/model-quality/api'
+import { useQualityPaused } from '@/features/model-quality/lib/quality-read'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -63,6 +64,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
 
   // Non-admin users see the Model Quality entry only when the root-enabled
   // public panel is on; operators keep the Admin-group entry below.
+  const paused = useQualityPaused()
   const publicPanelQuery = useQuery({
     queryKey: ['model-quality', 'capabilities'],
     queryFn: async () => {
@@ -72,7 +74,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
       }
       return response.data
     },
-    enabled: !isAdmin && userRole !== undefined,
+    enabled: !paused && !isAdmin && userRole !== undefined,
     staleTime: 60_000,
     retry: false,
   })

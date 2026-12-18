@@ -46,6 +46,7 @@ func setModelQualityRouter(api *gin.RouterGroup) {
 	read.GET("/cases/:id/dashboard", controller.GetQualityDashboard)
 	read.GET("/cases/:id/samples", controller.GetQualitySamples)
 	read.GET("/samples/:id/artifact", controller.GetQualityArtifact)
+	read.GET("/artifacts", controller.GetQualityArtifacts)
 	admin := group.Group("", middleware.AdminAuth(), middleware.RequirePermission(authz.ChannelRead))
 	admin.GET("/cases/:id", controller.GetQualityCase)
 	admin.GET("/cases/:id/revisions", controller.GetQualityCaseRevisions)

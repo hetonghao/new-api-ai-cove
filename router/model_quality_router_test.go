@@ -24,6 +24,7 @@ func TestModelQualityRoutesRejectUnauthenticatedAndCookieOnlyRequests(t *testing
 		{"GET", "/runs"},
 		{"GET", "/runs/fixture"},
 		{"GET", "/samples/1/artifact"},
+		{"GET", "/artifacts?ids=1,2"},
 		{"POST", "/cases"},
 		{"PUT", "/cases/order"},
 		{"PUT", "/cases/1"},

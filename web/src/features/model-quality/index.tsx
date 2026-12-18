@@ -34,6 +34,7 @@ import { CaseManager } from './components/case-manager'
 import { DashboardPanel } from './components/dashboard-panel'
 import { RunsTable } from './components/runs-table'
 import { SettingsDialog } from './components/settings-dialog'
+import { useQualityPaused, qualityReadFailed } from './lib/quality-read'
 
 const route = getRouteApi('/_authenticated/model-quality/')
 
@@ -43,7 +44,10 @@ export function ModelQuality() {
   const search = route.useSearch()
   const [settingsOpen, setSettingsOpen] = useState(false)
 
+  const paused = useQualityPaused()
   const capabilitiesQuery = useQuery({
+    enabled: !paused,
+    meta: { inlineServerError: true },
     queryKey: ['model-quality', 'capabilities'],
     queryFn: async () => {
       const response = await getQualityCapabilities()
@@ -55,6 +59,8 @@ export function ModelQuality() {
     retry: false,
   })
   const casesQuery = useQuery({
+    enabled: !paused,
+    meta: { inlineServerError: true },
     queryKey: ['model-quality', 'cases'],
     queryFn: async () => {
       const response = await getQualityCases()
@@ -115,7 +121,8 @@ export function ModelQuality() {
   }, [capabilitiesQuery.data, canOperate, search.tab])
 
   const loading = capabilitiesQuery.isPending || casesQuery.isPending
-  const failed = capabilitiesQuery.isError || casesQuery.isError
+  const failed =
+    qualityReadFailed(capabilitiesQuery) || qualityReadFailed(casesQuery)
   const refetchAll = () => {
     void capabilitiesQuery.refetch()
     void casesQuery.refetch()
@@ -127,7 +134,7 @@ export function ModelQuality() {
       return (
         <ErrorState
           description={t('Failed to load model quality data')}
-          onRetry={refetchAll}
+          onRetry={paused ? undefined : refetchAll}
         />
       )
     }
@@ -148,7 +155,7 @@ export function ModelQuality() {
       return (
         <ErrorState
           description={t('Failed to load model quality data')}
-          onRetry={refetchAll}
+          onRetry={paused ? undefined : refetchAll}
         />
       )
     }
@@ -207,6 +214,7 @@ export function ModelQuality() {
         <Button
           size='sm'
           variant='outline'
+          disabled={paused}
           onClick={refetchAll}
           aria-label={t('Refresh')}
         >
@@ -225,7 +233,7 @@ export function ModelQuality() {
         )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        {!loading && !canView ? (
+        {!loading && !failed && !canView ? (
           <EmptyState
             bordered
             title={t('Model Quality')}

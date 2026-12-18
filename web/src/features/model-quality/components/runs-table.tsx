@@ -46,6 +46,7 @@ import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { cancelQualityRun, getQualityRuns } from '../api'
+import { useQualityPaused, qualityReadFailed } from '../lib/quality-read'
 import {
   RUN_SOURCE_LABEL,
   RUN_STATUS_LABEL,
@@ -135,7 +136,10 @@ export function RunsTable(props: RunsTableProps) {
     resetPage()
   }
 
+  const paused = useQualityPaused()
   const runsQuery = useQuery({
+    enabled: !paused,
+    meta: { inlineServerError: true },
     queryKey: [
       'model-quality',
       'runs',
@@ -349,7 +353,7 @@ export function RunsTable(props: RunsTableProps) {
     if (runsQuery.isPending) {
       return <Skeleton className='h-64 w-full' />
     }
-    if (runsQuery.isError) {
+    if (qualityReadFailed(runsQuery)) {
       return (
         <ErrorState
           description={t('Failed to load runs')}

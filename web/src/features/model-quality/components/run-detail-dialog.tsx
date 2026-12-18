@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatTimestampToDate } from '@/lib/format'
 
 import { getQualityRun } from '../api'
+import { useQualityPaused, qualityReadFailed } from '../lib/quality-read'
 import {
   RUN_SOURCE_LABEL,
   RUN_STATUS_VARIANT,
@@ -52,7 +53,9 @@ export function RunDetailDialog(props: RunDetailDialogProps) {
     null
   )
 
+  const paused = useQualityPaused()
   const runQuery = useQuery({
+    meta: { inlineServerError: true },
     queryKey: ['model-quality', 'run', props.runId],
     queryFn: async () => {
       const runId = props.runId
@@ -63,7 +66,7 @@ export function RunDetailDialog(props: RunDetailDialogProps) {
       }
       return response.data
     },
-    enabled: props.open && props.runId !== null,
+    enabled: !paused && props.open && props.runId !== null,
     retry: false,
   })
   const run = runQuery.data?.run
@@ -73,7 +76,7 @@ export function RunDetailDialog(props: RunDetailDialogProps) {
     if (runQuery.isPending) {
       return <Skeleton className='h-64 w-full' />
     }
-    if (runQuery.isError || !run) {
+    if (qualityReadFailed(runQuery) || !run) {
       return (
         <ErrorState
           description={t('Failed to load the run')}

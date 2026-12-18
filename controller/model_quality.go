@@ -599,6 +599,31 @@ func GetQualitySamples(c *gin.Context) {
 	common.ApiSuccess(c, samples)
 }
 
+func GetQualityArtifacts(c *gin.Context) {
+	const maxBatch = 24 // one page of previews
+	ids := make([]int64, 0, maxBatch)
+	for raw := range strings.SplitSeq(c.Query("ids"), ",") {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 || len(ids) >= maxBatch {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid sample ids"})
+			return
+		}
+		ids = append(ids, id)
+	}
+	artifacts, err := model.GetQualityArtifacts(ids, c.GetInt("role") >= common.RoleAdminUser)
+	if err != nil {
+		qualityError(c, err)
+		return
+	}
+	result := make([]gin.H, 0, len(artifacts))
+	for i := range artifacts {
+		result = append(result, qualityArtifactResponse(&artifacts[i]))
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	common.ApiSuccess(c, result)
+}
+
 func GetQualityArtifact(c *gin.Context) {
 	id, ok := qualityParseID(c, "id")
 	if !ok {
@@ -621,15 +646,19 @@ func GetQualityArtifact(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
+	common.ApiSuccess(c, qualityArtifactResponse(artifact))
+}
+
+func qualityArtifactResponse(artifact *model.ModelQualityArtifact) gin.H {
 	expired := artifact.ExpiresAt > 0 && artifact.ExpiresAt < time.Now().UnixMilli()
-	common.ApiSuccess(c, gin.H{
+	return gin.H{
 		"sample_id":          artifact.SampleID,
 		"text":               string(artifact.Text),
 		"svg":                string(artifact.SVG),
 		"sha256":             artifact.SHA256,
 		"validation_version": artifact.ValidationVersion,
 		"expired":            expired,
-	})
+	}
 }
 
 type qualityAnnotationRequest struct {

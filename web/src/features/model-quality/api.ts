@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
 
+import { qualityGet } from './lib/quality-read'
 import type {
   ApiResponse,
   ModelQualityRun,
@@ -38,7 +39,7 @@ const BASE = '/api/model-quality'
 export async function getQualityCapabilities(): Promise<
   ApiResponse<QualityCapabilities>
 > {
-  const res = await api.get<ApiResponse<QualityCapabilities>>(
+  const res = await qualityGet<ApiResponse<QualityCapabilities>>(
     `${BASE}/capabilities`
   )
   return res.data
@@ -47,21 +48,21 @@ export async function getQualityCapabilities(): Promise<
 export async function getQualityCases(): Promise<
   ApiResponse<QualityCaseView[]>
 > {
-  const res = await api.get<ApiResponse<QualityCaseView[]>>(`${BASE}/cases`)
+  const res = await qualityGet<ApiResponse<QualityCaseView[]>>(`${BASE}/cases`)
   return res.data
 }
 
 export async function getQualityCase(
   id: number
 ): Promise<ApiResponse<QualityCaseView>> {
-  const res = await api.get<ApiResponse<QualityCaseView>>(`${BASE}/cases/${id}`)
+  const res = await qualityGet<ApiResponse<QualityCaseView>>(`${BASE}/cases/${id}`)
   return res.data
 }
 
 export async function getQualityOutputContract(): Promise<
   ApiResponse<QualityOutputContract>
 > {
-  const res = await api.get<ApiResponse<QualityOutputContract>>(
+  const res = await qualityGet<ApiResponse<QualityOutputContract>>(
     `${BASE}/output-contract`
   )
   return res.data
@@ -136,7 +137,7 @@ export async function getQualityRuns(params: {
   start?: number
   end?: number
 }): Promise<ApiResponse<QualityRunsPage>> {
-  const res = await api.get<ApiResponse<QualityRunsPage>>(`${BASE}/runs`, {
+  const res = await qualityGet<ApiResponse<QualityRunsPage>>(`${BASE}/runs`, {
     params,
   })
   return res.data
@@ -145,7 +146,7 @@ export async function getQualityRuns(params: {
 export async function getQualityRun(
   id: string
 ): Promise<ApiResponse<{ run: ModelQualityRun; samples: ModelQualitySample[] }>> {
-  const res = await api.get<
+  const res = await qualityGet<
     ApiResponse<{ run: ModelQualityRun; samples: ModelQualitySample[] }>
   >(`${BASE}/runs/${id}`)
   return res.data
@@ -164,7 +165,7 @@ export async function getQualityDashboard(params: {
   channel_id?: number
 }): Promise<ApiResponse<QualityDashboardData>> {
   const { caseId, ...query } = params
-  const res = await api.get<ApiResponse<QualityDashboardData>>(
+  const res = await qualityGet<ApiResponse<QualityDashboardData>>(
     `${BASE}/cases/${caseId}/dashboard`,
     { params: query }
   )
@@ -182,7 +183,7 @@ export async function getQualitySamples(params: {
   limit?: number
 }): Promise<ApiResponse<ModelQualitySample[]>> {
   const { caseId, ...query } = params
-  const res = await api.get<ApiResponse<ModelQualitySample[]>>(
+  const res = await qualityGet<ApiResponse<ModelQualitySample[]>>(
     `${BASE}/cases/${caseId}/samples`,
     { params: query }
   )
@@ -192,7 +193,7 @@ export async function getQualitySamples(params: {
 export async function getQualityArtifact(
   sampleId: number
 ): Promise<ApiResponse<QualityArtifact>> {
-  const res = await api.get<ApiResponse<QualityArtifact>>(
+  const res = await qualityGet<ApiResponse<QualityArtifact>>(
     `${BASE}/samples/${sampleId}/artifact`
   )
   return res.data
@@ -212,7 +213,7 @@ export async function annotateQualitySample(
 export async function getQualitySettings(): Promise<
   ApiResponse<QualitySettingsResponse>
 > {
-  const res = await api.get<ApiResponse<QualitySettingsResponse>>(
+  const res = await qualityGet<ApiResponse<QualitySettingsResponse>>(
     `${BASE}/settings`
   )
   return res.data
@@ -223,5 +224,15 @@ export async function updateQualitySettings(body: {
   expected_version: number
 }): Promise<ApiResponse<null>> {
   const res = await api.put<ApiResponse<null>>(`${BASE}/settings`, body)
+  return res.data
+}
+
+export async function getQualityArtifacts(
+  ids: number[]
+): Promise<ApiResponse<QualityArtifact[]>> {
+  const res = await qualityGet<ApiResponse<QualityArtifact[]>>(
+    `${BASE}/artifacts`,
+    { params: { ids: ids.join(',') } }
+  )
   return res.data
 }

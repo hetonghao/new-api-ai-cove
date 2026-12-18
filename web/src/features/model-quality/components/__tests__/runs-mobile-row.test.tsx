@@ -17,16 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { RunsTable } from '../runs-table'
+import { createAppQueryClient } from '@/lib/query-client'
+
 import type {
   ModelQualityRun,
   QualityCapabilities,
   QualityCaseView,
 } from '../../types'
+import { RunsTable } from '../runs-table'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -100,13 +103,99 @@ const CAPABILITIES: QualityCapabilities = {
   tokens: [],
   can_operate: true,
   can_configure: false,
-      can_view: true,
-      can_view_channels: true,
+  can_view: true,
+  can_view_channels: true,
 }
 
 describe('RunsTable mobile row', () => {
   beforeEach(() => {
     get.mockReset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('429 keeps visible rows and pauses refresh until Retry-After elapses', async () => {
+    vi.useFakeTimers()
+    const notify = vi.spyOn(toast, 'error').mockReturnValue('rate-limit')
+    const client = createAppQueryClient()
+    get
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: { items: [makeRun()], total: 1, page: 1, page_size: 20 },
+        },
+      })
+      .mockRejectedValueOnce({
+        response: { status: 429, headers: { 'retry-after': '8' } },
+      })
+      .mockResolvedValue({
+        data: {
+          success: true,
+          data: { items: [], total: 0, page: 1, page_size: 20 },
+        },
+      })
+    render(
+      <QueryClientProvider client={client}>
+        <RunsTable cases={[makeCase()]} capabilities={CAPABILITIES} />
+      </QueryClientProvider>
+    )
+    const advance = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+    }
+    await advance(20)
+    expect(
+      screen.getAllByRole('button', { name: 'Stop' }).length
+    ).toBeGreaterThan(0)
+    await advance(2100)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(
+      screen.getAllByRole('button', { name: 'Stop' }).length
+    ).toBeGreaterThan(0)
+    await advance(7000)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(notify).toHaveBeenCalledTimes(1)
+    await advance(1100)
+    expect(get).toHaveBeenCalledTimes(3)
+    expect(screen.getByText('No runs yet')).toBeInTheDocument()
+  })
+
+  test('a failed background refresh retains records on 500 but hides them on 403', async () => {
+    vi.useFakeTimers()
+    const redirect = vi.fn()
+    const client = createAppQueryClient(redirect)
+    get
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: { items: [makeRun()], total: 1, page: 1, page_size: 20 },
+        },
+      })
+      .mockRejectedValueOnce({ response: { status: 500 } })
+      .mockRejectedValueOnce({ response: { status: 403 } })
+    render(
+      <QueryClientProvider client={client}>
+        <RunsTable cases={[makeCase()]} capabilities={CAPABILITIES} />
+      </QueryClientProvider>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(redirect).not.toHaveBeenCalled()
+    expect(
+      screen.getAllByRole('button', { name: 'Stop' }).length
+    ).toBeGreaterThan(0)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    expect(
+      screen.queryByRole('button', { name: 'Stop' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Failed to load runs')).toBeInTheDocument()
   })
 
   test('stop button is a sibling, never nested inside the row button', async () => {

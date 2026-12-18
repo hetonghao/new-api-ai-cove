@@ -36,6 +36,7 @@ import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { annotateQualitySample, getQualityArtifact } from '../api'
+import { useQualityPaused } from '../lib/quality-read'
 import {
   ANNOTATION_OPTIONS,
   errorCodeLabel,
@@ -78,6 +79,7 @@ export function SampleDetailDialog(props: SampleDetailDialogProps) {
     setPinned(sample?.pinned ?? false)
   }, [sample])
 
+  const paused = useQualityPaused()
   const artifactQuery = useQuery({
     queryKey: ['model-quality', 'artifact', sample?.id ?? 0],
     queryFn: async () => {
@@ -90,12 +92,13 @@ export function SampleDetailDialog(props: SampleDetailDialogProps) {
       return response.data
     },
     enabled:
+      !paused &&
       props.open &&
       sample !== null &&
       (sample.status === 'succeeded' || sample.status === 'failed'),
-    staleTime: Infinity,
+    staleTime: 'static',
     retry: false,
-    meta: { errorToast: false },
+    meta: { errorToast: false, inlineServerError: true },
   })
 
   const annotateMutation = useMutation({

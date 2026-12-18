@@ -17,12 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { ModelQualitySample } from '../../types'
-import { SampleCard } from '../sample-wall'
+import { SampleCard, SampleWall } from '../sample-wall'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -93,23 +94,145 @@ function renderCard(sample: ModelQualitySample, selected = false) {
   )
 }
 
+function sampleWall(samples: ModelQualitySample[]) {
+  const client = new QueryClient()
+  return (
+    <QueryClientProvider client={client}>
+      <SampleWall
+        samples={samples}
+        selectedIds={new Set()}
+        showChannel
+        columns={4}
+        onToggleSelect={vi.fn()}
+        onOpen={vi.fn()}
+        hasMore={false}
+        isFetchingMore={false}
+        onLoadMore={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+}
+
 describe('SampleCard', () => {
   beforeEach(() => {
     get.mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  test('only visible samples load together and revisiting uses cached previews', async () => {
+    const reveal: (() => void)[] = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(
+          private callback: (
+            entries: { target: Element; isIntersecting: boolean }[]
+          ) => void
+        ) {}
+        observe(target: Element) {
+          reveal.push(() => this.callback([{ target, isIntersecting: true }]))
+        }
+        disconnect() {}
+      }
+    )
+    get.mockResolvedValue({
+      data: {
+        success: true,
+        data: [
+          { sample_id: 2, text: 'second' },
+          { sample_id: 1, text: 'first' },
+        ],
+      },
+    })
+    const samples = [1, 2, 3].map((id) =>
+      makeSample({ id, output_type: 'text' })
+    )
+    const wall = sampleWall(samples)
+    const view = render(wall)
+    expect(get).not.toHaveBeenCalled()
+    act(() => {
+      reveal[0]()
+      reveal[1]()
+    })
+    expect(await screen.findByText('first')).toBeInTheDocument()
+    expect(await screen.findByText('second')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledExactlyOnceWith(
+      '/api/model-quality/artifacts',
+      { params: { ids: '1,2' } }
+    )
+    view.rerender(null)
+    view.rerender(wall)
+    expect(screen.getByText('first')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  test('simultaneous 429s across preview batches notify once and respect the longer retry delay', async () => {
+    vi.useFakeTimers()
+    const notify = vi.spyOn(toast, 'error').mockReturnValue('limited')
+    const samples = Array.from({ length: 25 }, (_, i) =>
+      makeSample({ id: i + 1, output_type: 'text' })
+    )
+    const failure = (seconds: string) => ({
+      response: { status: 429, headers: { 'retry-after': seconds } },
+    })
+    let rejectFirst!: (reason: unknown) => void
+    const pending = new Promise<never>((_, reject) => {
+      rejectFirst = reject
+    })
+    get
+      .mockReturnValueOnce(pending)
+      .mockRejectedValueOnce(failure('2'))
+      .mockImplementation(async (_url, { params }) => ({
+        data: {
+          success: true,
+          data: params.ids
+            .split(',')
+            .map((id: string) => ({
+              sample_id: Number(id),
+              text: `loaded ${id}`,
+            })),
+        },
+      }))
+    render(sampleWall(samples))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(get).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      rejectFirst(failure('5'))
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(screen.getByText('loaded 1')).toBeInTheDocument()
+    expect(screen.getByText('loaded 25')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(4)
   })
 
   test('a succeeded svg sample renders the sanitized artifact image', async () => {
     get.mockResolvedValue({
       data: {
         success: true,
-        data: {
-          sample_id: 1,
-          text: '',
-          svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>bad()</script><rect width="10" height="10"/></svg>',
-          sha256: 'x',
-          validation_version: 'svg-static-v1',
-          expired: false,
-        },
+        data: [
+          {
+            sample_id: 1,
+            text: '',
+            svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>bad()</script><rect width="10" height="10"/></svg>',
+            sha256: 'x',
+            validation_version: 'svg-static-v1',
+            expired: false,
+          },
+        ],
       },
     })
     renderCard(makeSample({}))
@@ -146,14 +269,16 @@ describe('SampleCard', () => {
     get.mockResolvedValue({
       data: {
         success: true,
-        data: {
-          sample_id: 1,
-          text: '',
-          svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
-          sha256: 'x',
-          validation_version: 'svg-static-v1',
-          expired: false,
-        },
+        data: [
+          {
+            sample_id: 1,
+            text: '',
+            svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
+            sha256: 'x',
+            validation_version: 'svg-static-v1',
+            expired: false,
+          },
+        ],
       },
     })
     const failed = renderCard(

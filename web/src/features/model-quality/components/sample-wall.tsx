@@ -25,6 +25,7 @@ import {
   Tag,
   Wrench,
 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
@@ -36,13 +37,14 @@ import dayjs from '@/lib/dayjs'
 import { formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { getQualityArtifact } from '../api'
 import {
   errorCodeLabel,
   MAX_COMPARE_SAMPLES,
   SAMPLE_STATUS_VARIANT,
   sampleStatusLabel,
 } from '../constants'
+import { loadPreview } from '../lib/preview-batch'
+import { useQualityPaused } from '../lib/quality-read'
 import {
   formatDurationMs,
   isTerminalSample,
@@ -62,29 +64,53 @@ type SampleCardProps = {
 
 function SampleArtifactPreview(props: { sample: ModelQualitySample }) {
   const { t } = useTranslation()
+  const container = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(
+    typeof IntersectionObserver === 'undefined'
+  )
+  useEffect(() => {
+    if (visible || !container.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true)
+    })
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [visible])
+  const paused = useQualityPaused()
   const artifactQuery = useQuery({
     queryKey: ['model-quality', 'artifact', props.sample.id],
-    queryFn: async () => {
-      const response = await getQualityArtifact(props.sample.id)
-      if (!response.success || !response.data) {
-        throw new Error(response.message)
-      }
-      return response.data
-    },
-    staleTime: Infinity,
+    queryFn: ({ client }) => loadPreview(client, props.sample.id),
+    enabled: visible && !paused,
+    staleTime: 'static',
     retry: false,
+    meta: { errorToast: false, inlineServerError: true },
   })
   if (artifactQuery.isPending) {
-    return <Skeleton className='h-4/5 w-4/5' />
+    return (
+      <div ref={container} className='h-4/5 w-4/5'>
+        <Skeleton className='h-full w-full' />
+      </div>
+    )
   }
-  if (artifactQuery.isError) {
+  const artifact = artifactQuery.data
+  if (!artifact || (props.sample.output_type !== 'svg' && !artifact.text)) {
     return (
       <span className='text-muted-foreground text-xs'>
         {t('Preview unavailable')}
       </span>
     )
   }
-  const sanitized = sanitizeSvg(artifactQuery.data.svg)
+  if (props.sample.output_type !== 'svg') {
+    return (
+      <p
+        data-mq-develop=''
+        className='text-foreground line-clamp-5 w-full px-3 text-xs break-words whitespace-pre-wrap'
+      >
+        {artifact.text}
+      </p>
+    )
+  }
+  const sanitized = sanitizeSvg(artifact.svg)
   if (sanitized === '') {
     return (
       <span className='text-muted-foreground text-xs'>
@@ -152,45 +178,7 @@ function SampleCardBody(props: { sample: ModelQualitySample }) {
       </div>
     )
   }
-  if (sample.output_type === 'svg') {
-    return <SampleArtifactPreview sample={sample} />
-  }
-  // Text samples render the final text via the artifact endpoint.
-  return <SampleTextPreview sample={sample} />
-}
-
-function SampleTextPreview(props: { sample: ModelQualitySample }) {
-  const { t } = useTranslation()
-  const artifactQuery = useQuery({
-    queryKey: ['model-quality', 'artifact', props.sample.id],
-    queryFn: async () => {
-      const response = await getQualityArtifact(props.sample.id)
-      if (!response.success || !response.data) {
-        throw new Error(response.message)
-      }
-      return response.data
-    },
-    staleTime: Infinity,
-    retry: false,
-  })
-  if (artifactQuery.isPending) {
-    return <Skeleton className='h-4/5 w-4/5' />
-  }
-  if (artifactQuery.isError || artifactQuery.data.text === '') {
-    return (
-      <span className='text-muted-foreground text-xs'>
-        {t('Preview unavailable')}
-      </span>
-    )
-  }
-  return (
-    <p
-      data-mq-develop=''
-      className='text-foreground line-clamp-5 w-full px-3 text-xs break-words whitespace-pre-wrap'
-    >
-      {artifactQuery.data.text}
-    </p>
-  )
+  return <SampleArtifactPreview sample={sample} />
 }
 
 export function SampleCard(props: SampleCardProps) {

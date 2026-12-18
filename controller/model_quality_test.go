@@ -302,6 +302,7 @@ func TestModelQualityAdminOnlyVisibility(t *testing.T) {
 	router.GET("/cases/:id/dashboard", GetQualityDashboard)
 	router.GET("/cases/:id/samples", GetQualitySamples)
 	router.GET("/samples/:id/artifact", GetQualityArtifact)
+	router.GET("/artifacts", GetQualityArtifacts)
 	request := func(path string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
@@ -320,6 +321,26 @@ func TestModelQualityAdminOnlyVisibility(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			role = tc.role
+			batch := request(fmt.Sprintf("/artifacts?ids=%d,%d,%d,999999", restrictedSamples[0].ID, publicSample.ID, publicSample.ID))
+			require.Equal(t, http.StatusOK, batch.Code)
+			assert.Equal(t, "private, no-store", batch.Header().Get("Cache-Control"))
+			var result struct {
+				Data []struct {
+					SampleID int64  `json:"sample_id"`
+					Text     string `json:"text"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(batch.Body.Bytes(), &result))
+			var ids []int64
+			for _, item := range result.Data {
+				ids = append(ids, item.SampleID)
+				assert.Equal(t, "fixture", item.Text)
+			}
+			expected := []int64{publicSample.ID}
+			if !tc.restricted {
+				expected = append(expected, restrictedSamples[0].ID)
+			}
+			assert.ElementsMatch(t, expected, ids)
 			list := request("/cases")
 			require.Equal(t, http.StatusOK, list.Code)
 			assert.Contains(t, list.Body.String(), "public case")
@@ -347,4 +368,14 @@ func TestModelQualityAdminOnlyVisibility(t *testing.T) {
 	require.NoError(t, model.DB.Model(&model.ModelQualityCase{}).Where("id = ?", run.CaseID).Update("admin_only", false).Error)
 	assert.Contains(t, request("/cases").Body.String(), `"name":"fixture"`)
 	assert.Equal(t, http.StatusOK, request(fmt.Sprintf("/samples/%d/artifact", restrictedSamples[0].ID)).Code)
+}
+
+func TestQualityArtifactBatchRejectsInvalidIDs(t *testing.T) {
+	router := gin.New()
+	router.GET("/artifacts", GetQualityArtifacts)
+	for _, ids := range []string{"", "1,", "1,0", "-1", "x", strings.Repeat("1,", 24) + "2"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/artifacts?ids="+ids, nil))
+		assert.Equal(t, http.StatusBadRequest, w.Code, ids)
+	}
 }

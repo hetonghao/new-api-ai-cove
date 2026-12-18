@@ -28,6 +28,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatTimestampToDate } from '@/lib/format'
+import { getServerErrorStatus } from '@/lib/server-error-message'
 
 import { getQualityDashboard, getQualitySamples } from '../api'
 import {
@@ -35,6 +36,7 @@ import {
   SAMPLES_PAGE_SIZE,
   sampleStatusLabel,
 } from '../constants'
+import { useQualityPaused, qualityReadFailed } from '../lib/quality-read'
 import {
   formatPercentileMs,
   formatTimeRange,
@@ -102,7 +104,10 @@ export function DashboardPanel(props: DashboardPanelProps) {
   const canOperate = props.capabilities?.can_operate ?? false
   const canViewChannels = props.capabilities?.can_view_channels ?? canOperate
 
+  const paused = useQualityPaused()
   const dashboardQuery = useQuery({
+    enabled: !paused,
+    meta: { inlineServerError: true },
     queryKey: [
       'model-quality',
       'dashboard',
@@ -140,6 +145,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
   }, [dashboard?.channel_id])
 
   const samplesQuery = useInfiniteQuery({
+    meta: { inlineServerError: true },
     queryKey: [
       'model-quality',
       'samples',
@@ -172,7 +178,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
       if (!last) return undefined
       return { ms: sampleEffectiveTime(last), id: last.id }
     },
-    enabled: channelId !== undefined,
+    enabled: !paused && channelId !== undefined,
     refetchInterval: qualityCase.active_run_id ? 2000 : 30000,
     refetchIntervalInBackground: false,
     retry: false,
@@ -199,13 +205,16 @@ export function DashboardPanel(props: DashboardPanelProps) {
   // A stale URL channel (not valid for this case/revision) 422s; dropping
   // the param lets the server pick the default channel and unblocks the panel.
   useEffect(() => {
-    if (dashboardQuery.isError && search.channel !== undefined) {
+    if (
+      getServerErrorStatus(dashboardQuery.error) === 422 &&
+      search.channel !== undefined
+    ) {
       setSearch({ channel: undefined })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashboardQuery.isError, search.channel])
+  }, [dashboardQuery.error, search.channel])
 
-  if (dashboardQuery.isError && search.channel === undefined) {
+  if (qualityReadFailed(dashboardQuery)) {
     return (
       <ErrorState
         description={t('Failed to load the dashboard')}
@@ -243,7 +252,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
         </div>
       )
     }
-    if (samplesQuery.isError) {
+    if (qualityReadFailed(samplesQuery)) {
       return (
         <ErrorState
           description={t('Failed to load samples')}
@@ -259,7 +268,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
         columns={cardsPerRow}
         onToggleSelect={toggleSelect}
         onOpen={setDetailSample}
-        hasMore={samplesQuery.hasNextPage}
+        hasMore={!paused && samplesQuery.hasNextPage}
         isFetchingMore={samplesQuery.isFetchingNextPage}
         onLoadMore={() => void samplesQuery.fetchNextPage()}
       />
