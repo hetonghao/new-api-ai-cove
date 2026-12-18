@@ -22,6 +22,8 @@ import { toast } from 'sonner'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { createAppQueryClient } from '@/lib/query-client'
+import { Route } from '@/routes/_authenticated/model-quality/index'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { ModelQuality } from '../index'
 
@@ -84,7 +86,7 @@ test('the test panel disables refresh and hides retry until the shared cooldown 
   expect(get).toHaveBeenCalledTimes(4)
 })
 
-async function renderSamplePanel() {
+async function renderSamplePanel(dashboardReady?: Promise<void>) {
   const client = createAppQueryClient()
   const responses: Record<string, unknown> = {
     capabilities: { can_view: true },
@@ -128,9 +130,12 @@ async function renderSamplePanel() {
       },
     ],
   }
-  get.mockImplementation(async (url: string) => ({
-    data: { success: true, data: responses[url.split('/').pop() ?? ''] },
-  }))
+  get.mockImplementation(async (url: string) => {
+    if (url.endsWith('/dashboard')) await dashboardReady
+    return {
+      data: { success: true, data: responses[url.split('/').pop() ?? ''] },
+    }
+  })
   render(
     <QueryClientProvider client={client}>
       <ModelQuality />
@@ -229,4 +234,52 @@ test('shows case names without decorative icons', async () => {
   await renderSamplePanel()
   const tab = screen.getByRole('tab', { name: 'Drawing' })
   expect(tab.querySelector('svg')).toBeNull()
+})
+
+test('all-channel samples appear while the first statistics request is pending', async () => {
+  let finishDashboard!: () => void
+  const dashboard = new Promise<void>((resolve) => {
+    finishDashboard = resolve
+  })
+  get.mockClear()
+  await renderSamplePanel(dashboard)
+  expect(screen.queryByText('Success rate')).not.toBeInTheDocument()
+  finishDashboard()
+  expect(await screen.findByText('Success rate')).toBeVisible()
+  expect(
+    get.mock.calls.filter(([url]) => url.endsWith('/samples'))
+  ).toHaveLength(1)
+})
+
+test('entering the route starts shared reads before mount, but hovering does not', async () => {
+  const queryClient = createAppQueryClient()
+  const context = { queryClient }
+  const beforeLoad = Route.options.beforeLoad as (input: {
+    context: typeof context
+    cause: 'enter' | 'preload'
+    preload: boolean
+  }) => void
+  const { auth } = useAuthStore.getState()
+  auth.setUser({ id: 1, username: 'viewer', role: 1 })
+  try {
+    get.mockClear().mockImplementation(async (url: string) => ({
+      data: {
+        success: true,
+        data: url.endsWith('/cases') ? [] : { can_view: true },
+      },
+    }))
+    beforeLoad({ context, cause: 'preload', preload: true })
+    expect(get).not.toHaveBeenCalled()
+    beforeLoad({ context, cause: 'enter', preload: false })
+    expect(get).toHaveBeenCalledTimes(2)
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ModelQuality />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText('No enabled test cases')).toBeVisible()
+    expect(get).toHaveBeenCalledTimes(2)
+  } finally {
+    auth.setUser(auth.user)
+  }
 })

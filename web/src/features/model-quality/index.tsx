@@ -36,11 +36,11 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-import { getQualityCapabilities, getQualityCases } from './api'
 import { CaseManager } from './components/case-manager'
 import { DashboardPanel } from './components/dashboard-panel'
 import { RunsTable } from './components/runs-table'
 import { SettingsDialog } from './components/settings-dialog'
+import { qualityCapabilitiesQuery, qualityCasesQuery } from './lib/page-queries'
 import { useQualityPaused, qualityReadFailed } from './lib/quality-read'
 
 const route = getRouteApi('/_authenticated/model-quality/')
@@ -53,35 +53,17 @@ export function ModelQuality() {
 
   const paused = useQualityPaused()
   const capabilitiesQuery = useQuery({
+    ...qualityCapabilitiesQuery,
     enabled: !paused,
-    meta: { inlineServerError: true },
-    queryKey: ['model-quality', 'capabilities'],
-    queryFn: async () => {
-      const response = await getQualityCapabilities()
-      if (!response.success || !response.data) {
-        throw new Error(response.message)
-      }
-      return response.data
-    },
-    retry: false,
   })
   const casesQuery = useQuery({
+    ...qualityCasesQuery,
     enabled: !paused,
-    meta: { inlineServerError: true },
-    queryKey: ['model-quality', 'cases'],
-    queryFn: async () => {
-      const response = await getQualityCases()
-      if (!response.success || !response.data) {
-        throw new Error(response.message)
-      }
-      return response.data
-    },
     refetchInterval: (query) =>
       query.state.data?.some((qualityCase) => qualityCase.active_run_id !== '')
         ? 2000
         : 30000,
     refetchIntervalInBackground: false,
-    retry: false,
   })
   const cases = casesQuery.data ?? []
   const enabledCases = cases.filter(

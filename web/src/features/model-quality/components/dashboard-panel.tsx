@@ -145,20 +145,16 @@ export function DashboardPanel(props: DashboardPanelProps) {
   const canViewChannels = props.capabilities?.can_view_channels ?? canOperate
 
   const paused = useQualityPaused()
+  const requestedChannel = search.channel ?? -2
   const dashboardQuery = useQuery({
     enabled: !paused,
     meta: { inlineServerError: true },
-    queryKey: [
-      'model-quality',
-      'dashboard',
-      qualityCase.id,
-      search.channel ?? -2,
-    ],
+    queryKey: ['model-quality', 'dashboard', qualityCase.id, requestedChannel],
     queryFn: async () => {
       const response = await getQualityDashboard({
         caseId: qualityCase.id,
         version: -1,
-        channel_id: search.channel ?? -2,
+        channel_id: requestedChannel,
       })
       if (!response.success || !response.data) {
         throw new Error(response.message)
@@ -170,7 +166,9 @@ export function DashboardPanel(props: DashboardPanelProps) {
     retry: false,
   })
   const dashboard = dashboardQuery.data
-  const channelId = dashboard?.channel_id
+  // All channels is explicit. Only a scoped link needs the server to resolve
+  // its channel before we can request samples (including stale links).
+  const channelId = requestedChannel === -2 ? -2 : dashboard?.channel_id
 
   // Keep the URL channel in sync with the server-selected default; -2 (all
   // channels) stays implicit so the URL stays clean.
@@ -262,22 +260,12 @@ export function DashboardPanel(props: DashboardPanelProps) {
       />
     )
   }
-  if (!dashboard || !summary) {
-    return (
-      <div className='space-y-3'>
-        <Skeleton className='h-20 w-full' />
-        <Skeleton className='h-10 w-full' />
-        <Skeleton className='h-64 w-full' />
-      </div>
-    )
-  }
-
   const nonTerminalCounts: { status: string; count: number }[] = [
-    { status: 'pending', count: summary.pending },
-    { status: 'requesting', count: summary.running },
-    { status: 'cancelled', count: summary.cancelled },
-    { status: 'interrupted', count: summary.interrupted },
-    { status: 'skipped', count: summary.skipped },
+    { status: 'pending', count: summary?.pending ?? 0 },
+    { status: 'requesting', count: summary?.running ?? 0 },
+    { status: 'cancelled', count: summary?.cancelled ?? 0 },
+    { status: 'interrupted', count: summary?.interrupted ?? 0 },
+    { status: 'skipped', count: summary?.skipped ?? 0 },
   ]
 
   function samplesContent() {
@@ -374,116 +362,120 @@ export function DashboardPanel(props: DashboardPanelProps) {
           </CollapsibleContent>
         </Collapsible>
       </section>
-      <section
-        aria-label={t('Last 24 hours results')}
-        className='@container space-y-1 rounded-lg border px-3 py-2'
-      >
-        <div className='flex flex-wrap items-center gap-x-4 gap-y-1'>
-          <Popover>
-            <PopoverTrigger
-              render={
-                <Button
-                  variant='ghost'
-                  size='sm'
-                  className='-ml-2 gap-1 text-sm'
+      {dashboard && summary ? (
+        <section
+          aria-label={t('Last 24 hours results')}
+          className='@container space-y-1 rounded-lg border px-3 py-2'
+        >
+          <div className='flex flex-wrap items-center gap-x-4 gap-y-1'>
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    className='-ml-2 gap-1 text-sm'
+                  />
+                }
+              >
+                {t('Last 24 hours')}
+                <Info
+                  aria-hidden='true'
+                  className='text-muted-foreground size-3.5'
                 />
-              }
-            >
-              {t('Last 24 hours')}
-              <Info
-                aria-hidden='true'
-                className='text-muted-foreground size-3.5'
+              </PopoverTrigger>
+              <PopoverContent
+                align='start'
+                className='w-80 max-w-[calc(100vw-2rem)] text-xs'
+              >
+                <PopoverTitle className='text-sm'>
+                  {t('Last 24 hours results')}
+                </PopoverTitle>
+                <TimelineLegend />
+                <div className='text-muted-foreground grid gap-1 border-t pt-2'>
+                  <span>
+                    {t(
+                      'Observes the local gateway route; results reflect this execution token and group only.'
+                    )}
+                  </span>
+                  <span className='tabular-nums'>
+                    {t('Window {{start}} – {{end}}', {
+                      start: formatTimestampToDate(
+                        dashboard.window_start,
+                        'milliseconds'
+                      ),
+                      end: formatTimestampToDate(
+                        dashboard.window_end,
+                        'milliseconds'
+                      ),
+                    })}
+                  </span>
+                </div>
+              </PopoverContent>
+            </Popover>
+            <dl className='order-last flex w-full flex-wrap gap-x-4 gap-y-1 @min-[28rem]:gap-x-2 @min-[35rem]:gap-x-4 @min-[56rem]:order-none @min-[56rem]:w-auto'>
+              <MetricCell
+                label={t('Success rate')}
+                value={
+                  summary.success_rate == null
+                    ? '—'
+                    : `${Math.round(summary.success_rate * 100)}%`
+                }
               />
-            </PopoverTrigger>
-            <PopoverContent
-              align='start'
-              className='w-80 max-w-[calc(100vw-2rem)] text-xs'
-            >
-              <PopoverTitle className='text-sm'>
-                {t('Last 24 hours results')}
-              </PopoverTitle>
-              <TimelineLegend />
-              <div className='text-muted-foreground grid gap-1 border-t pt-2'>
-                <span>
-                  {t(
-                    'Observes the local gateway route; results reflect this execution token and group only.'
-                  )}
-                </span>
-                <span className='tabular-nums'>
-                  {t('Window {{start}} – {{end}}', {
-                    start: formatTimestampToDate(
-                      dashboard.window_start,
-                      'milliseconds'
-                    ),
-                    end: formatTimestampToDate(
-                      dashboard.window_end,
-                      'milliseconds'
-                    ),
-                  })}
-                </span>
-              </div>
-            </PopoverContent>
-          </Popover>
-          <dl className='order-last flex w-full flex-wrap gap-x-4 gap-y-1 @min-[28rem]:gap-x-2 @min-[35rem]:gap-x-4 @min-[56rem]:order-none @min-[56rem]:w-auto'>
-            <MetricCell
-              label={t('Success rate')}
-              value={
-                summary.success_rate == null
-                  ? '—'
-                  : `${Math.round(summary.success_rate * 100)}%`
-              }
-            />
-            <MetricCell
-              label={t('Succeeded')}
-              tone='success'
-              value={String(summary.success)}
-            />
-            <MetricCell
-              label={t('Failed')}
-              tone='failure'
-              value={String(summary.failure)}
-            />
-            <MetricCell
-              label={t('Terminal samples')}
-              value={String(summary.total)}
-            />
-            <MetricCell
-              label={t('P50 duration')}
-              value={formatPercentileMs(
-                summary.p50_ms,
-                summary.total,
-                'p50',
-                t
-              )}
-            />
-            <MetricCell
-              label={t('P95 duration')}
-              value={formatPercentileMs(
-                summary.p95_ms,
-                summary.total,
-                'p95',
-                t
-              )}
-            />
-          </dl>
-          {canViewChannels && dashboard.channels.length > 0 && (
-            <ChannelSwitcher
-              channels={dashboard.channels}
-              value={channelId}
-              onChange={(id) =>
-                setSearch({ channel: id === -2 ? undefined : id })
-              }
-            />
-          )}
-        </div>
-        <TimelineStrip
-          key={qualityCase.id}
-          buckets={dashboard.buckets}
-          selectedBucket={selectedBucket}
-          onSelect={setSelectedBucket}
-          live={qualityCase.active_run_id !== ''}
-        />
-      </section>
+              <MetricCell
+                label={t('Succeeded')}
+                tone='success'
+                value={String(summary.success)}
+              />
+              <MetricCell
+                label={t('Failed')}
+                tone='failure'
+                value={String(summary.failure)}
+              />
+              <MetricCell
+                label={t('Terminal samples')}
+                value={String(summary.total)}
+              />
+              <MetricCell
+                label={t('P50 duration')}
+                value={formatPercentileMs(
+                  summary.p50_ms,
+                  summary.total,
+                  'p50',
+                  t
+                )}
+              />
+              <MetricCell
+                label={t('P95 duration')}
+                value={formatPercentileMs(
+                  summary.p95_ms,
+                  summary.total,
+                  'p95',
+                  t
+                )}
+              />
+            </dl>
+            {canViewChannels && dashboard.channels.length > 0 && (
+              <ChannelSwitcher
+                channels={dashboard.channels}
+                value={channelId}
+                onChange={(id) =>
+                  setSearch({ channel: id === -2 ? undefined : id })
+                }
+              />
+            )}
+          </div>
+          <TimelineStrip
+            key={qualityCase.id}
+            buckets={dashboard.buckets}
+            selectedBucket={selectedBucket}
+            onSelect={setSelectedBucket}
+            live={qualityCase.active_run_id !== ''}
+          />
+        </section>
+      ) : (
+        <Skeleton className='h-[150px] w-full md:h-[104px]' />
+      )}
       <section aria-label={t('Samples')} className='space-y-2'>
         <div className='flex flex-wrap items-center gap-2'>
           <h2 className='text-base font-semibold'>{t('Samples')}</h2>

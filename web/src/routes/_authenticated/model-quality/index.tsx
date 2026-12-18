@@ -20,6 +20,11 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import z from 'zod'
 
 import { ModelQuality } from '@/features/model-quality'
+import {
+  qualityCapabilitiesQuery,
+  qualityCasesQuery,
+} from '@/features/model-quality/lib/page-queries'
+import { useQualityPaused } from '@/features/model-quality/lib/quality-read'
 import { useAuthStore } from '@/stores/auth-store'
 
 const modelQualitySearchSchema = z.object({
@@ -30,12 +35,18 @@ const modelQualitySearchSchema = z.object({
 })
 
 export const Route = createFileRoute('/_authenticated/model-quality/')({
-  beforeLoad: () => {
+  beforeLoad: ({ context, cause, preload }) => {
     // Any authenticated user may enter; the page itself hides operator-only
     // tabs and renders an unavailable state when the public panel is off.
     const { auth } = useAuthStore.getState()
     if (!auth.user) {
       throw redirect({ to: '/403' })
+    }
+    // Overlap the two initial reads with loading the route chunk. Hovering a
+    // link or changing a filter must not spend the shared request budget.
+    if (!preload && cause === 'enter' && !useQualityPaused.getState()) {
+      void context.queryClient.prefetchQuery(qualityCapabilitiesQuery)
+      void context.queryClient.prefetchQuery(qualityCasesQuery)
     }
   },
   validateSearch: modelQualitySearchSchema,
