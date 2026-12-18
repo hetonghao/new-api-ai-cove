@@ -20,9 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import {
   ChartNoAxesCombined,
-  FileText,
   History,
-  Image,
   ListChecks,
   RefreshCw,
   Settings,
@@ -225,11 +223,6 @@ export function ModelQuality() {
               key={qualityCase.id}
               value={String(qualityCase.id)}
             >
-              {qualityCase.config.output_type === 'svg' ? (
-                <Image aria-hidden='true' />
-              ) : (
-                <FileText aria-hidden='true' />
-              )}
               {qualityCase.name}
             </TabsTrigger>
           ))}

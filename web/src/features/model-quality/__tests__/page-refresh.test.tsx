@@ -224,3 +224,9 @@ test('compact results keep metrics and the time filter visible while explanation
   expect(dialog.getByText(/Window /)).toBeVisible()
   expect(info).toHaveAttribute('aria-expanded', 'true')
 })
+
+test('shows case names without decorative icons', async () => {
+  await renderSamplePanel()
+  const tab = screen.getByRole('tab', { name: 'Drawing' })
+  expect(tab.querySelector('svg')).toBeNull()
+})
