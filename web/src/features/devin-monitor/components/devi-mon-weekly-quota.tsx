@@ -131,6 +131,9 @@ export function DeviMonWeeklyQuota(props: {
   const disabledCapacityUSD = canPriceLiveSplit
     ? disabledRemaining * weeklyPrice
     : (data?.weekly_disabled_capacity_usd ?? null)
+  const weeklyCapacityUSD = canPriceLiveSplit
+    ? (enabledRemaining + disabledRemaining) * weeklyPrice
+    : (data?.weekly_capacity_usd ?? null)
   const hasWeeklySplit =
     canPriceLiveSplit ||
     data?.weekly_enabled_capacity_usd != null ||
@@ -142,7 +145,7 @@ export function DeviMonWeeklyQuota(props: {
     },
     {
       label: t('Weekly capacity (estimate)'),
-      value: formatUSD(data?.weekly_capacity_usd, locale, pending),
+      value: formatUSD(weeklyCapacityUSD, locale, pending),
     },
     ...(hasWeeklySplit
       ? [
