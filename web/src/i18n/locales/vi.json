@@ -9130,8 +9130,8 @@
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
     "Pro 500": "Pro 500",
-    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Tổng phụ của {{observed}} tài khoản đã thu thập (thiếu {{missing}})."
-  },
-  "Enabled accounts": "Tài khoản đang bật",
-  "Disabled accounts": "Tài khoản đang tắt"
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Tổng phụ của {{observed}} tài khoản đã thu thập (thiếu {{missing}}).",
+    "Enabled accounts": "Tài khoản đang bật",
+    "Disabled accounts": "Tài khoản đang tắt"
+  }
 }

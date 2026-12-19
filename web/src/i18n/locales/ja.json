@@ -9130,8 +9130,8 @@
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
     "Pro 500": "Pro 500",
-    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "取得済み {{observed}} 件の小計（{{missing}} 件不足）。"
-  },
-  "Enabled accounts": "有効アカウント",
-  "Disabled accounts": "無効アカウント"
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "取得済み {{observed}} 件の小計（{{missing}} 件不足）。",
+    "Enabled accounts": "有効アカウント",
+    "Disabled accounts": "無効アカウント"
+  }
 }
