@@ -32,19 +32,19 @@ const PLAN_TIERS: Record<string, PlanTier> = {
   prolite: {
     key: 'prolite',
     label: 'Pro 100',
-    weight: 10,
+    weight: 1,
     className: 'border-info/40 bg-info/10 text-info',
   },
   pro: {
     key: 'pro',
     label: 'Pro 200',
-    weight: 20,
+    weight: 2,
     className: 'border-success/40 bg-success/10 text-success',
   },
   promax: {
     key: 'promax',
     label: 'Pro 500',
-    weight: 50,
+    weight: 5,
     className: 'border-warning/40 bg-warning/10 text-warning',
   },
 }

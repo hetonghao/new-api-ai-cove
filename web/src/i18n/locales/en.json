@@ -9049,7 +9049,7 @@
     "Credit balance (USD equivalent)": "Credit balance (USD equivalent)",
     "Revenue per $1 of Credit allowance": "Revenue per $1 of Credit allowance",
     "Estimated from {{count}} intervals: {{revenue}} ÷ {{allowance}} of Credit allowance.": "Estimated from {{count}} intervals: {{revenue}} ÷ {{allowance}} of Credit allowance.",
-    "Standard Codex rates: 25 credits per US$1 of allowance.": "Standard Codex rates: 25 credits per US$1 of allowance.",
+    "Standard Codex rates: 25 credits per $1 of allowance.": "Standard Codex rates: 25 credits per $1 of allowance.",
     "A reset card was used.": "A reset card was used.",
     "Weekly allowance renewed. The previous window’s remaining points are counted as used.": "Weekly allowance renewed. The previous window’s remaining points are counted as used.",
     "Channel 37 billing could not be verified for the measured accounts.": "Channel 37 billing could not be verified for the measured accounts.",
@@ -9126,6 +9126,7 @@
     "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "An account’s subscription tier was unknown or changed, so its weekly points are left out.",
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
-    "Pro 500": "Pro 500"
+    "Pro 500": "Pro 500",
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Subtotal of {{observed}} collected accounts ({{missing}} missing)."
   }
 }

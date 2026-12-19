@@ -18,8 +18,8 @@ const (
 	deviMonUnavailablePrice     = "unavailable"
 	deviMonNoReadings           = "collection_no_readings"
 	deviMonUnverifiedRevenue    = "revenue_observation_window_unverified"
-	// Weekly points written from here on are weighted by subscription tier.
-	deviMonWeeklyBasisEquivalent = "equivalent"
+	// Weekly points written from here on are weighted by subscription tier (1/2/5).
+	deviMonWeeklyBasisEquivalent = model.DeviMonEquivalentBasis
 )
 
 type deviMonSettlementObservation struct {
@@ -235,15 +235,12 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 		if account.BeforeReset != nil {
 			before = *account.BeforeReset
 		}
-		weekly := deviMonWeeklyWithManualCards(prior, before, account.CardAttemptAt, account.ManualCards)
+		weekly := deviMonWeeklyWithManualCards(prior, before, account.CardAttemptAt, account.ManualCards, account.BeforeReset == nil)
 		if account.BeforeReset != nil {
+			// A card reset changes the account's window, so exclude this account's
+			// weekly points for the interval while still recording billed revenue.
 			weekly.cardReset = weekly.cardReset || account.CardApplied
-			if account.CardApplied && before.UsedPercent != nil && reading.UsedPercent != nil &&
-				reading.ObservedAtUS > before.ObservedAtUS && *reading.UsedPercent < *before.UsedPercent {
-				weekly.points += 100 - *before.UsedPercent + *reading.UsedPercent
-			} else {
-				weekly.complete = false
-			}
+			weekly.complete = false
 		}
 		used, matched, increased := deviMonCreditChange(prior, before)
 		if account.BeforeReset != nil {
@@ -275,17 +272,17 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 		knownCredit = true
 		row.CreditComparableAccounts++
 	}
-	if weeklyBalanceCount != 0 && weeklyBalanceCount == row.EligibleAccounts {
+	if weeklyBalanceCount > 0 {
 		row.WeeklyRemainingPoints = &remainingWeekly
 	}
-	if creditBalanceCount != 0 && creditBalanceCount == row.EligibleAccounts {
+	if creditBalanceCount > 0 {
 		value := remainingCredit.InexactFloat64()
 		row.CreditRemaining = &value
 	}
-	if row.WeeklyRemainingPoints == nil {
+	if weeklyBalanceCount == 0 || weeklyBalanceCount < row.EligibleAccounts {
 		row.Issues = append(row.Issues, "weekly_balance_incomplete")
 	}
-	if row.CreditRemaining == nil {
+	if creditBalanceCount == 0 || creditBalanceCount < row.EligibleAccounts {
 		row.Issues = append(row.Issues, "credit_balance_incomplete")
 	}
 	if row.BalanceObservedAt == 0 {
@@ -351,7 +348,7 @@ type deviMonWeeklyUsage struct {
 	cardReset bool
 }
 
-func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, lastAttempt int64, cards []model.DeviMonCardObservation) deviMonWeeklyUsage {
+func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, lastAttempt int64, cards []model.DeviMonCardObservation, checkUnknownReset bool) deviMonWeeklyUsage {
 	if prior.ObservedAtUS <= 0 || next.ObservedAtUS <= prior.ObservedAtUS {
 		return deviMonWeeklyUsage{}
 	}
@@ -373,23 +370,13 @@ func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, last
 			deviMonSameWeeklyWindow(prior.WindowEnd, card.AfterWindowEnd) {
 			continue
 		}
-		before := deviMonSettlementObservation{ObservedAtUS: card.BeforeObservedAtUS, WindowEnd: card.BeforeWindowEnd, UsedPercent: card.BeforeUsedPercent}
-		increment, comparable, rollover := deviMonWeeklyChange(anchor, before, false)
-		usage.points += increment
-		usage.complete = usage.complete && comparable
-		usage.rollover = usage.rollover || rollover
-		anchor = deviMonSettlementObservation{}
-		if card.BeforeUsedPercent == nil || card.AfterUsedPercent == nil || card.AfterObservedAtUS > next.ObservedAtUS {
-			usage.complete = false
-			continue
-		}
+		// A card reset occurred in this interval: skip this account's weekly
+		// points instead of counting expired allowance as usage.
 		usage.cardReset = true
-		anchor = deviMonSettlementObservation{ObservedAtUS: card.AfterObservedAtUS, WindowEnd: card.AfterWindowEnd, UsedPercent: card.AfterUsedPercent}
-		if !beganBeforeBaseline {
-			usage.points += 100 - *card.BeforeUsedPercent + *card.AfterUsedPercent
-		}
+		usage.complete = false
+		return usage
 	}
-	unknownReset := !matchedLastAttempt && lastAttempt > prior.ObservedAtUS/1e6 && lastAttempt <= next.ObservedAtUS/1e6
+	unknownReset := checkUnknownReset && !matchedLastAttempt && lastAttempt > prior.ObservedAtUS/1e6 && lastAttempt <= next.ObservedAtUS/1e6
 	delta, comparable, rollover := deviMonWeeklyChange(anchor, next, unknownReset)
 	usage.points += delta
 	usage.complete = usage.complete && comparable
@@ -421,8 +408,9 @@ func deviMonWeeklyChange(prior, next deviMonSettlementObservation, cardAttempt b
 		newWindowStart < prior.WindowEnd-deviMonWeeklyClockSkewSeconds || newWindowStart-prior.WindowEnd >= deviMonWeeklySeconds {
 		return 0, false, false
 	}
-	previousWindowRemaining := 100 - *prior.UsedPercent
-	return previousWindowRemaining + *next.UsedPercent, true, true
+	// A natural weekly rollover invalidates this account's delta for the
+	// interval: skip its weekly points instead of counting expired allowance.
+	return 0, false, true
 }
 
 func deviMonCreditBalance(value string) (decimal.Decimal, bool) {

@@ -27,8 +27,8 @@ func estimateDeviMonInterval(ctx context.Context, row *model.DeviMonSettlement, 
 	if row.WeeklyUsedPoints == nil || row.CreditUsed == nil {
 		return
 	}
-	weekly, credit := *row.WeeklyUsedPoints, *row.CreditUsed
-	if weekly <= 0 || credit != 0 {
+	weekly := *row.WeeklyUsedPoints
+	if weekly <= 0 {
 		return
 	}
 	if *row.RevenueUSD < 0 {

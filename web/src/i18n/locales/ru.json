@@ -9049,7 +9049,7 @@
     "Credit balance (USD equivalent)": "Остаток кредитов (в долларах США)",
     "Revenue per $1 of Credit allowance": "Доход на 1 доллар кредитов (оценка)",
     "Estimated from {{count}} intervals: {{revenue}} ÷ {{allowance}} of Credit allowance.": "Оценка по {{count}} интервалам: {{revenue}} ÷ {{allowance}} кредитного лимита.",
-    "Standard Codex rates: 25 credits per US$1 of allowance.": "Стандартный тариф Codex: 25 кредитов на 1 доллар США.",
+    "Standard Codex rates: 25 credits per $1 of allowance.": "Стандартный тариф Codex: 25 кредитов на 1 доллар США.",
     "A reset card was used.": "Использована карта сброса лимита.",
     "Weekly allowance renewed. The previous window’s remaining points are counted as used.": "Недельный лимит обновился. Остаток прошлого периода считается израсходованным.",
     "Channel 37 billing could not be verified for the measured accounts.": "Не удалось подтвердить начисления канала 37 для измеренных аккаунтов.",
@@ -9126,6 +9126,7 @@
     "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "Тариф одного аккаунта неизвестен или изменился, поэтому его недельные пункты не учтены.",
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
-    "Pro 500": "Pro 500"
+    "Pro 500": "Pro 500",
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Промежуточный итог по {{observed}} аккаунтам (не хватает {{missing}})."
   }
 }

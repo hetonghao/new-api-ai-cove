@@ -28,9 +28,9 @@ describe('planTierFor', () => {
   })
 
   it('carries the weekly multiplier each plan weighs with', () => {
-    expect(planTierFor('prolite')?.weight).toBe(10)
-    expect(planTierFor('pro')?.weight).toBe(20)
-    expect(planTierFor('promax')?.weight).toBe(50)
+    expect(planTierFor('prolite')?.weight).toBe(1)
+    expect(planTierFor('pro')?.weight).toBe(2)
+    expect(planTierFor('promax')?.weight).toBe(5)
   })
 
   it('ignores case and surrounding whitespace from the upstream field', () => {

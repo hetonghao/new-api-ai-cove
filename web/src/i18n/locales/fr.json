@@ -9049,7 +9049,7 @@
     "Credit balance (USD equivalent)": "Solde de crédits (équivalent USD)",
     "Revenue per $1 of Credit allowance": "Revenu par dollar de crédits (estimation)",
     "Estimated from {{count}} intervals: {{revenue}} ÷ {{allowance}} of Credit allowance.": "Estimation sur {{count}} intervalles : {{revenue}} ÷ {{allowance}} de crédits.",
-    "Standard Codex rates: 25 credits per US$1 of allowance.": "Tarif standard Codex : 25 crédits correspondent à 1 USD.",
+    "Standard Codex rates: 25 credits per $1 of allowance.": "Tarif standard Codex : 25 crédits correspondent à 1 USD.",
     "A reset card was used.": "Une carte de réinitialisation a été utilisée.",
     "Weekly allowance renewed. The previous window’s remaining points are counted as used.": "Le quota hebdomadaire a été renouvelé. Les points restants de la période précédente sont comptés comme utilisés.",
     "Channel 37 billing could not be verified for the measured accounts.": "La facturation du canal 37 n’a pas pu être vérifiée pour les comptes mesurés.",
@@ -9126,6 +9126,7 @@
     "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "L’offre d’un compte est inconnue ou a changé, ses points hebdomadaires sont donc exclus.",
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
-    "Pro 500": "Pro 500"
+    "Pro 500": "Pro 500",
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Sous-total de {{observed}} comptes relevés ({{missing}} manquant(s))."
   }
 }

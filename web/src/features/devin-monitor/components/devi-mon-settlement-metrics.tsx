@@ -142,6 +142,30 @@ export function DeviMonSettlementMetrics(props: {
           }
         )
 
+  const weeklyBalanceNote =
+    summary.weekly_remaining_points !== null &&
+    (summary.weekly_balance_missing_accounts ?? 0) > 0
+      ? t(
+          'Subtotal of {{observed}} collected accounts ({{missing}} missing).',
+          {
+            observed: summary.weekly_balance_observed_accounts ?? 0,
+            missing: summary.weekly_balance_missing_accounts ?? 0,
+          }
+        )
+      : undefined
+
+  const creditBalanceNote =
+    summary.credit_remaining !== null &&
+    (summary.credit_balance_missing_accounts ?? 0) > 0
+      ? t(
+          'Subtotal of {{observed}} collected accounts ({{missing}} missing).',
+          {
+            observed: summary.credit_balance_observed_accounts ?? 0,
+            missing: summary.credit_balance_missing_accounts ?? 0,
+          }
+        )
+      : undefined
+
   return (
     <div className='space-y-2'>
       <div className='grid min-w-0 gap-3 @xl/history:grid-cols-2 @3xl/history:grid-cols-3'>
@@ -170,6 +194,7 @@ export function DeviMonSettlementMetrics(props: {
                 locale,
                 unknown
               )}
+              note={weeklyBalanceNote}
             />
             <MetricRow
               label={t('Weekly capacity (estimate)')}
@@ -242,6 +267,11 @@ export function DeviMonSettlementMetrics(props: {
                   </TooltipProvider>
                 )}
               </dd>
+              {creditBalanceNote && (
+                <dd className='text-muted-foreground w-full text-[11px] leading-relaxed'>
+                  {creditBalanceNote}
+                </dd>
+              )}
             </div>
             <MetricRow
               label={t('Credit capacity (estimate)')}
@@ -253,7 +283,7 @@ export function DeviMonSettlementMetrics(props: {
             />
           </dl>
           <p className='text-muted-foreground mt-2 text-[11px]'>
-            {t('Standard Codex rates: 25 credits per US$1 of allowance.')}
+            {t('Standard Codex rates: 25 credits per $1 of allowance.')}
           </p>
         </MetricBlock>
       </div>

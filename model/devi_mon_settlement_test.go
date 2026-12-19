@@ -170,10 +170,10 @@ func TestDeviMonRevenueUsesSeparateLogDatabaseAndHalfOpenInterval(t *testing.T) 
 			require.EqualValues(t, 9000, quota)
 			require.EqualValues(t, 2, charges)
 			require.True(t, unconfirmed)
-			creditUsed, net, unconfirmedNet, quotaPerUSD := 2.0, 5.5, 9.0, 1000.0
+			creditUsed, weeklyZero, net, unconfirmedNet, quotaPerUSD := 2.0, 0.0, 5.5, 9.0, 1000.0
 			intervals := []DeviMonSettlement{
-				{StartAt: &start, EndAt: end, QuotaPerUSD: &quotaPerUSD, legacyRevenue: &deviMonRevenueTotals{quota: 11000, charges: 4}, CreditUsed: &creditUsed, ReceiptScope: "historical"},
-				{StartAt: &end, EndAt: end + 60, RevenueUSD: &unconfirmedNet, CreditUsed: &creditUsed},
+				{StartAt: &start, EndAt: end, QuotaPerUSD: &quotaPerUSD, legacyRevenue: &deviMonRevenueTotals{quota: 11000, charges: 4}, WeeklyUsedPoints: &weeklyZero, CreditUsed: &creditUsed, ReceiptScope: "historical"},
+				{StartAt: &end, EndAt: end + 60, RevenueUSD: &unconfirmedNet, WeeklyUsedPoints: &weeklyZero, CreditUsed: &creditUsed},
 			}
 			applyDeviMonCreditEstimates(t.Context(), intervals)
 			require.Equal(t, &net, intervals[0].CreditRevenueUSD)
@@ -182,6 +182,18 @@ func TestDeviMonRevenueUsesSeparateLogDatabaseAndHalfOpenInterval(t *testing.T) 
 			require.Equal(t, &unconfirmedNet, intervals[1].RevenueUSD)
 			require.Nil(t, intervals[1].CreditUSDPerUnit)
 			require.Contains(t, intervals[1].Issues, DeviMonIncompleteAttribution)
+
+			// Mixed or unknown-weekly intervals must never attribute total revenue to Credit.
+			weeklyUsed := 5.0
+			mixed := []DeviMonSettlement{
+				{StartAt: &start, EndAt: end, RevenueUSD: &net, WeeklyUsedPoints: &weeklyUsed, CreditUsed: &creditUsed},
+				{StartAt: &start, EndAt: end, RevenueUSD: &net, CreditUsed: &creditUsed},
+			}
+			applyDeviMonCreditEstimates(t.Context(), mixed)
+			require.Nil(t, mixed[0].CreditRevenueUSD)
+			require.Nil(t, mixed[0].CreditUSDPerUnit)
+			require.Nil(t, mixed[1].CreditRevenueUSD)
+			require.Nil(t, mixed[1].CreditUSDPerUnit)
 		})
 	}
 }
@@ -282,4 +294,37 @@ func TestDeviMonSettlementWeeklyBasisUpgradeDatabaseMatrix(t *testing.T) {
 			require.Equal(t, 88.0, *observed.WeeklyRemainingPoints)
 		})
 	}
+}
+
+func TestDeviMonLegacyEquivalentBasisScalesOnReadWithoutMutatingDB(t *testing.T) {
+	db := useSystemTaskMatrixDB(t, "sqlite")
+	ctx := t.Context()
+	t.Cleanup(func() {
+		require.NoError(t, db.Migrator().DropTable(&DeviMonSettlement{}))
+	})
+	require.NoError(t, db.AutoMigrate(&DeviMonSettlement{}))
+	used, remaining, revenue, price := 6890.0, 2000.0, 3490.0, 0.506531
+	start := int64(100)
+	require.NoError(t, db.Create(&DeviMonSettlement{
+		TaskID: "legacy-equiv", StartAt: &start, EndAt: 200, Status: "complete",
+		WeeklyBasis: DeviMonLegacyEquivalentBasis, WeeklyUsedPoints: &used,
+		WeeklyRemainingPoints: &remaining, BalanceObservedAt: 199,
+		RevenueUSD: &revenue, PairedRevenueUSD: &revenue, USDPerWeeklyPoint: &price,
+		WeeklyPriceSource: "channel_observed", Issues: []string{DeviMonGPTRevenueScope},
+	}).Error)
+	rows, total, err := ListDeviMonSettlements(ctx, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Equal(t, DeviMonEquivalentBasis, rows[0].WeeklyBasis)
+	require.InDelta(t, 689.0, *rows[0].WeeklyUsedPoints, 1e-9)
+	require.InDelta(t, 200.0, *rows[0].WeeklyRemainingPoints, 1e-9)
+	require.InDelta(t, 5.06531, *rows[0].USDPerWeeklyPoint, 1e-9)
+	require.InDelta(t, 689.0, rows[0].WeeklyEstimate.Used, 1e-9)
+	// Raw DB row remains untouched.
+	var storedBasis string
+	var storedUsed float64
+	require.NoError(t, db.Model(&DeviMonSettlement{}).Where("task_id = ?", "legacy-equiv").Pluck("weekly_basis", &storedBasis).Error)
+	require.NoError(t, db.Model(&DeviMonSettlement{}).Where("task_id = ?", "legacy-equiv").Pluck("weekly_used_points", &storedUsed).Error)
+	require.Equal(t, DeviMonLegacyEquivalentBasis, storedBasis)
+	require.Equal(t, 6890.0, storedUsed)
 }

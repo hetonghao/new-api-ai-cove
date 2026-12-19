@@ -156,7 +156,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 				require.Nil(t, row.USDPerWeeklyPoint)
 			} else {
 				require.Equal(t, ptrFloat(tc.wantPairedUSD), row.PairedRevenueUSD)
-				require.Equal(t, ptrFloat(tc.wantPairedUSD/100), row.USDPerWeeklyPoint)
+				require.Equal(t, ptrFloat(tc.wantPairedUSD/10), row.USDPerWeeklyPoint)
 			}
 		})
 	}

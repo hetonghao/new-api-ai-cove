@@ -74,8 +74,8 @@ func applyDeviMonCreditEstimateBatch(ctx context.Context, settlements []DeviMonS
 			}
 			continue
 		}
-		row.CreditRevenueUSD = row.RevenueUSD
-		if row.CreditUsed != nil && *row.CreditUsed > 0 {
+		if row.WeeklyUsedPoints != nil && *row.WeeklyUsedPoints == 0 && row.CreditUsed != nil && *row.CreditUsed > 0 {
+			row.CreditRevenueUSD = row.RevenueUSD
 			if price := *row.RevenueUSD / *row.CreditUsed; !math.IsInf(price, 0) && !math.IsNaN(price) {
 				row.CreditUSDPerUnit, row.CreditPriceSource = &price, "channel_observed"
 				row.CreditEstimate = &DeviMonEstimateSample{RevenueUSD: *row.RevenueUSD, Used: *row.CreditUsed}

@@ -11,11 +11,11 @@ type deviMonTier struct {
 }
 
 // The plans the fleet runs on. The weight is the plan's multiplier:
-// Pro 100 is 10, Pro 200 is 20 and Pro 500 is 50.
+// Pro 100 is 1, Pro 200 is 2 and Pro 500 is 5.
 var deviMonTiers = map[string]deviMonTier{
-	"prolite": {Key: "prolite", Weight: 10},
-	"pro":     {Key: "pro", Weight: 20},
-	"promax":  {Key: "promax", Weight: 50},
+	"prolite": {Key: "prolite", Weight: 1},
+	"pro":     {Key: "pro", Weight: 2},
+	"promax":  {Key: "promax", Weight: 5},
 }
 
 func deviMonPlanTier(planType string) (deviMonTier, bool) {

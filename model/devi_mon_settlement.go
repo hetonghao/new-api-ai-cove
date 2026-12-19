@@ -16,6 +16,8 @@ const (
 	DeviMonIncompleteAttribution     = "billing_attribution_incomplete"
 	DeviMonGPTRevenueScope           = "gpt_revenue_scope"
 	DeviMonUnconfirmedGPTSettlement  = "gpt_settlement_unconfirmed"
+	DeviMonLegacyEquivalentBasis     = "equivalent"
+	DeviMonEquivalentBasis           = "equivalent_v2"
 	deviMonSettlementFailureLogField = "cpa_devin_settlement_unconfirmed"
 )
 
@@ -93,6 +95,21 @@ func (row *DeviMonSettlement) AfterFind(_ *gorm.DB) error {
 		}
 		row.PairedRevenueUSD, row.AttributableWeeklyRevenueUSD = nil, nil
 		row.USDPerWeeklyPoint, row.WeeklyPriceSource = nil, "unavailable"
+	}
+	if row.WeeklyBasis == DeviMonLegacyEquivalentBasis {
+		if row.WeeklyUsedPoints != nil {
+			v := *row.WeeklyUsedPoints / 10
+			row.WeeklyUsedPoints = &v
+		}
+		if row.WeeklyRemainingPoints != nil {
+			v := *row.WeeklyRemainingPoints / 10
+			row.WeeklyRemainingPoints = &v
+		}
+		if row.USDPerWeeklyPoint != nil {
+			v := *row.USDPerWeeklyPoint * 10
+			row.USDPerWeeklyPoint = &v
+		}
+		row.WeeklyBasis = DeviMonEquivalentBasis
 	}
 	if row.PairedRevenueUSD == nil {
 		if row.USDPerWeeklyPoint != nil {

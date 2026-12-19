@@ -211,7 +211,7 @@ export function DeviMonRow({
             </dd>
             {account.api_balance && (
               <>
-                <dt className='text-muted-foreground'>{t('API')} (US$)</dt>
+                <dt className='text-muted-foreground'>{t('API')} ($)</dt>
                 <dd className='min-w-0'>
                   <DeviMonAPIBalanceValue
                     balance={account.api_balance}

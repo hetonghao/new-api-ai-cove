@@ -9049,7 +9049,7 @@
     "Credit balance (USD equivalent)": "Số dư Credit (quy đổi USD)",
     "Revenue per $1 of Credit allowance": "Doanh thu trên mỗi đô la Credit (ước tính)",
     "Estimated from {{count}} intervals: {{revenue}} ÷ {{allowance}} of Credit allowance.": "Ước tính từ {{count}} khoảng: {{revenue}} ÷ {{allowance}} hạn mức Credit.",
-    "Standard Codex rates: 25 credits per US$1 of allowance.": "Theo giá Codex tiêu chuẩn, 25 Credit tương đương 1 USD hạn mức.",
+    "Standard Codex rates: 25 credits per $1 of allowance.": "Theo giá Codex tiêu chuẩn, 25 Credit tương đương 1 USD hạn mức.",
     "A reset card was used.": "Đã sử dụng thẻ đặt lại hạn mức tuần.",
     "Weekly allowance renewed. The previous window’s remaining points are counted as used.": "Hạn mức tuần đã được gia hạn. Điểm còn lại của kỳ trước được tính là đã dùng.",
     "Channel 37 billing could not be verified for the measured accounts.": "Không thể xác minh khoản tính phí của kênh 37 cho các tài khoản được đo.",
@@ -9126,6 +9126,7 @@
     "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "Gói của một tài khoản không rõ hoặc đã thay đổi, nên điểm tuần của tài khoản đó không được tính.",
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
-    "Pro 500": "Pro 500"
+    "Pro 500": "Pro 500",
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Tổng phụ của {{observed}} tài khoản đã thu thập (thiếu {{missing}})."
   }
 }

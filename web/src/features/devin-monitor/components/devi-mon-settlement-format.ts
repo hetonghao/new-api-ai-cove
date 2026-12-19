@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
-// 25 Credit buys US$1 of standard-rate allowance, so every Credit figure on
+// 25 Credit buys $1 of standard-rate allowance, so every Credit figure on
 // this panel converts through this one rate.
 export const CODEX_CREDITS_PER_USD = 25
 
@@ -47,6 +47,7 @@ export function formatUSD(
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: 'USD',
+    currencyDisplay: 'narrowSymbol',
     maximumFractionDigits,
   }).format(value as number)
 }
@@ -61,6 +62,7 @@ export function formatUnitPrice(
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: 'USD',
+    currencyDisplay: 'narrowSymbol',
     minimumFractionDigits: 2,
     maximumFractionDigits: 4,
   }).format(value as number)
@@ -93,10 +95,10 @@ export function formatIntervalRange(
 
 // Weekly points are weighted by subscription tier from the equivalent basis
 // on. Figures of the older basis keep the wording that matches their numbers.
-export const EQUIVALENT_WEEKLY_BASIS = 'equivalent'
+export const EQUIVALENT_WEEKLY_BASIS = 'equivalent_v2'
 
 export function isEquivalentWeeklyBasis(basis: string | null | undefined) {
-  return basis === EQUIVALENT_WEEKLY_BASIS
+  return basis === EQUIVALENT_WEEKLY_BASIS || basis === 'equivalent'
 }
 
 // Each helper returns the translation key of one weekly figure.

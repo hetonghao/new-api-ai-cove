@@ -9047,9 +9047,9 @@
     "Revenue per weekly point": "每百分點收入（估值）",
     "Credit usage (USD equivalent)": "Credit 消耗（美元額度）",
     "Credit balance (USD equivalent)": "Credit 餘額（美元額度）",
-    "Revenue per $1 of Credit allowance": "每 US$1 Credit 額度收入（估值）",
+    "Revenue per $1 of Credit allowance": "每 $1 Credit 額度收入（估值）",
     "Estimated from {{count}} intervals: {{revenue}} ÷ {{allowance}} of Credit allowance.": "取 {{count}} 個區間，{{revenue}} ÷ {{allowance}} Credit 美元額度。",
-    "Standard Codex rates: 25 credits per US$1 of allowance.": "按 Codex 標準費率，25 Credit 折 US$1 額度。",
+    "Standard Codex rates: 25 credits per $1 of allowance.": "按 Codex 標準費率，25 Credit 折 $1 額度。",
     "A reset card was used.": "本區間使用了週限重置卡。",
     "Weekly allowance renewed. The previous window’s remaining points are counted as used.": "已自然換週，上週期剩餘量按用完估算。",
     "Channel 37 billing could not be verified for the measured accounts.": "本區間部分帳單無法確認歸屬帳號，單價待估。",
@@ -9126,6 +9126,7 @@
     "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "有帳號的訂閱檔位未知或已變更，其週限消耗未計入。",
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
-    "Pro 500": "Pro 500"
+    "Pro 500": "Pro 500",
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "已採集 {{observed}} 個帳號小計，缺 {{missing}} 個帳號。"
   }
 }

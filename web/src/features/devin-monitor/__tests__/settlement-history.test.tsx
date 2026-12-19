@@ -28,6 +28,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosAdapter } from 'axios'
+import i18next from 'i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -1153,5 +1154,47 @@ describe('settlement history panel', () => {
     expect(balance).toBeVisible()
     expect(screen.queryByText(/Credit$/)).toBeNull()
     expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull()
+  })
+
+  it('shows collected balance subtotals and missing account counts', async () => {
+    serve({
+      summary: {
+        weekly_remaining_points: 460,
+        weekly_balance_observed_accounts: 2,
+        weekly_balance_missing_accounts: 1,
+        credit_remaining: 150.75,
+        credit_balance_observed_accounts: 3,
+        credit_balance_missing_accounts: 2,
+      },
+    })
+    renderPanel()
+
+    expect(
+      await screen.findByText('Subtotal of 2 collected accounts (1 missing).')
+    ).toBeVisible()
+    expect(
+      screen.getByText('Subtotal of 3 collected accounts (2 missing).')
+    ).toBeVisible()
+  })
+
+  it('formats amounts with narrow $ instead of US$ in Chinese locale', async () => {
+    const previousLanguage = i18next.language
+    await act(() => i18next.changeLanguage('zh'))
+    try {
+      serve({
+        summary: {
+          revenue_usd: 3641.61,
+          usd_per_weekly_point: 5.29,
+          weekly_price_source: 'channel_observed',
+        },
+      })
+      renderPanel()
+
+      expect(await screen.findByText('$3,641.61')).toBeVisible()
+      expect(screen.getByText('$5.29')).toBeVisible()
+      expect(screen.queryByText(/US\$/)).toBeNull()
+    } finally {
+      await act(() => i18next.changeLanguage(previousLanguage))
+    }
   })
 })

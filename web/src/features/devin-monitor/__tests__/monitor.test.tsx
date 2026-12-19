@@ -290,7 +290,7 @@ describe('devin monitor', () => {
     } finally {
       await act(() => i18next.changeLanguage('en'))
     }
-    expect(screen.getByText('API (US$)').nextElementSibling).toContainElement(
+    expect(screen.getByText('API ($)').nextElementSibling).toContainElement(
       apiBalance
     )
     expect(

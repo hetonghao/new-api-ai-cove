@@ -9049,7 +9049,7 @@
     "Credit balance (USD equivalent)": "クレジット残高（米ドル換算）",
     "Revenue per $1 of Credit allowance": "クレジット1ドルあたりの収益（推定）",
     "Estimated from {{count}} intervals: {{revenue}} ÷ {{allowance}} of Credit allowance.": "{{count}} 区間から推定。{{revenue}} ÷ クレジット使用額 {{allowance}}。",
-    "Standard Codex rates: 25 credits per US$1 of allowance.": "Codex の標準料金では、25 クレジットは 1 米ドル相当です。",
+    "Standard Codex rates: 25 credits per $1 of allowance.": "Codex の標準料金では、25 クレジットは 1 米ドル相当です。",
     "A reset card was used.": "週間枠のリセットカードを使用しました。",
     "Weekly allowance renewed. The previous window’s remaining points are counted as used.": "週間枠が更新されました。前の期間の残りは使用済みとして見積もります。",
     "Channel 37 billing could not be verified for the measured accounts.": "計測対象アカウントのチャネル37の請求を確認できませんでした。",
@@ -9126,6 +9126,7 @@
     "An account’s subscription tier was unknown or changed, so its weekly points are left out.": "契約プランが不明または変更されたアカウントがあるため、その週間枠の使用ポイントは除外されています。",
     "Pro 100": "Pro 100",
     "Pro 200": "Pro 200",
-    "Pro 500": "Pro 500"
+    "Pro 500": "Pro 500",
+    "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "取得済み {{observed}} 件の小計（{{missing}} 件不足）。"
   }
 }

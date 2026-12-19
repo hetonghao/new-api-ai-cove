@@ -338,8 +338,12 @@ export const deviMonSettlementSummarySchema = z.object({
   credit_covered_seconds: z.number().int().nonnegative(),
   balance_observed_at: nullableTimestamp,
   weekly_remaining_points: nullableNumber,
+  weekly_balance_observed_accounts: z.number().int().nonnegative().optional(),
+  weekly_balance_missing_accounts: z.number().int().nonnegative().optional(),
   weekly_capacity_usd: nullableNumber,
   credit_remaining: nullableNumber,
+  credit_balance_observed_accounts: z.number().int().nonnegative().optional(),
+  credit_balance_missing_accounts: z.number().int().nonnegative().optional(),
   credit_capacity_usd: nullableNumber,
   issues: z.array(z.string()),
 })
