@@ -127,7 +127,7 @@ func SetDeviMonDevinDisabled(ctx context.Context, email string, disabled bool) e
 		return err
 	}
 	devin.Disabled = disabled
-	return saveDeviMonReading(ctx, email, time.Now().UnixMicro(), deviMonReading{Devin: &devin})
+	return saveDeviMonDevinFlip(ctx, email, time.Now().UnixMicro(), devin)
 }
 
 func SetDeviMonRouting(ctx context.Context, email, field string, value int64) error {

@@ -605,3 +605,90 @@ func TestDeviMonDevinQuotaDistinguishesMissingSignalsFromZero(t *testing.T) {
 	assert.Zero(t, q.WeeklyResetAt)
 	assert.Nil(t, deviMonDevinQuota(map[string]any{"quota": map[string]any{"observed_at": time.Now().Format(time.RFC3339)}}))
 }
+
+func TestDeviMonDevinStatusPreservesNewerQuotaReading(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+	const email = "upgraded@example.test"
+	var disabled atomic.Bool
+	disabled.Store(true)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v0/management/auth-files":
+			raw, _ := common.Marshal(map[string]any{"files": []any{
+				map[string]any{"name": "devin-upgraded.json", "auth_index": "devin-1", "email": email, "provider": "devin", "disabled": disabled.Load()},
+			}})
+			_, _ = w.Write(raw)
+		case r.URL.Path == "/v0/management/auth-files/status" && r.Method == http.MethodPatch:
+			var body struct {
+				Disabled bool `json:"disabled"`
+			}
+			require.NoError(t, common.DecodeJson(r.Body, &body))
+			disabled.Store(body.Disabled)
+			raw, _ := common.Marshal(map[string]any{"status": "ok", "disabled": body.Disabled})
+			_, _ = w.Write(raw)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	t.Cleanup(deviMonReplaceBase(t, upstream.URL))
+
+	now := time.Now().UnixMicro()
+	snapStart := now - 20_000_000
+	refreshAt := now - 10_000_000
+
+	// 1. Old full snapshot has 0% used and disabled=true.
+	snap := DeviMonSnapshot{
+		StartedAtUS: snapStart,
+		Accounts: []DeviMonAccount{{
+			Email:         email,
+			ObservedAtUS:  snapStart,
+			UsedPercent:   ptrFloat(0),
+			DevinDisabled: ptrBool(true),
+		}},
+	}
+	// 2. Session replacement / manual refresh records 100% used at refreshAt.
+	require.NoError(t, saveDeviMonReading(ctx, email, refreshAt, deviMonReading{
+		Account: &DeviMonAccount{
+			Email:         email,
+			ObservedAtUS:  refreshAt,
+			UsedPercent:   ptrFloat(100),
+			DevinDisabled: ptrBool(true),
+		},
+	}))
+
+	// 3. Operator enables the Devin account.
+	require.NoError(t, SetDeviMonDevinDisabled(ctx, email, false))
+
+	// 4. Snapshot overlay must show 100% (not rewind to 0%) AND disabled=false.
+	applied := snap
+	require.NoError(t, applyDeviMonRefreshes(&applied))
+	require.Len(t, applied.Accounts, 1)
+	require.NotNil(t, applied.Accounts[0].DevinDisabled)
+	assert.False(t, *applied.Accounts[0].DevinDisabled)
+	require.NotNil(t, applied.Accounts[0].UsedPercent)
+	assert.InDelta(t, 100, *applied.Accounts[0].UsedPercent, 0.001)
+
+	// 5. If a newer full collection ran between refreshAt and the status flip,
+	// applying the flip must keep the newer collection's quota (50%) while
+	// still applying disabled=false.
+	newerSnap := DeviMonSnapshot{
+		StartedAtUS: refreshAt + 1_000_000,
+		Accounts: []DeviMonAccount{{
+			Email:         email,
+			ObservedAtUS:  refreshAt + 2_000_000,
+			UsedPercent:   ptrFloat(50),
+			DevinDisabled: ptrBool(true),
+		}},
+	}
+	require.NoError(t, applyDeviMonRefreshes(&newerSnap))
+	require.Len(t, newerSnap.Accounts, 1)
+	require.NotNil(t, newerSnap.Accounts[0].DevinDisabled)
+	assert.False(t, *newerSnap.Accounts[0].DevinDisabled)
+	require.NotNil(t, newerSnap.Accounts[0].UsedPercent)
+	assert.InDelta(t, 50, *newerSnap.Accounts[0].UsedPercent, 0.001)
+}
+
+func ptrBool(v bool) *bool { return &v }

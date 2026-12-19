@@ -107,6 +107,36 @@ func saveDeviMonReading(ctx context.Context, email string, started int64, readin
 	return nil
 }
 
+// saveDeviMonDevinFlip preserves any newer Account or Unpaired reading stored
+// under the same mailbox so flipping a Devin credential never drops its quota.
+func saveDeviMonDevinFlip(ctx context.Context, email string, started int64, devin DeviMonDevin) error {
+	reading := deviMonReading{Devin: &devin}
+	existing, err := model.GetDeviMonAccountRefresh(ctx, email)
+	if err != nil {
+		return err
+	}
+	if existing != nil && existing.StartedAtUS < started {
+		var prior deviMonReading
+		if err := common.UnmarshalJsonStr(existing.Data, &prior); err != nil {
+			return err
+		}
+		reading.Account = prior.Account
+		reading.Unpaired = prior.Unpaired
+	}
+	row, err := encodeDeviMonReading(email, started, reading)
+	if err != nil {
+		return err
+	}
+	return model.SaveDeviMonAccountRefresh(ctx, row)
+}
+
+func deviMonReadingAccountAt(saved *model.DeviMonAccountRefresh, reading *deviMonReading) int64 {
+	if reading.Account != nil && reading.Account.ObservedAtUS != 0 {
+		return reading.Account.ObservedAtUS
+	}
+	return saved.StartedAtUS
+}
+
 func encodeDeviMonReading(email string, started int64, reading deviMonReading) (*model.DeviMonAccountRefresh, error) {
 	raw, err := common.Marshal(reading)
 	if err != nil {
@@ -160,19 +190,23 @@ func applyDeviMonRefreshes(snapshot *DeviMonSnapshot) error {
 		}
 		row := acc
 		if saved != nil {
-			newer := saved.StartedAtUS >= acc.ObservedAtUS
 			switch {
-			case reading.Account != nil && newer:
-				row = *reading.Account
-			case reading.Unpaired != nil && saved.StartedAtUS >= since:
-				unpaired = append(unpaired, *reading.Unpaired)
+			case reading.Account == nil && reading.Unpaired == nil && reading.Devin == nil:
+				return errors.New("empty Devin monitor account reading")
+			case reading.Unpaired != nil && reading.Account == nil && saved.StartedAtUS >= since:
+				next := *reading.Unpaired
+				if reading.Devin != nil {
+					next.Disabled = reading.Devin.Disabled
+					next.Routing = reading.Devin.Routing
+				}
+				unpaired = append(unpaired, next)
 				continue
-			case reading.Devin != nil && saved.StartedAtUS >= since:
+			case reading.Account != nil && deviMonReadingAccountAt(saved, reading) >= acc.ObservedAtUS:
+				row = *reading.Account
+			}
+			if reading.Devin != nil && saved.StartedAtUS >= since {
 				row.DevinDisabled = &reading.Devin.Disabled
 				row.DevinRouting = reading.Devin.Routing
-			case reading.Account != nil || reading.Unpaired != nil || reading.Devin != nil:
-			default:
-				return errors.New("empty Devin monitor account reading")
 			}
 		}
 		if err := applyDeviMonDevinReading(&row, load, since); err != nil {
@@ -188,16 +222,26 @@ func applyDeviMonRefreshes(snapshot *DeviMonSnapshot) error {
 		switch {
 		case saved == nil || saved.StartedAtUS < since:
 			unpaired = append(unpaired, devin)
+		case reading.Account == nil && reading.Unpaired == nil && reading.Devin == nil:
+			return errors.New("empty Devin monitor account reading")
 		case reading.Account != nil:
-			accounts = append(accounts, *reading.Account)
+			row := *reading.Account
+			if reading.Devin != nil {
+				row.DevinDisabled = &reading.Devin.Disabled
+				row.DevinRouting = reading.Devin.Routing
+			}
+			accounts = append(accounts, row)
 		case reading.Unpaired != nil:
-			unpaired = append(unpaired, *reading.Unpaired)
+			next := *reading.Unpaired
+			if reading.Devin != nil {
+				next.Disabled = reading.Devin.Disabled
+				next.Routing = reading.Devin.Routing
+			}
+			unpaired = append(unpaired, next)
 		case reading.Devin != nil:
 			devin.Disabled = reading.Devin.Disabled
 			devin.Routing = reading.Devin.Routing
 			unpaired = append(unpaired, devin)
-		default:
-			return errors.New("empty Devin monitor account reading")
 		}
 	}
 	snapshot.Accounts, snapshot.UnpairedDevin = accounts, unpaired
@@ -216,15 +260,15 @@ func applyDeviMonDevinReading(row *DeviMonAccount, load func(string) (*model.Dev
 	if err != nil || saved == nil || saved.StartedAtUS < since {
 		return err
 	}
-	switch {
-	case reading.Devin != nil:
-		row.DevinDisabled = &reading.Devin.Disabled
-		row.DevinRouting = reading.Devin.Routing
-	case reading.Unpaired != nil:
+	if reading.Unpaired != nil {
 		row.DevinDisabled = &reading.Unpaired.Disabled
 		row.DevinRouting = reading.Unpaired.Routing
 		row.DevinRequests = reading.Unpaired.Requests
 		row.DevinQuota = reading.Unpaired.Quota
+	}
+	if reading.Devin != nil {
+		row.DevinDisabled = &reading.Devin.Disabled
+		row.DevinRouting = reading.Devin.Routing
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -29,6 +30,18 @@ func saveDeviMonAccountRefresh(db *gorm.DB, reading *DeviMonAccountRefresh) erro
 	// MySQL can report a matched row for a no-op conflict, so don't infer an
 	// insert from RowsAffected. The timestamp check keeps newer readings intact.
 	return db.Model(&DeviMonAccountRefresh{}).Where("email = ? AND started_at_us < ?", reading.Email, reading.StartedAtUS).Updates(map[string]any{"started_at_us": reading.StartedAtUS, "data": reading.Data}).Error
+}
+
+func GetDeviMonAccountRefresh(ctx context.Context, email string) (*DeviMonAccountRefresh, error) {
+	var row DeviMonAccountRefresh
+	err := DB.WithContext(ctx).Where("email = ?", DeviMonChatGPTEmail(email)).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
 }
 
 func GetDeviMonRefreshesSince(start int64) ([]DeviMonAccountRefresh, error) {
