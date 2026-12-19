@@ -275,6 +275,11 @@ func DeviMonSaveSession(ctx context.Context, raw []byte, devinEmail string) (mod
 // deviMonStoreVerifiedSession re-checks the session against ChatGPT before it is
 // written, so a stale paste fails now instead of breaking the next collection.
 func deviMonStoreVerifiedSession(ctx context.Context, pasted DeviMonSession) (model.DeviMonChatGPTAccount, error) {
+	existing, err := model.GetDeviMonChatGPTAccount(ctx, pasted.Email)
+	if err != nil && !errors.Is(err, model.ErrDeviMonChatGPTAccountMissing) {
+		return model.DeviMonChatGPTAccount{}, err
+	}
+	pasted.ProxyURL = DeviMonProxyURL(existing)
 	accessToken, accountID, renewed, expiresAt, err := deviMonExchangeSession(ctx, pasted.ProxyURL, pasted.SessionToken)
 	if err != nil {
 		return model.DeviMonChatGPTAccount{}, err

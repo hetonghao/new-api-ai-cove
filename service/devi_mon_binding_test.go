@@ -202,6 +202,7 @@ func TestDeviMonRemovesAnAccountWhoseDevinCredentialIsGone(t *testing.T) {
 
 	row := model.DeviMonChatGPTAccount{
 		Email: "session@example.test", AccountID: "acct-session", Channel: model.DeviMonChannelChatGPT,
+		ProxyURL:     "http://proxy.example.test",
 		SessionToken: "cipher-session", AccessToken: "cipher-access", DevinEmail: "devin@example.test",
 	}
 	require.NoError(t, model.SaveDeviMonChatGPTAccount(ctx, &row))

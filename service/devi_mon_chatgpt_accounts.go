@@ -52,7 +52,7 @@ func SetDeviMonAccountChannel(ctx context.Context, email, channel string) error 
 		return errors.New("unknown subscription channel")
 	}
 	if channel == model.DeviMonChannelChatGPT {
-		if _, err := model.GetDeviMonChatGPTAccount(ctx, email); err != nil {
+		if row, err := model.GetDeviMonChatGPTAccount(ctx, email); err != nil || row.AccessToken == "" {
 			return ErrDeviMonChatGPTAccountMissing
 		}
 	}
@@ -84,5 +84,5 @@ var ErrDeviMonInvalidProxy = errors.New("proxy URL must use http, https, socks5,
 // ForgetDeviMonChatGPTAccount drops the stored sign-in, returning the account
 // to the CPA channel.
 func ForgetDeviMonChatGPTAccount(ctx context.Context, email string) error {
-	return model.DeleteDeviMonChatGPTAccount(ctx, email)
+	return model.ForgetDeviMonChatGPTSession(ctx, email)
 }

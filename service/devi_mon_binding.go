@@ -96,7 +96,7 @@ func checkDeviMonDevinBinding(ctx context.Context, sessionEmail, target string) 
 		return err
 	}
 	for email, row := range owned {
-		if email != sessionEmail && deviMonSessionDevinEmail(row) == target {
+		if row.AccessToken != "" && email != sessionEmail && deviMonSessionDevinEmail(row) == target {
 			return ErrDeviMonDevinAlreadyBound
 		}
 	}
@@ -228,6 +228,9 @@ func applyDeviMonRemovals(snapshot *DeviMonSnapshot, removals map[string]model.D
 	since := deviMonSnapshotSince(snapshot)
 	served := make(map[string]bool, len(owned)*2)
 	for _, row := range owned {
+		if row.AccessToken == "" {
+			continue
+		}
 		served[model.DeviMonRemovalEmail(row.Email)] = true
 		served[model.DeviMonRemovalEmail(deviMonSessionDevinEmail(row))] = true
 	}

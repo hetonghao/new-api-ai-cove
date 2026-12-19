@@ -329,3 +329,63 @@ func TestDeviMonAccountChannelSwitchesOnlyWithAStoredSession(t *testing.T) {
 	assert.True(t, views[0].SignedIn)
 	assert.Equal(t, model.DeviMonChannelChatGPT, views[0].Channel)
 }
+
+func TestDeviMonForgetSessionKeepsAccountProxy(t *testing.T) {
+	truncate(t)
+	resetDeviMonChatGPTAccounts(t)
+	ctx := context.Background()
+	const email = "session@example.test"
+	const devin = "devin@example.test"
+	proxy := deviMonChatGPTUpstream(t, email, "acct")
+	t.Cleanup(proxy.Close)
+	deviMonReplaceChatGPTTargets(t, "http://upstream.invalid")
+	require.NoError(t, model.SaveDeviMonChatGPTAccount(ctx, &model.DeviMonChatGPTAccount{
+		Email: email, DevinEmail: devin, AccountID: "acct", ProxyURL: proxy.URL,
+		SessionToken: "old", AccessToken: "old", ExpiresAt: 123,
+	}))
+	require.NoError(t, ForgetDeviMonChatGPTAccount(ctx, email))
+	require.NoError(t, model.UpdateDeviMonChatGPTSession(ctx, email, "late", "late", "acct", 456))
+	views, err := GetDeviMonChatGPTAccounts(ctx)
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	assert.Equal(t, DeviMonChatGPTAccountView{Email: email, DevinEmail: devin, ProxyURL: proxy.URL, Channel: model.DeviMonChannelCPA}, views[0])
+	row, err := model.GetDeviMonChatGPTAccount(ctx, email)
+	require.NoError(t, err)
+	assert.Empty(t, row.SessionToken)
+	require.ErrorIs(t, SetDeviMonAccountChannel(ctx, email, model.DeviMonChannelChatGPT), ErrDeviMonChatGPTAccountMissing)
+	require.NoError(t, checkDeviMonDevinBinding(ctx, "other@example.test", devin))
+	// The only reachable exchange endpoint is the saved proxy.
+	saved, err := DeviMonSaveSession(ctx, deviMonSessionJSON(email, "acct", "new"), devin)
+	require.NoError(t, err)
+	assert.Equal(t, proxy.URL, saved.ProxyURL)
+	assert.NotEmpty(t, saved.AccessToken)
+	require.NoError(t, SetDeviMonAccountProxy(ctx, email, ""))
+	require.NoError(t, ForgetDeviMonChatGPTAccount(ctx, email))
+	_, err = model.GetDeviMonChatGPTAccount(ctx, email)
+	require.ErrorIs(t, err, ErrDeviMonChatGPTAccountMissing)
+}
+
+func TestDeviMonReplacementSessionDoesNotInheritAnotherAccountsProxy(t *testing.T) {
+	truncate(t)
+	resetDeviMonChatGPTAccounts(t)
+	ctx := context.Background()
+	const first = "first@example.test"
+	const second = "second@example.test"
+	const devin = "devin@example.test"
+	const proxy = "http://proxy.invalid"
+	require.NoError(t, model.SaveDeviMonChatGPTAccount(ctx, &model.DeviMonChatGPTAccount{
+		Email: first, DevinEmail: devin, ProxyURL: proxy, SessionToken: "old", AccessToken: "old",
+	}))
+	require.NoError(t, ForgetDeviMonChatGPTAccount(ctx, first))
+	upstream := deviMonChatGPTUpstream(t, second, "second")
+	t.Cleanup(upstream.Close)
+	deviMonReplaceChatGPTTargets(t, upstream.URL)
+	saved, err := DeviMonSaveSession(ctx, deviMonSessionJSON(second, "second", "new"), devin)
+	require.NoError(t, err)
+	assert.Empty(t, saved.ProxyURL)
+	assert.Equal(t, devin, saved.DevinEmail)
+	original, err := model.GetDeviMonChatGPTAccount(ctx, first)
+	require.NoError(t, err)
+	assert.Equal(t, proxy, original.ProxyURL)
+	assert.Empty(t, original.DevinEmail)
+}

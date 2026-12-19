@@ -72,16 +72,29 @@ func GetDeviMonChatGPTAccount(ctx context.Context, email string) (DeviMonChatGPT
 func SaveDeviMonChatGPTAccount(ctx context.Context, row *DeviMonChatGPTAccount) error {
 	row.Email = DeviMonChatGPTEmail(row.Email)
 	row.DevinEmail = DeviMonChatGPTEmail(row.DevinEmail)
-	columns := []string{"account_id", "channel", "session_token", "access_token", "proxy_url", "expires_at", "updated_at"}
+	columns := []string{"account_id", "channel", "session_token", "access_token", "expires_at", "updated_at"}
 	// A paste without a target keeps whatever the row was already bound to:
 	// saving the same session from another row must not silently unpair it.
 	if row.DevinEmail != "" {
 		columns = append(columns, "devin_email")
 	}
-	return DB.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "email"}},
-		DoUpdates: clause.AssignmentColumns(columns),
-	}).Create(row).Error
+	// Keep the old Devin lookup for a retained proxy only until a new
+	// session replaces it. Proxy edits are independent of session writes.
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		target := row.DevinEmail
+		if target == "" {
+			target = row.Email
+		}
+		if err := tx.Model(&DeviMonChatGPTAccount{}).
+			Where("access_token = ? AND (devin_email = ? OR email = ?)", "", target, row.Email).
+			Update("devin_email", "").Error; err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "email"}},
+			DoUpdates: clause.AssignmentColumns(columns),
+		}).Create(row).Error
+	})
 }
 
 // UpdateDeviMonChatGPTSession writes back a renewed session cookie and the
@@ -95,7 +108,7 @@ func UpdateDeviMonChatGPTSession(ctx context.Context, email, sessionToken, acces
 		updates["account_id"] = accountID
 	}
 	return DB.WithContext(ctx).Model(&DeviMonChatGPTAccount{}).
-		Where("email = ?", DeviMonChatGPTEmail(email)).
+		Where("email = ? AND access_token <> ?", DeviMonChatGPTEmail(email), "").
 		Updates(updates).Error
 }
 
@@ -111,13 +124,30 @@ func SetDeviMonChatGPTProxy(ctx context.Context, email, proxyURL string) (bool, 
 // SetDeviMonChatGPTChannel only moves the switch. The session stays, so
 // switching back does not require pasting it again.
 func SetDeviMonChatGPTChannel(ctx context.Context, email, channel string) (bool, error) {
-	result := DB.WithContext(ctx).Model(&DeviMonChatGPTAccount{}).
-		Where("email = ?", DeviMonChatGPTEmail(email)).
-		Updates(map[string]any{"channel": channel, "updated_at": common.GetTimestamp()})
+	query := DB.WithContext(ctx).Model(&DeviMonChatGPTAccount{}).Where("email = ?", DeviMonChatGPTEmail(email))
+	if channel == DeviMonChannelChatGPT {
+		query = query.Where("access_token <> ?", "")
+	}
+	result := query.Updates(map[string]any{"channel": channel, "updated_at": common.GetTimestamp()})
 	return result.RowsAffected == 1, result.Error
 }
 
 func DeleteDeviMonChatGPTAccount(ctx context.Context, email string) error {
 	return DB.WithContext(ctx).Where("email = ?", DeviMonChatGPTEmail(email)).
 		Delete(&DeviMonChatGPTAccount{}).Error
+}
+
+// ForgetDeviMonChatGPTSession keeps account settings only when a proxy is configured.
+func ForgetDeviMonChatGPTSession(ctx context.Context, email string) error {
+	email = DeviMonChatGPTEmail(email)
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("email = ? AND proxy_url = ?", email, "").Delete(&DeviMonChatGPTAccount{}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&DeviMonChatGPTAccount{}).Where("email = ?", email).Updates(map[string]any{
+			"account_id": "", "channel": DeviMonChannelCPA,
+			"session_token": "", "access_token": "",
+			"expires_at": 0, "updated_at": common.GetTimestamp(),
+		}).Error
+	})
 }
