@@ -41,8 +41,8 @@ import {
 import { planTierFor } from '../lib/plan-tier'
 import type { DeviMonAccount } from '../types'
 import {
-  formatUnitPrice,
   formatUSD,
+  formatWeeklyUnitPrice,
   observedPrice,
   weeklyPrice24hLabel,
 } from './devi-mon-settlement-format'
@@ -111,7 +111,7 @@ export function DeviMonWeeklyQuota(props: {
   const details = [
     {
       label: t(weeklyPrice24hLabel(data?.weekly_basis)),
-      value: formatUnitPrice(weeklyPrice, locale, pending),
+      value: formatWeeklyUnitPrice(weeklyPrice, locale, pending),
     },
     {
       label: t('Weekly capacity (estimate)'),

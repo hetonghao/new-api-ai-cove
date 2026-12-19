@@ -68,6 +68,23 @@ export function formatUnitPrice(
   }).format(value as number)
 }
 
+// Weekly points are weighted 1/2/5 so prices sit in the dollar range and read
+// cleanly at two decimal places across both the monitor popover and history.
+export function formatWeeklyUnitPrice(
+  value: number | null | undefined,
+  locale: string,
+  missing: string | undefined
+): string {
+  if (isMissing(value)) return missing ?? ''
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value as number)
+}
+
 // Plain quantities reuse the shared number formatter, which keeps the same two
 // decimals and adds the thousands separators this panel already showed.
 export function formatAmount(

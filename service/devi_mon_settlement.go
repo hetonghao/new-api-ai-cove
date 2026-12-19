@@ -204,6 +204,13 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 	knownWeekly, knownCredit := false, false
 	cardResetSeen, rolloverSeen, creditIncrease := false, false, false
 	tierUnverified := false
+	previousHadUnpaired := false
+	for _, reading := range previous {
+		if reading.DevinOnlyPool != "" {
+			previousHadUnpaired = true
+			break
+		}
+	}
 	sameAccounts := len(keys) == len(oldKeys) && oldKeys[""] == 0 && keys[""] == 0
 	for _, account := range current {
 		reading := account.Closing
@@ -228,6 +235,15 @@ func settleDeviMonUsage(row *model.DeviMonSettlement, previous []deviMonSettleme
 		}
 		if oldKeys[reading.Key] != 1 {
 			sameAccounts = false
+			if deviMonNewAccountStartedInInterval(reading, *row.StartAt, row.EndAt, previousHadUnpaired) {
+				if weight, tierKnown := deviMonWeeklyWeight(reading.PlanType, reading.PlanType); tierKnown {
+					weeklySpent += *reading.UsedPercent * weight
+					knownWeekly = true
+					row.WeeklyComparableAccounts++
+				} else {
+					tierUnverified = true
+				}
+			}
 			continue
 		}
 		prior := old[reading.Key]
@@ -346,6 +362,14 @@ type deviMonWeeklyUsage struct {
 	complete  bool
 	rollover  bool
 	cardReset bool
+}
+
+func deviMonNewAccountStartedInInterval(reading deviMonSettlementObservation, startAt, endAt int64, previousHadUnpaired bool) bool {
+	if previousHadUnpaired || reading.DevinCredential == "" || reading.UsedPercent == nil || reading.ObservedAtUS <= 0 || reading.WindowEnd <= reading.ObservedAtUS/1e6 {
+		return false
+	}
+	windowStart := reading.WindowEnd - deviMonWeeklySeconds
+	return windowStart >= startAt && windowStart <= endAt && windowStart <= reading.ObservedAtUS/1e6
 }
 
 func deviMonWeeklyWithManualCards(prior, next deviMonSettlementObservation, lastAttempt int64, cards []model.DeviMonCardObservation, checkUnknownReset bool) deviMonWeeklyUsage {

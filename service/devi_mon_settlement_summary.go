@@ -98,10 +98,16 @@ type DeviMonSettlementSummary struct {
 }
 
 type DeviMonPricePoint struct {
-	EndAt             int64    `json:"end_at"`
-	RevenueUSD        *float64 `json:"revenue_usd"`
-	USDPerWeeklyPoint *float64 `json:"usd_per_weekly_point"`
-	CreditUSDPerUnit  *float64 `json:"credit_usd_per_unit"`
+	EndAt                 int64    `json:"end_at"`
+	RevenueUSD            *float64 `json:"revenue_usd"`
+	USDPerWeeklyPoint     *float64 `json:"usd_per_weekly_point"`
+	CreditUSDPerUnit      *float64 `json:"credit_usd_per_unit"`
+	WeeklyMerged          bool     `json:"weekly_merged,omitempty"`
+	WeeklyMergedStartAt   *int64   `json:"weekly_merged_start_at,omitempty"`
+	WeeklyMergedEndAt     *int64   `json:"weekly_merged_end_at,omitempty"`
+	WeeklyMergedIntervals int      `json:"weekly_merged_intervals,omitempty"`
+	WeeklyMergedRevenue   *float64 `json:"weekly_merged_revenue_usd,omitempty"`
+	WeeklyMergedPoints    *float64 `json:"weekly_merged_used_points,omitempty"`
 }
 
 type deviMonWindowCoverage struct {
@@ -154,7 +160,7 @@ func GetDeviMonSettlementSummary(ctx context.Context, filter DeviMonSettlementWi
 		latest.PoolMatched = latest.PoolMatched && unmarshalErr == nil && deviMonSameObservedPool(deviMonPairedReads(latestReadings), deviMonPairedReads(latestReadings))
 		intervals := bounds
 		intervals.EndAt = min(bounds.EndAt, latest.EndAt)
-		rows, err = intervals.Intervals(ctx)
+		rows, err = intervals.IntervalsWithObservations(ctx)
 		if err != nil {
 			return DeviMonSettlementSummary{}, err
 		}
@@ -225,7 +231,11 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 	weeklySampleRevenue, creditSampleRevenue := 0.0, 0.0
 	clipped, missingReadings, weeklyPartial, creditPartial, unverifiedRevenue, incompleteAttribution := false, false, false, false, false, false
 	basisChanged := false
-	for _, row := range rows {
+	trendByRow := make([]int, len(rows))
+	for i := range trendByRow {
+		trendByRow[i] = -1
+	}
+	for idx, row := range rows {
 		if row.EndAt <= from || row.EndAt > to {
 			continue
 		}
@@ -241,6 +251,7 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 				point.USDPerWeeklyPoint = row.USDPerWeeklyPoint
 			}
 		}
+		trendByRow[idx] = len(summary.Trend)
 		summary.Trend = append(summary.Trend, point)
 		if row.Status == "baseline" {
 			continue
@@ -292,6 +303,7 @@ func summarizeDeviMonSettlements(window string, from, to int64, latest *model.De
 			summary.ValuatableIntervalCount++
 		}
 	}
+	applyDeviMonMergedWeeklySpans(rows, from, latest, trendByRow, &summary, &weeklySample, &weeklySampleRevenue)
 	summary.RevenueUSD, summary.WeeklyUsedPoints, summary.CreditUsed = revenue.total(), weekly.total(), credit.total()
 	summary.RevenueIntervalCount, summary.RevenueCoveredSeconds = revenue.count, revenue.seconds
 	summary.RevenueCoverageStartAt, summary.RevenueCoverageEndAt = revenue.start, revenue.end
@@ -376,6 +388,139 @@ func deviMonWeeklySkippedDueToChange(issues []string) bool {
 		slices.Contains(issues, "weekly_card_reset") ||
 		slices.Contains(issues, "weekly_tier_unverified") ||
 		slices.Contains(issues, "account_inventory_changed_or_ambiguous")
+}
+
+// deviMonCanMergePoolGap reports whether a single interval was left unpriced
+// solely by a transient change in the unpaired Devin account pool.
+func deviMonCanMergePoolGap(row model.DeviMonSettlement, from int64, basis string) bool {
+	if row.Status == "baseline" || row.StartAt == nil || *row.StartAt < from ||
+		row.WeeklyBasis != basis || row.ReceiptScope != "" || row.WeeklyEstimate != nil ||
+		row.WeeklyUsedPoints == nil || row.RevenueUSD == nil || *row.RevenueUSD < 0 ||
+		!row.PoolMatched || !slices.Contains(row.Issues, "attribution_pool_unverified") {
+		return false
+	}
+	for _, issue := range []string{
+		deviMonNoReadings,
+		"collection_failed",
+		"weekly_card_reset",
+		"weekly_window_rolled_over",
+		"weekly_tier_unverified",
+		deviMonUnverifiedRevenue,
+		model.DeviMonUnconfirmedGPTSettlement,
+		"negative_net_revenue",
+	} {
+		if slices.Contains(row.Issues, issue) {
+			return false
+		}
+	}
+	return true
+}
+
+// deviMonSpanWeeklyPoints computes exact tier-weighted weekly points across a
+// contiguous span [spanStart, spanEnd], including newly paired accounts whose
+// entire weekly window opened inside that span.
+func deviMonSpanWeeklyPoints(startMeasured, endMeasured map[string]deviMonSettlementObservation, spanStart, spanEnd int64) (float64, bool) {
+	total := 0.0
+	for key, prior := range startMeasured {
+		if prior.UsedPercent == nil {
+			continue
+		}
+		closing, ok := endMeasured[key]
+		if !ok {
+			return 0, false
+		}
+		delta, comparable, rollover := deviMonWeeklyChange(prior, closing, false)
+		if !comparable || rollover {
+			return 0, false
+		}
+		weight, tierKnown := deviMonWeeklyWeight(prior.PlanType, closing.PlanType)
+		if !tierKnown {
+			return 0, false
+		}
+		total += delta * weight
+	}
+	for key, closing := range endMeasured {
+		if prior, ok := startMeasured[key]; ok && prior.UsedPercent != nil {
+			continue
+		}
+		if closing.UsedPercent == nil {
+			continue
+		}
+		if !deviMonNewAccountStartedInInterval(closing, spanStart, spanEnd, false) {
+			return 0, false
+		}
+		weight, tierKnown := deviMonWeeklyWeight(closing.PlanType, closing.PlanType)
+		if !tierKnown {
+			return 0, false
+		}
+		total += *closing.UsedPercent * weight
+	}
+	return total, total > 0 && !math.IsInf(total, 0) && !math.IsNaN(total)
+}
+
+// applyDeviMonMergedWeeklySpans recovers contiguous pool-change gaps (such as
+// a Devin account added before its Codex session was paired) as one exact
+// merged average point so the trend stays continuous without splitting usage
+// across intervals arbitrarily.
+func applyDeviMonMergedWeeklySpans(
+	rows []model.DeviMonSettlement,
+	from int64,
+	latest *model.DeviMonSettlement,
+	trendByRow []int,
+	summary *DeviMonSettlementSummary,
+	weeklySample *deviMonWindowCoverage,
+	weeklySampleRevenue *float64,
+) {
+	for i := 0; i < len(rows); {
+		if !deviMonCanMergePoolGap(rows[i], from, latest.WeeklyBasis) {
+			i++
+			continue
+		}
+		j := i
+		for j+1 < len(rows) &&
+			deviMonCanMergePoolGap(rows[j+1], from, latest.WeeklyBasis) &&
+			*rows[j+1].StartAt == rows[j].EndAt {
+			j++
+		}
+		if j > i && i > 0 && rows[i-1].EndAt == *rows[i].StartAt {
+			var startObs, endObs []deviMonSettlementObservation
+			if len(rows[i-1].Observations) > 0 && len(rows[j].Observations) > 0 &&
+				common.Unmarshal(rows[i-1].Observations, &startObs) == nil &&
+				common.Unmarshal(rows[j].Observations, &endObs) == nil {
+				startMeasured := deviMonMeasuredReads(startObs)
+				endMeasured := deviMonMeasuredReads(endObs)
+				spanStart, spanEnd := *rows[i].StartAt, rows[j].EndAt
+				if deviMonSameObservedPool(startMeasured, endMeasured) {
+					if spanPoints, ok := deviMonSpanWeeklyPoints(startMeasured, endMeasured, spanStart, spanEnd); ok {
+						spanRevenue := 0.0
+						for k := i; k <= j; k++ {
+							spanRevenue += *rows[k].RevenueUSD
+						}
+						if price := spanRevenue / spanPoints; !math.IsInf(price, 0) && !math.IsNaN(price) {
+							weeklySample.add(spanStart, spanEnd, spanPoints)
+							*weeklySampleRevenue += spanRevenue
+							summary.ValuatableIntervalCount += j - i + 1
+							for k := i; k <= j; k++ {
+								idx := trendByRow[k]
+								if idx < 0 || idx >= len(summary.Trend) {
+									continue
+								}
+								p, s, e, rev, pts := price, spanStart, spanEnd, spanRevenue, spanPoints
+								summary.Trend[idx].USDPerWeeklyPoint = &p
+								summary.Trend[idx].WeeklyMerged = true
+								summary.Trend[idx].WeeklyMergedStartAt = &s
+								summary.Trend[idx].WeeklyMergedEndAt = &e
+								summary.Trend[idx].WeeklyMergedIntervals = j - i + 1
+								summary.Trend[idx].WeeklyMergedRevenue = &rev
+								summary.Trend[idx].WeeklyMergedPoints = &pts
+							}
+						}
+					}
+				}
+			}
+		}
+		i = j + 1
+	}
 }
 
 // applyDeviMonBalanceSummary fills partial balance subtotals and missing

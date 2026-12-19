@@ -189,6 +189,15 @@ func (r DeviMonSettlementRange) Intervals(ctx context.Context) ([]DeviMonSettlem
 	return rows, err
 }
 
+func (r DeviMonSettlementRange) IntervalsWithObservations(ctx context.Context) ([]DeviMonSettlement, error) {
+	var rows []DeviMonSettlement
+	err := r.query(ctx).Omit("credential_snapshot").Order("end_at").Find(&rows).Error
+	if err == nil {
+		applyDeviMonCreditEstimates(ctx, rows)
+	}
+	return rows, err
+}
+
 func FinishDeviMonCollection(ctx context.Context, taskID, runnerID string, snapshot any, settlement *DeviMonSettlement, collectionErr error) error {
 	status, errorMessage := SystemTaskStatusSucceeded, ""
 	if collectionErr != nil {

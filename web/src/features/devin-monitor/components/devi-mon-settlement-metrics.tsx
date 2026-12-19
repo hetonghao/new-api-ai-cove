@@ -20,22 +20,17 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { toIntlLocale } from '@/i18n/languages'
 
 import type { DeviMonSettlementSummary } from '../types'
+import { DeviMonCreditAmount } from './devi-mon-credit-amount'
 import {
-  CODEX_CREDITS_PER_USD,
   creditAllowanceUSD,
   formatAmount,
   formatUnitPrice,
   formatUnixSeconds,
   formatUSD,
+  formatWeeklyUnitPrice,
   observedPrice,
   revenuePerCreditAllowanceUSD,
   weeklyPointsLabel,
@@ -45,7 +40,7 @@ import {
 
 function MetricBlock(props: {
   readonly title: string
-  readonly value: string
+  readonly value: ReactNode
   readonly children: ReactNode
 }) {
   return (
@@ -184,7 +179,7 @@ export function DeviMonSettlementMetrics(props: {
           <dl className='mt-3 space-y-1.5 text-xs'>
             <MetricRow
               label={t(weeklyPriceLabel(summary.weekly_basis))}
-              value={formatUnitPrice(weeklyPrice, locale, pending)}
+              value={formatWeeklyUnitPrice(weeklyPrice, locale, pending)}
               note={weeklyNote}
             />
             <MetricRow
@@ -207,12 +202,15 @@ export function DeviMonSettlementMetrics(props: {
           </dl>
         </MetricBlock>
         <MetricBlock
-          title={t('Credit usage (USD equivalent)')}
-          value={formatUSD(
-            creditAllowanceUSD(summary.credit_used),
-            locale,
-            noData
-          )}
+          title={t('Credit usage')}
+          value={
+            <DeviMonCreditAmount
+              value={summary.credit_used}
+              locale={locale}
+              missing={noData}
+              unitClassName='text-muted-foreground text-base font-medium'
+            />
+          }
         >
           <dl className='mt-3 space-y-1.5 text-xs'>
             <MetricRow
@@ -223,49 +221,11 @@ export function DeviMonSettlementMetrics(props: {
             <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5'>
               <dt className='text-muted-foreground'>{t('Credit balance')}</dt>
               <dd className='min-w-0 text-right tabular-nums'>
-                {typeof summary.credit_remaining !== 'number' ? (
-                  unknown
-                ) : (
-                  <TooltipProvider delay={0}>
-                    <Tooltip>
-                      <TooltipTrigger
-                        className='cursor-help underline decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none'
-                        render={<span tabIndex={0} />}
-                      >
-                        {formatAmount(
-                          summary.credit_remaining,
-                          locale,
-                          unknown
-                        )}{' '}
-                        {t('Credit')}
-                      </TooltipTrigger>
-                      <TooltipContent className='block space-y-1'>
-                        <p>
-                          {formatUSD(
-                            creditAllowanceUSD(summary.credit_remaining),
-                            locale,
-                            unknown
-                          )}
-                        </p>
-                        <p>
-                          {t('{{credits}} ÷ {{rate}} = {{usd}}.', {
-                            credits: formatAmount(
-                              summary.credit_remaining,
-                              locale,
-                              unknown
-                            ),
-                            rate: CODEX_CREDITS_PER_USD,
-                            usd: formatUSD(
-                              creditAllowanceUSD(summary.credit_remaining),
-                              locale,
-                              unknown
-                            ),
-                          })}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                )}
+                <DeviMonCreditAmount
+                  value={summary.credit_remaining}
+                  locale={locale}
+                  missing={unknown}
+                />
               </dd>
               {creditBalanceNote && (
                 <dd className='text-muted-foreground w-full text-[11px] leading-relaxed'>

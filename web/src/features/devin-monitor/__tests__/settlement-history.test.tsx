@@ -271,7 +271,7 @@ describe('settlement history panel', () => {
     ).toBeVisible()
     for (const title of [
       'Weekly points used',
-      'Credit usage (USD equivalent)',
+      'Credit usage',
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeVisible()
     }
@@ -1150,9 +1150,12 @@ describe('settlement history panel', () => {
     renderPanel()
 
     // Nothing was read, so there is no amount to convert and no tooltip.
-    const balance = await screen.findByText('Unknown')
+    const balanceRow = (await screen.findByText('Credit balance')).closest(
+      'div'
+    ) as HTMLElement
+    const balance = within(balanceRow).getByText('Unknown')
     expect(balance).toBeVisible()
-    expect(screen.queryByText(/Credit$/)).toBeNull()
+    expect(within(balanceRow).queryByText(/Credit$/)).toBeNull()
     expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull()
   })
 
@@ -1196,5 +1199,130 @@ describe('settlement history panel', () => {
     } finally {
       await act(() => i18next.changeLanguage(previousLanguage))
     }
+  })
+
+  it('rounds weekly unit price to 2 decimals and shows Credit usage in raw credits with USD on hover', async () => {
+    serve({
+      summary: {
+        weekly_basis: 'equivalent_v2',
+        usd_per_weekly_point: 4.959,
+        weekly_price_source: 'channel_observed',
+        credit_used: 133.37,
+      },
+      items: [
+        settlement({
+          task_id: 'row-1',
+          weekly_basis: 'equivalent_v2',
+          usd_per_weekly_point: 4.959,
+          weekly_price_source: 'channel_observed',
+          credit_used: 133.37,
+        }),
+      ],
+      total: 1,
+    })
+    renderPanel()
+    const user = userEvent.setup()
+
+    const creditCard = within(
+      (await screen.findByRole('heading', { name: 'Credit usage' })).closest(
+        'section'
+      ) as HTMLElement
+    )
+    const cardCreditValue = creditCard.getByText('133.37')
+    expect(cardCreditValue).toBeVisible()
+    expect(within(cardCreditValue).getByText('Credit')).toBeVisible()
+    expect(creditCard.queryByText('$5.33')).toBeNull()
+
+    await user.hover(cardCreditValue)
+    const cardTip = await creditTooltip()
+    expect(cardTip.getByText('$5.33')).toBeVisible()
+    expect(cardTip.getByText('133.37 ÷ 25 = $5.33.')).toBeVisible()
+    await user.unhover(cardCreditValue)
+
+    const table = within(screen.getByRole('table'))
+    expect(
+      table.getByRole('columnheader', { name: 'Credit usage' })
+    ).toBeVisible()
+    const rowCreditValue = table.getByText('133.37')
+    expect(rowCreditValue).toBeVisible()
+    expect(table.queryByText('$5.3348')).toBeNull()
+
+    await user.hover(rowCreditValue)
+    const rowTip = await creditTooltip()
+    expect(rowTip.getByText('$5.3348')).toBeVisible()
+    expect(rowTip.getByText('133.37 ÷ 25 = $5.3348.')).toBeVisible()
+
+    // Both summary and table round 4.959 to $4.96.
+    expect(screen.getAllByText('$4.96')).toHaveLength(2)
+    expect(screen.queryByText('$4.959')).toBeNull()
+  })
+
+  it('shows merged trend points without gaps and explains unpaired pool changes', async () => {
+    serve({
+      summary: {
+        weekly_basis: 'equivalent_v2',
+        trend: [
+          {
+            end_at: WINDOW_START + 3600,
+            revenue_usd: 51.34,
+            usd_per_weekly_point: 5.134,
+            credit_usd_per_unit: null,
+          },
+          {
+            end_at: WINDOW_START + 7200,
+            revenue_usd: 63.6,
+            usd_per_weekly_point: 5.2,
+            credit_usd_per_unit: null,
+            weekly_merged: true,
+            weekly_merged_start_at: WINDOW_START + 3600,
+            weekly_merged_end_at: WINDOW_START + 10800,
+            weekly_merged_intervals: 2,
+            weekly_merged_revenue_usd: 202.82,
+            weekly_merged_used_points: 39,
+          },
+          {
+            end_at: WINDOW_START + 10800,
+            revenue_usd: 139.22,
+            usd_per_weekly_point: 5.2,
+            credit_usd_per_unit: null,
+            weekly_merged: true,
+            weekly_merged_start_at: WINDOW_START + 3600,
+            weekly_merged_end_at: WINDOW_START + 10800,
+            weekly_merged_intervals: 2,
+            weekly_merged_revenue_usd: 202.82,
+            weekly_merged_used_points: 39,
+          },
+        ],
+      },
+      items: [
+        settlement({
+          task_id: 'pool-gap',
+          weekly_basis: 'equivalent_v2',
+          usd_per_weekly_point: null,
+          weekly_price_source: 'unavailable',
+          issues: ['attribution_pool_unverified'],
+        }),
+      ],
+      total: 1,
+    })
+    renderPanel()
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Revenue per equivalent weekly point',
+      })
+    )
+    expect(screen.queryAllByTestId('trend-gap')).toHaveLength(0)
+    expect(
+      screen.getByText(
+        'Dashed points mark multi-interval merged averages (for newly paired accounts that spanned multiple collections).'
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        'The pool of unpaired Devin accounts changed during this interval.'
+      )
+    ).toBeVisible()
   })
 })

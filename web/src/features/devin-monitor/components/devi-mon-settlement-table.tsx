@@ -30,12 +30,14 @@ import {
 import { toIntlLocale } from '@/i18n/languages'
 
 import type { DeviMonSettlement } from '../types'
+import { DeviMonCreditAmount } from './devi-mon-credit-amount'
 import {
   creditAllowanceUSD,
   formatAmount,
   formatIntervalRange,
   formatUnitPrice,
   formatUSD,
+  formatWeeklyUnitPrice,
   isEquivalentWeeklyBasis,
   observedPrice,
   revenuePerCreditAllowanceUSD,
@@ -52,6 +54,8 @@ const DISPLAY_ISSUES: Record<string, string> = {
     'Channel 37 revenue could not be read for this interval.',
   billing_attribution_incomplete:
     'Channel 37 billing could not be verified for the measured accounts.',
+  attribution_pool_unverified:
+    'The pool of unpaired Devin accounts changed during this interval.',
   revenue_observation_window_unverified:
     'Billing falls outside the observed account window, so the price is pending while the bill and usage stay visible.',
   weekly_card_reset: 'A reset card was used.',
@@ -91,7 +95,7 @@ export function DeviMonSettlementTable(props: {
               {t(weeklyPointsLabel(basis))}
             </TableHead>
             <TableHead scope='col' className='text-right'>
-              {t('Credit usage (USD equivalent)')}
+              {t('Credit usage')}
             </TableHead>
             <TableHead scope='col' className='text-right'>
               {t(weeklyPriceLabel(basis))}
@@ -115,15 +119,16 @@ export function DeviMonSettlementTable(props: {
                 {formatAmount(row.weekly_used_points, locale, noData)}
               </TableCell>
               <TableCell className='text-right'>
-                {formatUSD(
-                  creditAllowanceUSD(row.credit_used),
-                  locale,
-                  noData,
-                  4
-                )}
+                <DeviMonCreditAmount
+                  value={row.credit_used}
+                  locale={locale}
+                  missing={noData}
+                  showUnit={false}
+                  usdFractionDigits={4}
+                />
               </TableCell>
               <TableCell className='text-right'>
-                {formatUnitPrice(
+                {formatWeeklyUnitPrice(
                   observedPrice(
                     row.weekly_price_source,
                     row.usd_per_weekly_point

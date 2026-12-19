@@ -36,8 +36,12 @@ import { toIntlLocale } from '@/i18n/languages'
 
 import type { DeviMonSettlementPricePoint } from '../types'
 import {
+  formatAmount,
+  formatIntervalRange,
   formatUnitPrice,
   formatUnixSeconds,
+  formatUSD,
+  formatWeeklyUnitPrice,
   revenuePerCreditAllowanceUSD,
   weeklyPriceLabel,
 } from './devi-mon-settlement-format'
@@ -65,6 +69,12 @@ type TrendPoint = {
   readonly endAt: number
   // A flat zero the invisible floor line reads when the window has no sample.
   readonly floor: number
+  readonly merged?: boolean
+  readonly mergedStartAt?: number | null
+  readonly mergedEndAt?: number | null
+  readonly mergedIntervals?: number
+  readonly mergedRevenue?: number | null
+  readonly mergedPoints?: number | null
 }
 
 /**
@@ -137,11 +147,26 @@ export function DeviMonSettlementTrend(props: {
         : (point[series.key] ?? null),
     endAt: point.end_at,
     floor: 0,
+    ...(series.key === 'usd_per_weekly_point' && point.weekly_merged
+      ? {
+          merged: true,
+          mergedStartAt: point.weekly_merged_start_at ?? null,
+          mergedEndAt: point.weekly_merged_end_at ?? null,
+          mergedIntervals: point.weekly_merged_intervals ?? 0,
+          mergedRevenue: point.weekly_merged_revenue_usd ?? null,
+          mergedPoints: point.weekly_merged_used_points ?? null,
+        }
+      : {}),
   }))
   const hasValues = points.some((point) => point.price !== null)
+  const hasMerged = points.some((point) => point.merged)
   // A missing sample stays missing: the line breaks and the span is shaded,
   // never plotted as zero.
   const spans = missingSpans(points)
+  const formatValue =
+    series.key === 'usd_per_weekly_point'
+      ? formatWeeklyUnitPrice
+      : formatUnitPrice
 
   return (
     <figure className='bg-card min-w-0 space-y-3 rounded-xl border p-4'>
@@ -209,7 +234,7 @@ export function DeviMonSettlementTrend(props: {
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={(value: number) =>
-                      formatUnitPrice(value, locale, '-')
+                      formatValue(value, locale, '-')
                     }
                   />
                   {spans.map((span) => (
@@ -229,19 +254,47 @@ export function DeviMonSettlementTrend(props: {
                   ))}
                   <Tooltip
                     formatter={(value) =>
-                      formatUnitPrice(
+                      formatValue(
                         typeof value === 'number' ? value : null,
                         locale,
                         t('Pending estimate')
                       )
                     }
                     labelFormatter={(_label, payload) => {
-                      const endAt = payload[0]?.payload?.endAt as
-                        | number
+                      const entry = payload[0]?.payload as
+                        | TrendPoint
                         | undefined
-                      if (endAt === undefined) return ''
+                      if (!entry) return ''
+                      if (
+                        entry.merged &&
+                        entry.mergedStartAt != null &&
+                        entry.mergedIntervals
+                      ) {
+                        return `${t('Interval ending {{at}}', {
+                          at: formatUnixSeconds(entry.endAt),
+                        })} · ${t(
+                          'Merged over {{count}} intervals ({{range}}): {{revenue}} ÷ {{points}} points.',
+                          {
+                            count: entry.mergedIntervals,
+                            range: formatIntervalRange(
+                              entry.mergedStartAt,
+                              entry.mergedEndAt ?? entry.endAt
+                            ),
+                            revenue: formatUSD(
+                              entry.mergedRevenue,
+                              locale,
+                              '-'
+                            ),
+                            points: formatAmount(
+                              entry.mergedPoints,
+                              locale,
+                              '-'
+                            ),
+                          }
+                        )}`
+                      }
                       return t('Interval ending {{at}}', {
-                        at: formatUnixSeconds(endAt),
+                        at: formatUnixSeconds(entry.endAt),
                       })
                     }}
                   />
@@ -252,7 +305,35 @@ export function DeviMonSettlementTrend(props: {
                     stroke='var(--chart-1)'
                     strokeWidth={2}
                     connectNulls={false}
-                    dot={{ r: points.length > 48 ? 2 : 3 }}
+                    dot={(dotProps) => {
+                      const { cx, cy, payload } = dotProps as {
+                        cx?: number
+                        cy?: number
+                        payload?: TrendPoint
+                      }
+                      if (
+                        payload?.price === null ||
+                        typeof cx !== 'number' ||
+                        typeof cy !== 'number'
+                      ) {
+                        return <g key={`empty-${payload?.endAt ?? 'dot'}`} />
+                      }
+                      const baseRadius = points.length > 48 ? 2 : 3
+                      return (
+                        <circle
+                          key={`dot-${payload?.endAt ?? cx}`}
+                          className='recharts-dot recharts-line-dot'
+                          data-merged={payload?.merged ? 'true' : undefined}
+                          cx={cx}
+                          cy={cy}
+                          r={payload?.merged ? baseRadius + 1 : baseRadius}
+                          fill='var(--background)'
+                          stroke='var(--chart-1)'
+                          strokeWidth={2}
+                          strokeDasharray={payload?.merged ? '2 2' : undefined}
+                        />
+                      )
+                    }}
                     isAnimationActive={false}
                   />
                   {/*
@@ -288,6 +369,13 @@ export function DeviMonSettlementTrend(props: {
                 <p>
                   {t(
                     'Shaded spans mark intervals with no sample: nothing was consumed, or nothing could be computed.'
+                  )}
+                </p>
+              )}
+              {hasMerged && (
+                <p>
+                  {t(
+                    'Dashed points mark multi-interval merged averages (for newly paired accounts that spanned multiple collections).'
                   )}
                 </p>
               )}

@@ -285,6 +285,12 @@ export const deviMonSettlementPricePointSchema = z.object({
   revenue_usd: z.number().nullable().optional(),
   usd_per_weekly_point: z.number().nullable(),
   credit_usd_per_unit: z.number().nullable(),
+  weekly_merged: z.boolean().optional(),
+  weekly_merged_start_at: z.number().int().nullable().optional(),
+  weekly_merged_end_at: z.number().int().nullable().optional(),
+  weekly_merged_intervals: z.number().int().nonnegative().optional(),
+  weekly_merged_revenue_usd: z.number().nullable().optional(),
+  weekly_merged_used_points: z.number().nullable().optional(),
 })
 export type DeviMonSettlementPricePoint = z.infer<
   typeof deviMonSettlementPricePointSchema

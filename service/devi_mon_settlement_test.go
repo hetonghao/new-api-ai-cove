@@ -1221,5 +1221,110 @@ func TestDeviMonBalanceSummaryBackfillsSubtotalsAndMissingCounts(t *testing.T) {
 	require.Equal(t, 1, summary.CreditBalanceMissingAccounts)
 	// 50.25 + 100.5 = 150.75
 	require.Equal(t, ptrFloat(150.75), summary.CreditRemaining)
-	require.Equal(t, ptrFloat(30.15), summary.CreditCapacityUSD)
+	require.InDelta(t, 30.15, *summary.CreditCapacityUSD, 1e-9)
+}
+
+func TestDeviMonNewAccountStartedInIntervalCountsInitialWeeklyUsage(t *testing.T) {
+	t0 := int64(1796601600)
+	t1 := t0 + 3600
+	existingWinEnd := t1 + 86400
+	previous := []deviMonSettlementObservation{
+		{Key: "old-a", DevinCredential: "c-a", FullPool: true, ObservedAtUS: t0 * 1e6, PlanType: "prolite", UsedPercent: ptrFloat(42), WindowEnd: existingWinEnd, CreditBalance: "0"},
+		{Key: "old-b", DevinCredential: "c-b", FullPool: true, ObservedAtUS: t0 * 1e6, PlanType: "pro", UsedPercent: ptrFloat(1), WindowEnd: existingWinEnd, CreditBalance: "0"},
+	}
+	makeCurrent := func(newWinStart int64) []deviMonSettlementAccount {
+		return []deviMonSettlementAccount{
+			{Closing: deviMonSettlementObservation{Key: "old-a", DevinCredential: "c-a", FullPool: true, ObservedAtUS: t1 * 1e6, PlanType: "prolite", UsedPercent: ptrFloat(50), WindowEnd: existingWinEnd, CreditBalance: "0"}},
+			{Closing: deviMonSettlementObservation{Key: "old-b", DevinCredential: "c-b", FullPool: true, ObservedAtUS: t1 * 1e6, PlanType: "pro", UsedPercent: ptrFloat(2), WindowEnd: existingWinEnd, CreditBalance: "0"}},
+			{Closing: deviMonSettlementObservation{Key: "new-c", DevinCredential: "c-c", FullPool: true, ObservedAtUS: t1 * 1e6, PlanType: "prolite", UsedPercent: ptrFloat(17), WindowEnd: newWinStart + deviMonWeeklySeconds, CreditBalance: "0"}},
+		}
+	}
+
+	// New account opened inside [t0, t1] with no prior unpaired pool: count its 17 points.
+	start := t0
+	row := model.DeviMonSettlement{StartAt: &start, EndAt: t1, WeeklyBasis: deviMonWeeklyBasisEquivalent, Issues: []string{}}
+	settleDeviMonUsage(&row, previous, makeCurrent(t0+600))
+	require.Equal(t, ptrFloat(27), row.WeeklyUsedPoints) // 8 + 2 + 17
+	require.Equal(t, 3, row.WeeklyComparableAccounts)
+	require.Contains(t, row.Issues, "account_inventory_changed_or_ambiguous")
+
+	// Cross-interval new account (opened before t0): do not attribute all 17 points to this interval.
+	rowCross := model.DeviMonSettlement{StartAt: &start, EndAt: t1, WeeklyBasis: deviMonWeeklyBasisEquivalent, Issues: []string{}}
+	settleDeviMonUsage(&rowCross, previous, makeCurrent(t0-600))
+	require.Equal(t, ptrFloat(10), rowCross.WeeklyUsedPoints) // 8 + 2 only
+	require.Equal(t, 2, rowCross.WeeklyComparableAccounts)
+
+	// Previous collection had an unpaired Devin account: do not attribute blindly.
+	previousWithUnpaired := append([]deviMonSettlementObservation(nil), previous...)
+	previousWithUnpaired[0].DevinOnlyPool = "unpaired-hash"
+	rowUnpaired := model.DeviMonSettlement{StartAt: &start, EndAt: t1, WeeklyBasis: deviMonWeeklyBasisEquivalent, Issues: []string{}}
+	settleDeviMonUsage(&rowUnpaired, previousWithUnpaired, makeCurrent(t0+600))
+	require.Equal(t, ptrFloat(10), rowUnpaired.WeeklyUsedPoints) // 8 + 2 only
+	require.Equal(t, 2, rowUnpaired.WeeklyComparableAccounts)
+}
+
+func TestDeviMonSummaryMergesTransientUnpairedPoolSpan(t *testing.T) {
+	t0 := int64(1796601600) // 12:06
+	t1 := t0 + 3600         // 13:07
+	t2 := t1 + 3600         // 14:08
+	oldWin := t2 + 86400
+	newWinStart := t0 + 48*60 // 12:54 (inside [t0, t1])
+
+	mustObs := func(obs []deviMonSettlementObservation) []byte {
+		data, err := common.Marshal(obs)
+		require.NoError(t, err)
+		return data
+	}
+
+	obs0 := mustObs([]deviMonSettlementObservation{
+		{Key: "a", DevinCredential: "ca", FullPool: true, ObservedAtUS: t0 * 1e6, PlanType: "prolite", UsedPercent: ptrFloat(34), WindowEnd: oldWin},
+		{Key: "b", DevinCredential: "cb", FullPool: true, ObservedAtUS: t0 * 1e6, PlanType: "pro", UsedPercent: ptrFloat(0), WindowEnd: oldWin},
+		{Key: "unreadable", DevinCredential: "cu", FullPool: true}, // like 4b1e1a
+	})
+	obs1 := mustObs([]deviMonSettlementObservation{
+		{Key: "a", DevinCredential: "ca", FullPool: true, DevinOnlyPool: "unpaired-hash", ObservedAtUS: t1 * 1e6, PlanType: "prolite", UsedPercent: ptrFloat(42), WindowEnd: oldWin},
+		{Key: "b", DevinCredential: "cb", FullPool: true, DevinOnlyPool: "unpaired-hash", ObservedAtUS: t1 * 1e6, PlanType: "pro", UsedPercent: ptrFloat(1), WindowEnd: oldWin},
+		{Key: "unreadable", DevinCredential: "cu", FullPool: true, DevinOnlyPool: "unpaired-hash"},
+	})
+	obs2 := mustObs([]deviMonSettlementObservation{
+		{Key: "a", DevinCredential: "ca", FullPool: true, ObservedAtUS: t2 * 1e6, PlanType: "prolite", UsedPercent: ptrFloat(50), WindowEnd: oldWin},
+		{Key: "b", DevinCredential: "cb", FullPool: true, ObservedAtUS: t2 * 1e6, PlanType: "pro", UsedPercent: ptrFloat(3), WindowEnd: oldWin},
+		{Key: "new", DevinCredential: "cn", FullPool: true, ObservedAtUS: t2 * 1e6, PlanType: "prolite", UsedPercent: ptrFloat(17), WindowEnd: newWinStart + deviMonWeeklySeconds},
+		{Key: "unreadable", DevinCredential: "cu", FullPool: true},
+	})
+
+	start1, start2 := t0, t1
+	rows := []model.DeviMonSettlement{
+		{TaskID: "base", EndAt: t0, Status: "baseline", WeeklyBasis: deviMonWeeklyBasisEquivalent, PoolMatched: true, Observations: obs0},
+		{TaskID: "gap-1", StartAt: &start1, EndAt: t1, Status: "partial", WeeklyBasis: deviMonWeeklyBasisEquivalent, PoolMatched: true, RevenueUSD: ptrFloat(63.60), WeeklyUsedPoints: ptrFloat(10), Observations: obs1, Issues: []string{"attribution_pool_unverified", "billing_attribution_incomplete"}},
+		{TaskID: "gap-2", StartAt: &start2, EndAt: t2, Status: "partial", WeeklyBasis: deviMonWeeklyBasisEquivalent, PoolMatched: true, RevenueUSD: ptrFloat(139.22), WeeklyUsedPoints: ptrFloat(12), Observations: obs2, Issues: []string{"attribution_pool_unverified", "billing_attribution_incomplete", "account_inventory_changed_or_ambiguous"}},
+	}
+
+	summary := summarizeDeviMonSettlements("24h", t0-600, t2+600, &rows[2], rows)
+	// Total revenue = 63.60 + 139.22 = 202.82
+	// Total points = (50-34)*1 + (3-0)*2 + 17*1 = 16 + 6 + 17 = 39
+	wantPrice := 202.82 / 39
+	require.NotNil(t, summary.USDPerWeeklyPoint)
+	require.InDelta(t, wantPrice, *summary.USDPerWeeklyPoint, 1e-9)
+	require.Len(t, summary.Trend, 3)
+	for _, idx := range []int{1, 2} {
+		pt := summary.Trend[idx]
+		require.True(t, pt.WeeklyMerged)
+		require.NotNil(t, pt.USDPerWeeklyPoint)
+		require.InDelta(t, wantPrice, *pt.USDPerWeeklyPoint, 1e-9)
+		require.Equal(t, &t0, pt.WeeklyMergedStartAt)
+		require.Equal(t, &t2, pt.WeeklyMergedEndAt)
+		require.Equal(t, 2, pt.WeeklyMergedIntervals)
+		require.InDelta(t, 202.82, *pt.WeeklyMergedRevenue, 1e-9)
+		require.InDelta(t, 39, *pt.WeeklyMergedPoints, 1e-9)
+	}
+
+	// Negative case: if a reset occurred inside the span, do not merge.
+	rowsWithReset := append([]model.DeviMonSettlement(nil), rows...)
+	rowsWithReset[1].Issues = append([]string(nil), rows[1].Issues...)
+	rowsWithReset[1].Issues = append(rowsWithReset[1].Issues, "weekly_card_reset")
+	summaryReset := summarizeDeviMonSettlements("24h", t0-600, t2+600, &rowsWithReset[2], rowsWithReset)
+	require.Nil(t, summaryReset.USDPerWeeklyPoint)
+	require.False(t, summaryReset.Trend[1].WeeklyMerged)
+	require.False(t, summaryReset.Trend[2].WeeklyMerged)
 }
