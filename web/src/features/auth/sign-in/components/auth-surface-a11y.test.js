@@ -114,38 +114,20 @@ test('auth controls are visible on the first frame with one short card entrance'
   assert.doesNotMatch(firstFrame, /opacity:\s*0/)
 })
 
-test('auth card mouse follow is bounded to precise pointers and motion preferences', () => {
+test('auth card avoids subpixel pointer-follow translate and releases its entrance layer', () => {
   const authLayoutSource = readFileSync(
     path.join(__dirname, '../../auth-layout.tsx'),
     'utf8'
   )
 
-  assert.match(authLayoutSource, /requestAnimationFrame/)
-  assert.match(authLayoutSource, /\* 8/)
-  assert.match(authLayoutSource, /window\.innerWidth/)
-  assert.match(authLayoutSource, /window\.innerHeight/)
-  assert.doesNotMatch(authLayoutSource, /getBoundingClientRect/)
-  assert.match(authLayoutSource, /event\.pointerType !== 'mouse'/)
-  assert.match(
-    authLayoutSource,
-    /\(hover: hover\) and \(pointer: fine\) and \(prefers-reduced-motion: no-preference\)/
-  )
-  const shellPointerMoveIndex = authLayoutSource.indexOf(
-    'onPointerMove={isHomeVariant ? handleAuthPointerMove : undefined}'
-  )
-  const stageClassIndex = authLayoutSource.indexOf("'ai-cove-auth-stage'")
-  const stageOpeningEnd = authLayoutSource.indexOf('>', stageClassIndex)
-  assert.ok(
-    shellPointerMoveIndex > 0 && shellPointerMoveIndex < stageClassIndex
-  )
+  assert.doesNotMatch(authLayoutSource, /--auth-card-shift-[xy]/)
+  assert.doesNotMatch(authLayoutSource, /onPointer(?:Move|Leave)/)
+  assert.doesNotMatch(styles, /--auth-card-shift-[xy]/)
   assert.doesNotMatch(
-    authLayoutSource.slice(stageClassIndex, stageOpeningEnd),
-    /onPointer(?:Move|Leave)/
-  )
-  assert.match(
     styles,
     /translate:\s*var\(--auth-card-shift-x\) var\(--auth-card-shift-y\)/
   )
+  assert.match(styles, /animation:\s*authCardEnter \d+ms [^;]*backwards;/)
   assert.match(
     styles,
     /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.ai-cove-auth-card\s*\{[\s\S]*translate:\s*none !important/

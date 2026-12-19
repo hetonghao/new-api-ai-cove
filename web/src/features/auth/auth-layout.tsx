@@ -25,7 +25,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { FloatingLines } from '@/components/backgrounds/floating-lines'
@@ -93,53 +92,9 @@ const AUTH_LINE_GRADIENT = ['#1a9fd3', '#7d95b7', '#6a6a6a']
 export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
   const { t } = useTranslation()
   const { systemName, logo, loading } = useSystemConfig()
-  const authCardRef = useRef<HTMLDivElement>(null)
-  const authCardMotionFrameRef = useRef<number | null>(null)
   const isHomeVariant = variant === 'home'
   const displayName = isHomeVariant ? 'AI Cove' : systemName
   const [oneApiSitePrefix, oneApiSiteSuffix] = t('One API site').split('API')
-
-  const moveAuthCard = (x: number, y: number) => {
-    if (authCardMotionFrameRef.current !== null) {
-      window.cancelAnimationFrame(authCardMotionFrameRef.current)
-    }
-
-    authCardMotionFrameRef.current = window.requestAnimationFrame(() => {
-      authCardRef.current?.style.setProperty(
-        '--auth-card-shift-x',
-        `${x.toFixed(2)}px`
-      )
-      authCardRef.current?.style.setProperty(
-        '--auth-card-shift-y',
-        `${y.toFixed(2)}px`
-      )
-      authCardMotionFrameRef.current = null
-    })
-  }
-
-  const handleAuthPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (
-      !isHomeVariant ||
-      event.pointerType !== 'mouse' ||
-      !window.matchMedia(
-        '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)'
-      ).matches
-    ) {
-      return
-    }
-
-    const x = (event.clientX / window.innerWidth - 0.5) * 8
-    const y = (event.clientY / window.innerHeight - 0.5) * 8
-    moveAuthCard(x, y)
-  }
-
-  useEffect(() => {
-    return () => {
-      if (authCardMotionFrameRef.current !== null) {
-        window.cancelAnimationFrame(authCardMotionFrameRef.current)
-      }
-    }
-  }, [])
 
   return (
     <div
@@ -147,8 +102,6 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
         'relative grid h-svh max-w-none',
         isHomeVariant && 'ai-cove-auth-shell'
       )}
-      onPointerLeave={isHomeVariant ? () => moveAuthCard(0, 0) : undefined}
-      onPointerMove={isHomeVariant ? handleAuthPointerMove : undefined}
     >
       {isHomeVariant && (
         <div className='ai-cove-auth-atmosphere' aria-hidden='true'>
@@ -252,7 +205,6 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
           </aside>
         )}
         <div
-          ref={authCardRef}
           className={cn(
             'mx-auto flex w-full flex-col justify-center space-y-2 px-4 py-8 sm:w-[480px] sm:p-8',
             isHomeVariant && 'ai-cove-auth-card'
