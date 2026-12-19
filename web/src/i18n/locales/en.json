@@ -9131,5 +9131,7 @@
     "Pro 200": "Pro 200",
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Subtotal of {{observed}} collected accounts ({{missing}} missing)."
-  }
+  },
+  "Enabled accounts": "Enabled accounts",
+  "Disabled accounts": "Disabled accounts"
 }

@@ -32,6 +32,7 @@ type deviMonSettlementObservation struct {
 	UsedPercent     *float64 `json:"used,omitempty"`
 	WindowEnd       int64    `json:"window_end,omitempty"`
 	CreditBalance   string   `json:"credit,omitempty"`
+	DevinDisabled   *bool    `json:"devin_disabled,omitempty"`
 }
 
 type deviMonSettlementAccount struct {
@@ -44,7 +45,7 @@ type deviMonSettlementAccount struct {
 
 func (account DeviMonAccount) settlementObservation(key, credential string) deviMonSettlementObservation {
 	reading := deviMonSettlementObservation{Key: key, DevinCredential: credential, ObservedAtUS: account.quotaObservedAtUS,
-		PlanType: strings.ToLower(strings.TrimSpace(account.PlanType))}
+		PlanType: strings.ToLower(strings.TrimSpace(account.PlanType)), DevinDisabled: account.DevinDisabled}
 	if reading.ObservedAtUS == 0 {
 		return reading
 	}

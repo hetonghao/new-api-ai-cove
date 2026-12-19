@@ -9131,5 +9131,7 @@
     "Pro 200": "Pro 200",
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "已採集 {{observed}} 個帳號小計，缺 {{missing}} 個帳號。"
-  }
+  },
+  "Enabled accounts": "啟用帳號",
+  "Disabled accounts": "停用帳號"
 }

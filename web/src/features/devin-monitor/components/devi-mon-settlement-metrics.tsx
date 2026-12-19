@@ -199,6 +199,32 @@ export function DeviMonSettlementMetrics(props: {
                 pending
               )}
             />
+            {!staleBalance &&
+              (summary.weekly_enabled_capacity_usd != null ||
+                summary.weekly_disabled_capacity_usd != null) && (
+                <>
+                  <div className='text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 pl-3'>
+                    <dt>{t('Enabled accounts')}</dt>
+                    <dd className='min-w-0 text-right tabular-nums'>
+                      {formatUSD(
+                        summary.weekly_enabled_capacity_usd ?? null,
+                        locale,
+                        pending
+                      )}
+                    </dd>
+                  </div>
+                  <div className='text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 pl-3'>
+                    <dt>{t('Disabled accounts')}</dt>
+                    <dd className='min-w-0 text-right tabular-nums'>
+                      {formatUSD(
+                        summary.weekly_disabled_capacity_usd ?? null,
+                        locale,
+                        pending
+                      )}
+                    </dd>
+                  </div>
+                </>
+              )}
           </dl>
         </MetricBlock>
         <MetricBlock

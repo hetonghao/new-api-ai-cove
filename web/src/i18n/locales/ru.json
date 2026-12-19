@@ -9131,5 +9131,7 @@
     "Pro 200": "Pro 200",
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Промежуточный итог по {{observed}} аккаунтам (не хватает {{missing}})."
-  }
+  },
+  "Enabled accounts": "Включённые аккаунты",
+  "Disabled accounts": "Отключённые аккаунты"
 }

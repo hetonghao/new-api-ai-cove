@@ -90,6 +90,10 @@ type DeviMonSettlementSummary struct {
 	WeeklyBalanceObservedAccounts int                      `json:"weekly_balance_observed_accounts"`
 	WeeklyBalanceMissingAccounts  int                      `json:"weekly_balance_missing_accounts"`
 	WeeklyCapacityUSD             *float64                 `json:"weekly_capacity_usd"`
+	WeeklyEnabledRemainingPoints  *float64                 `json:"weekly_enabled_remaining_points"`
+	WeeklyEnabledCapacityUSD      *float64                 `json:"weekly_enabled_capacity_usd"`
+	WeeklyDisabledRemainingPoints *float64                 `json:"weekly_disabled_remaining_points"`
+	WeeklyDisabledCapacityUSD     *float64                 `json:"weekly_disabled_capacity_usd"`
 	CreditRemaining               *float64                 `json:"credit_remaining"`
 	CreditBalanceObservedAccounts int                      `json:"credit_balance_observed_accounts"`
 	CreditBalanceMissingAccounts  int                      `json:"credit_balance_missing_accounts"`
@@ -536,6 +540,8 @@ func applyDeviMonBalanceSummary(summary *DeviMonSettlementSummary, latest *model
 		eligible += keys[""] - 1
 	}
 	weeklyTotal, weeklyCount := 0.0, 0
+	enabledTotal, enabledCount := 0.0, 0
+	disabledTotal, disabledCount := 0.0, 0
 	creditTotal, creditCount := decimal.Zero, 0
 	for _, reading := range readings {
 		if reading.Key == "" || keys[reading.Key] != 1 {
@@ -543,8 +549,18 @@ func applyDeviMonBalanceSummary(summary *DeviMonSettlementSummary, latest *model
 		}
 		if reading.UsedPercent != nil {
 			if tier, ok := deviMonPlanTier(reading.PlanType); ok {
-				weeklyTotal += (100 - *reading.UsedPercent) * tier.Weight
+				remaining := (100 - *reading.UsedPercent) * tier.Weight
+				weeklyTotal += remaining
 				weeklyCount++
+				if reading.DevinDisabled != nil {
+					if *reading.DevinDisabled {
+						disabledTotal += remaining
+						disabledCount++
+					} else {
+						enabledTotal += remaining
+						enabledCount++
+					}
+				}
 			}
 		}
 		if available, ok := deviMonCreditBalance(reading.CreditBalance); ok {
@@ -561,6 +577,18 @@ func applyDeviMonBalanceSummary(summary *DeviMonSettlementSummary, latest *model
 		if latest.PoolMatched && summary.USDPerWeeklyPoint != nil {
 			if capacity := weeklyTotal * *summary.USDPerWeeklyPoint; !math.IsInf(capacity, 0) && !math.IsNaN(capacity) {
 				summary.WeeklyCapacityUSD = &capacity
+			}
+		}
+	}
+	if enabledCount > 0 || disabledCount > 0 {
+		summary.WeeklyEnabledRemainingPoints = &enabledTotal
+		summary.WeeklyDisabledRemainingPoints = &disabledTotal
+		if latest.PoolMatched && summary.USDPerWeeklyPoint != nil {
+			if capacity := enabledTotal * *summary.USDPerWeeklyPoint; !math.IsInf(capacity, 0) && !math.IsNaN(capacity) {
+				summary.WeeklyEnabledCapacityUSD = &capacity
+			}
+			if capacity := disabledTotal * *summary.USDPerWeeklyPoint; !math.IsInf(capacity, 0) && !math.IsNaN(capacity) {
+				summary.WeeklyDisabledCapacityUSD = &capacity
 			}
 		}
 	}

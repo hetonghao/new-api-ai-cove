@@ -75,6 +75,9 @@ export function DeviMonWeeklyQuota(props: {
 
   let weightedUsed = 0
   let weight = 0
+  let enabledRemaining = 0
+  let disabledRemaining = 0
+  let hasLiveSplit = false
   let tierUnknown = false
   let nextReset:
     | { readonly seconds: number; readonly email: string }
@@ -88,8 +91,18 @@ export function DeviMonWeeklyQuota(props: {
         // stays unknown instead of presenting an unweighted mix as equivalent.
         tierUnknown = true
       } else {
-        weightedUsed += Math.min(account.used_percent, 100) * tier.weight
+        const used = Math.min(account.used_percent, 100)
+        weightedUsed += used * tier.weight
         weight += tier.weight
+        if (account.devin_disabled !== null) {
+          hasLiveSplit = true
+          const remaining = (100 - used) * tier.weight
+          if (account.devin_disabled) {
+            disabledRemaining += remaining
+          } else {
+            enabledRemaining += remaining
+          }
+        }
       }
     }
     const resetAt = account.reset_at
@@ -108,6 +121,20 @@ export function DeviMonWeeklyQuota(props: {
   const weeklyPrice = data
     ? observedPrice(data.weekly_price_source, data.usd_per_weekly_point)
     : null
+  const canPriceLiveSplit =
+    hasLiveSplit &&
+    weeklyPrice !== null &&
+    data?.weekly_capacity_usd != null
+  const enabledCapacityUSD = canPriceLiveSplit
+    ? enabledRemaining * weeklyPrice
+    : (data?.weekly_enabled_capacity_usd ?? null)
+  const disabledCapacityUSD = canPriceLiveSplit
+    ? disabledRemaining * weeklyPrice
+    : (data?.weekly_disabled_capacity_usd ?? null)
+  const hasWeeklySplit =
+    canPriceLiveSplit ||
+    data?.weekly_enabled_capacity_usd != null ||
+    data?.weekly_disabled_capacity_usd != null
   const details = [
     {
       label: t(weeklyPrice24hLabel(data?.weekly_basis)),
@@ -117,6 +144,18 @@ export function DeviMonWeeklyQuota(props: {
       label: t('Weekly capacity (estimate)'),
       value: formatUSD(data?.weekly_capacity_usd, locale, pending),
     },
+    ...(hasWeeklySplit
+      ? [
+          {
+            label: t('Enabled accounts'),
+            value: formatUSD(enabledCapacityUSD, locale, pending),
+          },
+          {
+            label: t('Disabled accounts'),
+            value: formatUSD(disabledCapacityUSD, locale, pending),
+          },
+        ]
+      : []),
     {
       label: t('Credit capacity (estimate)'),
       value: formatUSD(data?.credit_capacity_usd, locale, pending),

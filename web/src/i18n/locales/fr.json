@@ -9131,5 +9131,7 @@
     "Pro 200": "Pro 200",
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Sous-total de {{observed}} comptes relevés ({{missing}} manquant(s))."
-  }
+  },
+  "Enabled accounts": "Comptes activés",
+  "Disabled accounts": "Comptes désactivés"
 }
