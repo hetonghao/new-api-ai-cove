@@ -123,9 +123,15 @@ func Distribute() func(c *gin.Context) {
 			return
 		}
 		c.Next()
-		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
-			service.RecordChannelAffinity(c, channel.Id)
+		if channel == nil || c.Writer == nil || c.Writer.Status() >= http.StatusBadRequest {
+			return
 		}
+		// SSE 心跳可以提前提交 200，只有最终成功的转发才能更新渠道绑定。
+		policy := service.RequestPolicy(c)
+		if policy.FinalLogged || (policy.Attempts > 0 || policy.OutcomeRecorded) && !policy.Successful {
+			return
+		}
+		service.RecordChannelAffinity(c, channel.Id)
 	}
 }
 

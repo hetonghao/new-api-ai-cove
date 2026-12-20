@@ -15,9 +15,13 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -327,6 +331,80 @@ func TestTokenModelLimitAllowsExemptAtNameByFullName(t *testing.T) {
 
 	baseOnly := map[string]bool{"opaque": true}
 	assert.False(t, TokenModelLimitAllows(baseOnly, "opaque@sha256:deadbeef"))
+}
+
+func TestDistributeAffinityAfterHeartbeat(t *testing.T) {
+	db := setupChannelRoutingTestDB(t, "sqlite")
+	common.MemoryCacheEnabled = false
+	affinity := operation_setting.GetChannelAffinitySetting()
+	previous := *affinity
+	t.Cleanup(func() { *affinity = previous })
+	*affinity = operation_setting.ChannelAffinitySetting{
+		Enabled: true, SwitchOnSuccess: true, DefaultTTLSeconds: 60, MaxEntries: 100,
+		Rules: []operation_setting.ChannelAffinityRule{{
+			Name: "gpt", ModelRegex: []string{"^gpt-"}, SessionMode: "prefer",
+			KeySources: []operation_setting.ChannelAffinityKeySource{{Type: "gjson", Path: "prompt_cache_key"}},
+		}},
+	}
+	const modelName = "gpt-affinity-test"
+	primary := &model.Channel{Id: 37, Type: constant.ChannelTypeOpenAI, Key: "fixture", Group: "default", Models: modelName, Status: common.ChannelStatusEnabled}
+	require.NoError(t, db.Create(primary).Error)
+	require.NoError(t, primary.AddAbilities(db))
+	for _, tc := range []struct {
+		name      string
+		end       relaycommon.StreamEndReason
+		completed bool
+		want      int
+	}{
+		{"transport failure", "", false, 37},
+		{"scanner failure", relaycommon.StreamEndReasonScannerErr, false, 37},
+		{"missing terminal", relaycommon.StreamEndReasonEOF, false, 37},
+		{"cancelled", relaycommon.StreamEndReasonClientGone, false, 37},
+		{"completed", relaycommon.StreamEndReasonDone, true, 63},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf(`{"model":%q,"stream":true,"prompt_cache_key":%q}`, modelName, common.GetUUID())
+			newRequest := func() *http.Request {
+				req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				return req
+			}
+			seed, _ := gin.CreateTestContext(httptest.NewRecorder())
+			seed.Request = newRequest()
+			_, found := service.GetPreferredChannelByAffinity(seed, modelName, "default")
+			require.False(t, found)
+			service.RecordChannelAffinity(seed, primary.Id)
+			t.Cleanup(func() { service.ClearCurrentChannelAffinityCache(seed) })
+			router := gin.New()
+			router.POST("/v1/responses", func(c *gin.Context) {
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+				common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+			}, Distribute(), func(c *gin.Context) {
+				policy := service.RequestPolicy(c)
+				policy.BeginAttempt(primary, "default")
+				require.NoError(t, helper.PingData(c))
+				policy.BeginAttempt(&model.Channel{Id: 63}, "default")
+				c.Set("channel_id", 63)
+				if tc.end == "" {
+					return
+				}
+				stream := relaycommon.NewStreamStatus()
+				stream.RequireTerminal()
+				stream.SetEndReason(tc.end, nil)
+				if tc.completed {
+					stream.MarkCompleted()
+				}
+				service.MarkRequestPolicySuccess(c, stream)
+			})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, newRequest())
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Contains(t, w.Body.String(), ": PING")
+			got, found := service.GetPreferredChannelByAffinity(seed, modelName, "default")
+			require.True(t, found)
+			require.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestDistributeModelAvailability(t *testing.T) {

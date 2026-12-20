@@ -80,6 +80,8 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	accumulator := service.NewResponsesUsageAccumulator(info)
 	captureDeepSeek := relaycommon.IsDeepSeekReasoningRelay(info, info.OriginModelName)
+	var lastSequence *int
+	var writeFailed bool
 
 	retryErr, _, _ := scanResponsesStream(c, resp, info, func(data string, sr *helper.StreamResult) {
 
@@ -99,8 +101,12 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 		accumulator.Observe(&streamResponse, common.StringToByteSlice(data))
 		if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
+			writeFailed = true
 			sr.Stop(err)
 			return
+		}
+		if streamResponse.SequenceNumber != nil {
+			lastSequence = streamResponse.SequenceNumber
 		}
 		if (streamResponse.Type == "response.completed" || streamResponse.Type == "response.done") &&
 			streamResponse.Response != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted) {
@@ -113,7 +119,35 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	if retryErr != nil {
 		return nil, retryErr
 	}
+	if !writeFailed && c.Request.Context().Err() == nil && info.StreamStatus.ResponseOutcome() == "" {
+		switch info.StreamStatus.EndReason {
+		case relaycommon.StreamEndReasonScannerErr, relaycommon.StreamEndReasonTimeout,
+			relaycommon.StreamEndReasonEOF, relaycommon.StreamEndReasonDone, relaycommon.StreamEndReasonPanic:
+			if err := writeResponsesInterruption(c, lastSequence); err != nil {
+				logger.LogError(c, common.LogText("failed to send stream interruption event: %s", err.Error()))
+			}
+		}
+	}
 	return accumulator.Finish(), nil
+}
+
+// 仅通知下游，保留上游的结束原因和已统计用量，避免重放已输出的内容。
+func writeResponsesInterruption(c *gin.Context, lastSequence *int) error {
+	event := dto.ResponsesStreamResponse{
+		Type: "error", Code: "stream_interrupted",
+		Message: "The response stream ended before completion.",
+	}
+	if id := c.GetString(common.RequestIdKey); id != "" {
+		event.Message = common.MessageWithRequestId(event.Message, id)
+	}
+	if lastSequence != nil {
+		event.SequenceNumber = common.GetPointer(*lastSequence + 1)
+	}
+	data, err := common.Marshal(event)
+	if err != nil {
+		return err
+	}
+	return helper.ResponseChunkData(c, event, string(data))
 }
 
 func rewriteSGLangResponsesCreatedAt(info *relaycommon.RelayInfo, payload []byte, path string, createdAt dto.IntValue) []byte {

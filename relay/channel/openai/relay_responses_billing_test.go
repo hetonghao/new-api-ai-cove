@@ -191,6 +191,7 @@ func TestOaiResponsesStreamHandlerCompletionLifecycle(t *testing.T) {
 			require.NotNil(t, usage)
 			require.NotNil(t, info.StreamStatus)
 			assert.Equal(t, tc.wantEnd, info.StreamStatus.EndReason)
+			assert.NotContains(t, writer.Body.String(), "stream_interrupted")
 			assert.Equal(t, tc.responseStatus, info.StreamStatus.ResponseOutcome())
 			log := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 1, 0, 1).Snapshot()["stream_status"].(map[string]any)
 			assert.Equal(t, tc.wantError, log["status"] == "error")
@@ -217,6 +218,66 @@ func TestOaiResponsesStreamHandlerCompletionLifecycle(t *testing.T) {
 					t.Fatal("upstream body was not closed")
 				}
 			}
+		})
+	}
+}
+
+func TestResponsesInterruptedStreamNotifiesClient(t *testing.T) {
+	previous := constant.StreamingTimeout
+	constant.StreamingTimeout = 1
+	t.Cleanup(func() { constant.StreamingTimeout = previous })
+	const delta = `{"type":"response.reasoning_summary_text.delta","sequence_number":7,"delta":"working"}`
+	for _, tc := range []struct {
+		name, last string
+		readErr    error
+		wantError  bool
+	}{
+		{"peer reset", "", errors.New("INTERNAL_ERROR from private-peer"), true},
+		{"idle timeout", "", nil, true},
+		{"bare EOF", "", io.EOF, true},
+		{"done without terminal", "[DONE]", io.EOF, true},
+		{"failed", `{"type":"response.failed","response":{"status":"failed"}}`, io.EOF, false},
+		{"upstream error", `{"type":"error","code":"original"}`, io.EOF, false},
+		{"incomplete", `{"type":"response.incomplete"}`, io.EOF, false},
+		{"completed", `{"type":"response.completed","response":{"status":"completed"}}`, io.ErrUnexpectedEOF, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			c.Set(common.RequestIdKey, "test-request")
+			frames := "data: " + delta + "\n\n"
+			if tc.last != "" {
+				frames += "data: " + tc.last + "\n\n"
+			}
+			body := &responsesLifecycleBody{data: strings.NewReader(frames), waiting: make(chan struct{}), closed: make(chan struct{}), readErr: tc.readErr}
+			info := &relaycommon.RelayInfo{IsStream: true, DisablePing: true, OriginModelName: "gpt-4o", RelayFormat: types.RelayFormatOpenAIResponses,
+				ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, UpstreamModelName: "gpt-4o"}}
+			info.SetEstimatePromptTokens(7)
+			usage, apiErr := OaiResponsesStreamHandler(c, info, &http.Response{StatusCode: http.StatusOK, Body: body, Header: http.Header{"Content-Type": {"text/event-stream"}}})
+			require.Nil(t, apiErr)
+			require.Contains(t, w.Body.String(), delta)
+			require.NotContains(t, w.Body.String(), "private-peer")
+			if !tc.wantError {
+				require.Contains(t, w.Body.String(), tc.last)
+				require.NotContains(t, w.Body.String(), "stream_interrupted")
+				return
+			}
+			if tc.readErr == nil {
+				require.Equal(t, relaycommon.StreamEndReasonTimeout, info.StreamStatus.EndReason)
+			}
+			require.Equal(t, 7, usage.PromptTokens)
+			require.Equal(t, 1, usage.CompletionTokens)
+			require.Equal(t, "", info.StreamStatus.ResponseOutcome())
+			require.Equal(t, 1, strings.Count(w.Body.String(), "event: error\n"))
+			_, data, ok := strings.Cut(w.Body.String(), "event: error\ndata: ")
+			require.True(t, ok)
+			var event dto.ResponsesStreamResponse
+			require.NoError(t, common.UnmarshalJsonStr(data, &event))
+			require.Equal(t, "error", event.Type)
+			require.Equal(t, "stream_interrupted", event.Code)
+			require.Contains(t, event.Message, "test-request")
+			require.Equal(t, common.GetPointer(8), event.SequenceNumber)
 		})
 	}
 }
