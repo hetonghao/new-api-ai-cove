@@ -9132,6 +9132,12 @@
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Промежуточный итог по {{observed}} аккаунтам (не хватает {{missing}}).",
     "Enabled accounts": "Включённые аккаунты",
-    "Disabled accounts": "Отключённые аккаунты"
+    "Disabled accounts": "Отключённые аккаунты",
+    "Unit: USD (est.)": "Ед.: USD (оценка)",
+    "Per equivalent weekly point (24h)": "За эквивалентный недельный пункт (24 ч)",
+    "Per weekly point (24h)": "За недельный пункт (24 ч)",
+    "Weekly capacity": "Недельная ёмкость",
+    "Capacity per remaining point": "Ёмкость на оставшийся пункт",
+    "Credit capacity": "Кредитная ёмкость"
   }
 }

@@ -37,8 +37,8 @@ export const STATIC_I18N_KEYS = [
   'Revenue per weekly point',
   'Equivalent weekly points remaining',
   'Weekly remaining points',
-  'USD per equivalent weekly point (24h, estimate)',
-  'USD per weekly point (24h, estimate)',
+  'Per equivalent weekly point (24h)',
+  'Per weekly point (24h)',
   'An account’s subscription tier was unknown or changed, so its weekly points are left out.',
   // ChatGPT subscription tier names on the Devin monitor rows.
   'Pro 100',

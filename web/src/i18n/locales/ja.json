@@ -9132,6 +9132,12 @@
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "取得済み {{observed}} 件の小計（{{missing}} 件不足）。",
     "Enabled accounts": "有効アカウント",
-    "Disabled accounts": "無効アカウント"
+    "Disabled accounts": "無効アカウント",
+    "Unit: USD (est.)": "単位：USD（試算）",
+    "Per equivalent weekly point (24h)": "過去24時間の等価週次ポイント単価",
+    "Per weekly point (24h)": "過去24時間の週次ポイント単価",
+    "Weekly capacity": "週次枠の承接額",
+    "Capacity per remaining point": "残り1%あたりの承接額",
+    "Credit capacity": "クレジット承接額"
   }
 }

@@ -139,8 +139,8 @@ export function weeklyRemainingLabel(basis: string | null | undefined) {
 
 export function weeklyPrice24hLabel(basis: string | null | undefined) {
   return isEquivalentWeeklyBasis(basis)
-    ? 'USD per equivalent weekly point (24h, estimate)'
-    : 'USD per weekly point (24h, estimate)'
+    ? 'Per equivalent weekly point (24h)'
+    : 'Per weekly point (24h)'
 }
 
 // Only an observed channel-37 sample can back an estimate. A null price or a

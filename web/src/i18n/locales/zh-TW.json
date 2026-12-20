@@ -9132,6 +9132,12 @@
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "已採集 {{observed}} 個帳號小計，缺 {{missing}} 個帳號。",
     "Enabled accounts": "啟用帳號",
-    "Disabled accounts": "停用帳號"
+    "Disabled accounts": "停用帳號",
+    "Unit: USD (est.)": "單位：美元（估值）",
+    "Per equivalent weekly point (24h)": "近 24 小時每等效百分點",
+    "Per weekly point (24h)": "近 24 小時每百分點",
+    "Weekly capacity": "週限可承接",
+    "Capacity per remaining point": "目前每百分點可承接",
+    "Credit capacity": "Credit 可承接"
   }
 }

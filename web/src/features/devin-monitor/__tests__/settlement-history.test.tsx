@@ -267,12 +267,11 @@ describe('settlement history panel', () => {
     renderPanel()
 
     expect(
-      await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
+      await screen.findByRole('heading', {
+        name: 'Channel 37 GPT billed revenue',
+      })
     ).toBeVisible()
-    for (const title of [
-      'Weekly points used',
-      'Credit usage',
-    ]) {
+    for (const title of ['Weekly points used', 'Credit usage']) {
       expect(screen.getByRole('heading', { name: title })).toBeVisible()
     }
     // The ledger row reads as a usage log net, never as confirmed cash.
@@ -470,7 +469,9 @@ describe('settlement history panel', () => {
     renderPanel()
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
+    await screen.findByRole('heading', {
+      name: 'Channel 37 GPT billed revenue',
+    })
     expect(reads).toContain('get /api/devin-monitor/settlements/summary')
     await user.click(screen.getByRole('button', { name: 'Last 7 days' }))
     await waitFor(() =>
@@ -661,10 +662,12 @@ describe('settlement history panel', () => {
     const popover = within(
       await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
     )
-    expect(
-      popover.getByText('USD per weekly point (24h, estimate)')
-    ).toBeVisible()
-    expect(popover.getAllByText('Pending estimate')).toHaveLength(3)
+    expect(popover.getByText('Unit: USD (est.)')).toBeVisible()
+    expect(popover.getByText('Per weekly point (24h)')).toBeVisible()
+    expect(popover.getByText('Weekly capacity')).toBeVisible()
+    expect(popover.getByText('Capacity per remaining point')).toBeVisible()
+    expect(popover.getByText('Credit capacity')).toBeVisible()
+    expect(popover.getAllByText('Pending estimate')).toHaveLength(4)
     expect(
       popover.getByText('Activate the icon to open the collection history.')
     ).toBeVisible()
@@ -749,10 +752,8 @@ describe('settlement history panel', () => {
     )
     await waitFor(() => expect(reopened.queryByText('$50.00')).toBeNull())
     // The expired capacity reads pending while the rest of the summary stays.
-    expect(reopened.getAllByText('Pending estimate')).toHaveLength(2)
-    expect(
-      reopened.getByText('USD per weekly point (24h, estimate)')
-    ).toBeVisible()
+    expect(reopened.getAllByText('Pending estimate')).toHaveLength(3)
+    expect(reopened.getByText('Per weekly point (24h)')).toBeVisible()
     expect(reopened.getByText('Account average')).toBeVisible()
     vi.useRealTimers()
   })
@@ -828,7 +829,7 @@ describe('settlement history panel', () => {
       await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
     )
     await waitFor(() => expect(reopened.queryByText('$50.00')).toBeNull())
-    expect(reopened.getAllByText('Pending estimate')).toHaveLength(3)
+    expect(reopened.getAllByText('Pending estimate')).toHaveLength(4)
     expect(reopened.getByText('Account average')).toBeVisible()
 
     // Reopening after the failure recovers once the backend answers again.
@@ -845,6 +846,117 @@ describe('settlement history panel', () => {
     )
     await waitFor(() => expect(recovered.getByText('$50.00')).toBeVisible())
     vi.useRealTimers()
+  })
+
+  it('computes capacity per remaining point from live weekly capacity and remaining percent', async () => {
+    api.defaults.adapter = (async (config) => {
+      const url = config.url ?? ''
+      let data: unknown
+      if (url.endsWith('/settlements/summary')) {
+        data = summary({
+          weekly_basis: 'equivalent_v2',
+          usd_per_weekly_point: 5.52,
+          weekly_price_source: 'channel_observed',
+          weekly_capacity_usd: 100,
+          credit_capacity_usd: 60,
+        })
+      } else if (url.endsWith('/accounts/devin')) {
+        data = {
+          'enabled@example.com': {
+            email: 'enabled@example.com',
+            disabled: false,
+          },
+          'disabled@example.com': {
+            email: 'disabled@example.com',
+            disabled: true,
+          },
+        }
+      } else if (url.endsWith('/settlements/history')) {
+        data = { page: 1, page_size: 20, total: 0, items: [] }
+      } else {
+        data = {
+          snapshot: {
+            collected_at: WINDOW_END - 60,
+            duration_ms: 100,
+            interval_minutes: 60,
+            accounts: [
+              {
+                devin_email: 'enabled@example.com',
+                email: 'enabled@example.com',
+                plan_type: 'pro',
+                used_percent: 8.06,
+                reset_at: null,
+                credit_balance: '0',
+                unlimited: false,
+                cards: [],
+                renew_at: '',
+                renew_source: '',
+                devin_disabled: null,
+                error: '',
+              },
+              {
+                devin_email: 'disabled@example.com',
+                email: 'disabled@example.com',
+                plan_type: 'prolite',
+                used_percent: 20,
+                reset_at: null,
+                credit_balance: '0',
+                unlimited: false,
+                cards: [],
+                renew_at: '',
+                renew_source: '',
+                devin_disabled: null,
+                error: '',
+              },
+            ],
+            unpaired_devin: [],
+            errors: [],
+          },
+          collecting: false,
+          next_run_at: 0,
+          configured: true,
+        }
+      }
+      return {
+        config,
+        data: { success: true, data },
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+      }
+    }) as AxiosAdapter
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DeviMonPage sort={DEFAULT_DEVIN_SORT} onSortChange={() => {}} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+
+    const trigger = await screen.findByRole('button', {
+      name: 'Overall weekly allowance',
+    })
+    await user.hover(trigger)
+    const popover = within(
+      await screen.findByRole('dialog', { name: 'Overall weekly allowance' })
+    )
+    expect(popover.getByText('Unit: USD (est.)')).toBeVisible()
+    expect(popover.getByText('Per equivalent weekly point (24h)')).toBeVisible()
+    // enabled: 2 * 91.94 = 183.88 pts * $5.52 = $1,015.02
+    // disabled: 1 * 80 = 80 pts * $5.52 = $441.60
+    // total: 263.88 pts * $5.52 = $1,456.62
+    // avgRemaining = 263.88 / 3 = 87.96%
+    // capacity per remaining point = $1,456.6176 / 87.96 = $16.56 (= 3 * $5.52)
+    expect(popover.getByText('$1,456.62')).toBeVisible()
+    expect(popover.getByText('$1,015.02')).toBeVisible()
+    expect(popover.getByText('$441.60')).toBeVisible()
+    expect(popover.getByText('Capacity per remaining point')).toBeVisible()
+    expect(popover.getByText('$16.56')).toBeVisible()
   })
 
   it('opens the summary from the keyboard', async () => {
@@ -921,7 +1033,9 @@ describe('settlement history panel', () => {
     renderPanel()
 
     // A known bill of zero stays zero; an unknown usage stays unknown.
-    expect(await screen.findByText('Channel 37 GPT billed revenue')).toBeVisible()
+    expect(
+      await screen.findByText('Channel 37 GPT billed revenue')
+    ).toBeVisible()
     expect(screen.getAllByText('$0.00').length).toBeGreaterThan(0)
     expect(screen.getAllByText('No data').length).toBeGreaterThan(0)
 
@@ -952,7 +1066,9 @@ describe('settlement history panel', () => {
     renderPanel()
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
+    await screen.findByRole('heading', {
+      name: 'Channel 37 GPT billed revenue',
+    })
     const plottedPoints = () =>
       within(screen.getByTestId('trend-points')).getAllByRole('listitem')
 
@@ -987,7 +1103,9 @@ describe('settlement history panel', () => {
     renderPanel()
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
+    await screen.findByRole('heading', {
+      name: 'Channel 37 GPT billed revenue',
+    })
     expect(
       within(screen.getByTestId('trend-points')).getAllByRole('listitem')
     ).toHaveLength(3)
@@ -1025,7 +1143,9 @@ describe('settlement history panel', () => {
     renderPanel()
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: 'Channel 37 GPT billed revenue' })
+    await screen.findByRole('heading', {
+      name: 'Channel 37 GPT billed revenue',
+    })
     await user.click(
       screen.getByRole('button', { name: 'Revenue per $1 of Credit allowance' })
     )
@@ -1035,7 +1155,10 @@ describe('settlement history panel', () => {
     expect(screen.getByTestId('trend-chart')).toBeVisible()
     const gaps = screen.getAllByTestId('trend-gap')
     expect(gaps).toHaveLength(1)
-    expect(gaps[0]).toHaveAttribute('data-from', String(WINDOW_END - 21 * 3_600))
+    expect(gaps[0]).toHaveAttribute(
+      'data-from',
+      String(WINDOW_END - 21 * 3_600)
+    )
     expect(gaps[0]).toHaveAttribute('data-to', String(WINDOW_END - 3_600))
     expect(
       screen.getAllByText('No credit price sample in this window.')
@@ -1122,7 +1245,11 @@ describe('settlement history panel', () => {
 
     const balance = await screen.findByText('184,626.93 Credit')
     // Tabbing from the top of the panel reaches the balance.
-    for (let step = 0; step < 20 && document.activeElement !== balance; step++) {
+    for (
+      let step = 0;
+      step < 20 && document.activeElement !== balance;
+      step++
+    ) {
       await user.tab()
     }
     expect(balance).toHaveFocus()

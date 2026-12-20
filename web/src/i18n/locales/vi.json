@@ -9132,6 +9132,12 @@
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Tổng phụ của {{observed}} tài khoản đã thu thập (thiếu {{missing}}).",
     "Enabled accounts": "Tài khoản đang bật",
-    "Disabled accounts": "Tài khoản đang tắt"
+    "Disabled accounts": "Tài khoản đang tắt",
+    "Unit: USD (est.)": "Đơn vị: USD (ước tính)",
+    "Per equivalent weekly point (24h)": "Mỗi điểm tuần tương đương (24 giờ)",
+    "Per weekly point (24h)": "Mỗi điểm tuần (24 giờ)",
+    "Weekly capacity": "Sức chứa tuần",
+    "Capacity per remaining point": "Sức chứa mỗi điểm còn lại",
+    "Credit capacity": "Sức chứa credit"
   }
 }

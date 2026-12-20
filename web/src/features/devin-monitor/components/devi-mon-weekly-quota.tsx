@@ -122,48 +122,68 @@ export function DeviMonWeeklyQuota(props: {
     ? observedPrice(data.weekly_price_source, data.usd_per_weekly_point)
     : null
   const canPriceLiveSplit =
-    hasLiveSplit &&
-    weeklyPrice !== null &&
-    data?.weekly_capacity_usd != null
+    hasLiveSplit && weeklyPrice !== null && data?.weekly_capacity_usd != null
   const enabledCapacityUSD = canPriceLiveSplit
     ? enabledRemaining * weeklyPrice
     : (data?.weekly_enabled_capacity_usd ?? null)
   const disabledCapacityUSD = canPriceLiveSplit
     ? disabledRemaining * weeklyPrice
     : (data?.weekly_disabled_capacity_usd ?? null)
+  const avgUsedPercent =
+    tierUnknown || weight === 0 ? null : weightedUsed / weight
+  const avgRemainingPercent =
+    avgUsedPercent === null ? null : Math.max(0, 100 - avgUsedPercent)
   const weeklyCapacityUSD = canPriceLiveSplit
     ? (enabledRemaining + disabledRemaining) * weeklyPrice
     : (data?.weekly_capacity_usd ?? null)
+  const capacityPerRemainingPercent =
+    weeklyCapacityUSD !== null &&
+    avgRemainingPercent !== null &&
+    avgRemainingPercent > 0
+      ? weeklyCapacityUSD / avgRemainingPercent
+      : null
+  const finiteCapacityPerRemainingPercent =
+    capacityPerRemainingPercent !== null &&
+    Number.isFinite(capacityPerRemainingPercent)
+      ? capacityPerRemainingPercent
+      : null
   const hasWeeklySplit =
     canPriceLiveSplit ||
     data?.weekly_enabled_capacity_usd != null ||
     data?.weekly_disabled_capacity_usd != null
-  const details = [
+  const weeklyDetails = [
     {
       label: t(weeklyPrice24hLabel(data?.weekly_basis)),
       value: formatWeeklyUnitPrice(weeklyPrice, locale, pending),
     },
     {
-      label: t('Weekly capacity (estimate)'),
+      label: t('Weekly capacity'),
       value: formatUSD(weeklyCapacityUSD, locale, pending),
+      emphasize: true,
     },
     ...(hasWeeklySplit
       ? [
           {
             label: t('Enabled accounts'),
             value: formatUSD(enabledCapacityUSD, locale, pending),
+            indented: true,
           },
           {
             label: t('Disabled accounts'),
             value: formatUSD(disabledCapacityUSD, locale, pending),
+            indented: true,
           },
         ]
       : []),
     {
-      label: t('Credit capacity (estimate)'),
-      value: formatUSD(data?.credit_capacity_usd, locale, pending),
+      label: t('Capacity per remaining point'),
+      value: formatUSD(finiteCapacityPerRemainingPercent, locale, pending),
     },
   ]
+  const creditDetail = {
+    label: t('Credit capacity'),
+    value: formatUSD(data?.credit_capacity_usd, locale, pending),
+  }
 
   return (
     <Popover
@@ -199,7 +219,12 @@ export function DeviMonWeeklyQuota(props: {
         finalFocus={false}
         className='w-84 max-w-[min(var(--available-width),calc(100vw-2rem))] gap-3 p-3'
       >
-        <PopoverTitle>{title}</PopoverTitle>
+        <div className='flex items-baseline justify-between gap-2'>
+          <PopoverTitle>{title}</PopoverTitle>
+          <span className='text-muted-foreground shrink-0 text-[11px] font-normal'>
+            {t('Unit: USD (est.)')}
+          </span>
+        </div>
         <QuotaWindow
           label={t('Account average')}
           subscriptionName={title}
@@ -207,21 +232,40 @@ export function DeviMonWeeklyQuota(props: {
           resetAccount={nextReset?.email}
           window={{
             status: 'ok',
-            used_percent:
-              tierUnknown || weight === 0 ? null : weightedUsed / weight,
+            used_percent: avgUsedPercent,
             resets_at: unixSecondsToIso(nextReset?.seconds),
           }}
         />
-        <dl className='space-y-2 text-sm tabular-nums'>
-          {details.map((detail) => (
+        <dl className='space-y-1.5 border-t pt-2.5 text-sm tabular-nums'>
+          {weeklyDetails.map((detail) => (
             <div
               key={detail.label}
-              className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5'
+              className={
+                detail.indented
+                  ? 'flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pl-3 text-xs'
+                  : 'flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5'
+              }
             >
               <dt className='text-muted-foreground'>{detail.label}</dt>
-              <dd className='min-w-0 text-right break-all'>{detail.value}</dd>
+              <dd
+                className={
+                  detail.emphasize
+                    ? 'min-w-0 text-right font-medium break-all'
+                    : 'min-w-0 text-right break-all'
+                }
+              >
+                {detail.value}
+              </dd>
             </div>
           ))}
+        </dl>
+        <dl className='border-t pt-2.5 text-sm tabular-nums'>
+          <div className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5'>
+            <dt className='text-muted-foreground'>{creditDetail.label}</dt>
+            <dd className='min-w-0 text-right break-all'>
+              {creditDetail.value}
+            </dd>
+          </div>
         </dl>
         {props.onOpenHistory && (
           <p className='text-muted-foreground text-xs leading-relaxed'>

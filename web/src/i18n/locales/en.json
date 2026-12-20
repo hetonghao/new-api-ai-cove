@@ -9132,6 +9132,12 @@
     "Pro 500": "Pro 500",
     "Subtotal of {{observed}} collected accounts ({{missing}} missing).": "Subtotal of {{observed}} collected accounts ({{missing}} missing).",
     "Enabled accounts": "Enabled accounts",
-    "Disabled accounts": "Disabled accounts"
+    "Disabled accounts": "Disabled accounts",
+    "Unit: USD (est.)": "Unit: USD (est.)",
+    "Per equivalent weekly point (24h)": "Per equivalent weekly point (24h)",
+    "Per weekly point (24h)": "Per weekly point (24h)",
+    "Weekly capacity": "Weekly capacity",
+    "Capacity per remaining point": "Capacity per remaining point",
+    "Credit capacity": "Credit capacity"
   }
 }
