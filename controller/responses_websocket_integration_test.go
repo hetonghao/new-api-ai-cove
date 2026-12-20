@@ -32,7 +32,8 @@ func TestResponsesWebSocketChannelBodyLimit(t *testing.T) {
 				if !assert.NoError(t, err) {
 					return
 				}
-				assert.Contains(t, gjson.GetBytes(data, "input.1.content.0.text").Str, "/compact")
+				assert.Contains(t, gjson.GetBytes(data, "input.1.content.0.text").Str, "Request body ")
+				assert.Contains(t, gjson.GetBytes(data, "input.1.content.0.text").Str, "MiB of 1 MiB limit")
 				assert.LessOrEqual(t, len(data), 1048576)
 				assert.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`)))
 			})

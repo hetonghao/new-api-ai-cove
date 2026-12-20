@@ -712,7 +712,7 @@ func TestEgressCanRejectCompressionReminderBeforeSending(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	service.InitHttpClient()
 	const pluginSource = `export const meta = {apiVersion:1,key:"rp-reminder",name:"Reminder",version:"1.0.0",author:{name:"Test"}};
-export function egress(ctx,req) { return req.body.input.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "input_text" && p.text.includes("/compact"))) ? {action:"reject",code:"compact.seen",message:"reminder seen"} : {action:"continue"}; }`
+export function egress(ctx,req) { return req.body.input.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "input_text" && p.text.includes("Request body "))) ? {action:"reject",code:"compact.seen",message:"reminder seen"} : {action:"continue"}; }`
 	p, err := jsplugin.DefaultRegistry.Register(pluginSource, jsplugin.Options{})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = jsplugin.DefaultRegistry.Unregister(p.Meta.Key) })

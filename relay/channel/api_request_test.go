@@ -121,7 +121,8 @@ func TestUpstreamBodyLimitCompressionReminder(t *testing.T) {
 				assert.LessOrEqual(t, len(wire), 1048576)
 				if tc.remind {
 					assert.True(t, gjson.ValidBytes(wire))
-					assert.Contains(t, gjson.GetBytes(wire, "messages").Raw+gjson.GetBytes(wire, "input").String(), "/compact")
+					assert.Contains(t, gjson.GetBytes(wire, "messages").Raw+gjson.GetBytes(wire, "input").String(), "Request body ")
+					assert.Contains(t, gjson.GetBytes(wire, "messages").Raw+gjson.GetBytes(wire, "input").String(), "MiB of 1 MiB limit")
 					assert.Contains(t, string(wire[:min(160, len(wire))]), "hi")
 				} else {
 					assert.True(t, body == string(wire), "payload must be preserved byte for byte")
@@ -147,6 +148,49 @@ func TestUpstreamBodyLimitCompressionReminder(t *testing.T) {
 			require.NoError(t, err)
 			resp.Body.Close()
 			assert.EqualValues(t, 1, calls.Load())
+		})
+	}
+}
+
+func TestUpstreamBodyLimitReminderUsesClientAgent(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	service.InitHttpClient()
+	body := `{"input":[{"role":"user","content":"hi"}],"padding":"` + strings.Repeat("x", 996148-len(`{"input":[{"role":"user","content":"hi"}],"padding":""}`)) + `"}`
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		want    string
+	}{
+		{"turbo", map[string]string{"X-AI-Cove-Client": "turbo"}, "compact in Turbo (run /compact)"},
+		{"codex", map[string]string{"User-Agent": "codex_cli_rs/0.179.0", "Originator": "codex_cli_rs", "X-Codex-Turn-Metadata": `{"request_kind":"turn"}`}, "compact in Codex (run /compact)"},
+		{"claude", map[string]string{"User-Agent": "claude-cli/2.0.0"}, "compact in Claude Code (run /compact)"},
+		{"unknown", nil, "compact in the current client (use its context-compaction feature)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var wire []byte
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var err error
+				wire, err = io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(up.Close)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+			for k, v := range tc.headers {
+				c.Request.Header.Set(k, v)
+			}
+			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}}
+			require.NoError(t, common.UnmarshalJsonStr(`{"upstream_body_limit_mib":1,"upstream_body_limit_action":"remind_compact"}`, &info.ChannelSetting))
+			resp, err := DoApiRequest(bodyLimitTestAdaptor{url: up.URL + "/v1/responses"}, c, info, strings.NewReader(body))
+			require.NoError(t, err)
+			resp.Body.Close()
+			text := gjson.GetBytes(wire, "input").String()
+			assert.Contains(t, text, "Request body 0.95 MiB of 1 MiB limit (95.0%, over 95% threshold)")
+			assert.Contains(t, text, tc.want)
+			if tc.name == "unknown" {
+				assert.NotContains(t, text, "Codex")
+			}
 		})
 	}
 }

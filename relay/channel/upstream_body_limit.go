@@ -2,8 +2,10 @@ package channel
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/MoeForge/moego/ojson"
@@ -104,7 +106,46 @@ func shouldRemindCompact(c *gin.Context, info *relaycommon.RelayInfo, field stri
 	return gjson.Get(c.Request.Header.Get("X-Codex-Turn-Metadata"), "request_kind").Str != "compaction"
 }
 
-const compactReminder = "For this turn only, do not call tools. Briefly ask the user in their language to compact the conversation before continuing (in Codex, run /compact)."
+const compactReminderPrefix = "Request body "
+
+func compactMiB(bytes int64) string {
+	value := strconv.FormatFloat(float64(bytes)/float64(1<<20), 'f', 2, 64)
+	value = strings.TrimRight(value, "0")
+	return strings.TrimRight(value, ".")
+}
+
+func compactAgent(c *gin.Context) (string, string) {
+	var req *http.Request
+	if c != nil {
+		req = c.Request
+	}
+	if req == nil {
+		return "the current client", "use its context-compaction feature"
+	}
+	ua := strings.ToLower(strings.TrimSpace(req.UserAgent()))
+	switch {
+	case common.IsCodexClientRequest(req) || strings.Contains(ua, "codex") || req.Header.Get("X-Codex-Turn-Metadata") != "":
+		return "Codex", "run /compact"
+	case strings.Contains(ua, "claude"):
+		return "Claude Code", "run /compact"
+	case strings.EqualFold(strings.TrimSpace(req.Header.Get("X-AI-Cove-Client")), "turbo"):
+		return "Turbo", "run /compact"
+	default:
+		return "the current client", "use its context-compaction feature"
+	}
+}
+
+func compactReminder(c *gin.Context, size, limit int64) string {
+	agent, hint := compactAgent(c)
+	percent := float64(size) * 100 / float64(limit)
+	return fmt.Sprintf("Request body %s MiB of %s MiB limit (%.1f%%, over 95%% threshold). No tools. Briefly ask the user in their language to compact in %s (%s) and state these numbers.",
+		compactMiB(size), compactMiB(limit), percent, agent, hint)
+}
+
+func isCompactReminderText(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, compactReminderPrefix) && strings.Contains(text, " MiB of ")
+}
 
 // ApplyUpstreamBodyLimit checks a finished payload before the transport or SDK
 // signs it. It never changes the input buffer, including on a retry.
@@ -119,7 +160,7 @@ func ApplyUpstreamBodyLimit(c *gin.Context, info *relaycommon.RelayInfo, body []
 	}
 	if shouldRemindCompact(c, info, promptField, size, limit) {
 		var err error
-		body, err = appendCompactReminder(body, promptField)
+		body, err = appendCompactReminder(c, body, promptField, size, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -136,17 +177,21 @@ func ApplyUpstreamBodyLimit(c *gin.Context, info *relaycommon.RelayInfo, body []
 	return body, nil
 }
 
-func appendCompactReminder(body []byte, promptField string) ([]byte, error) {
+func appendCompactReminder(c *gin.Context, body []byte, promptField string, size, limit int64) ([]byte, error) {
 	meta := ojson.GetBytesNoCopy(body, "client_metadata.x-codex-turn-metadata")
 	if gjson.Get(meta.String(), "request_kind").Str == "compaction" {
 		return body, nil
 	}
+	reminder := compactReminder(c, size, limit)
 	field := ojson.GetBytesNoCopy(body, promptField)
 	if (promptField == "input" || promptField == "query") && field.Type == ojson.String {
-		if strings.HasSuffix(field.Str, compactReminder) {
+		if isCompactReminderText(field.Str) {
 			return body, nil
 		}
-		return sjson.SetBytes(body, promptField, field.Str+"\n\n"+compactReminder)
+		if idx := strings.LastIndex(field.Str, "\n\n"+compactReminderPrefix); idx >= 0 && isCompactReminderText(field.Str[idx+2:]) {
+			return body, nil
+		}
+		return sjson.SetBytes(body, promptField, field.Str+"\n\n"+reminder)
 	}
 	if !field.IsArray() {
 		return body, nil
@@ -157,18 +202,18 @@ func appendCompactReminder(body []byte, promptField string) ([]byte, error) {
 		return body, nil
 	}
 	// Stacked gateways can apply the same policy to the same turn.
-	if last.Get("role").Str == "user" && (last.Get("content").Str == compactReminder || last.Get("content.0.text").Str == compactReminder || last.Get("parts.0.text").Str == compactReminder) {
+	if last.Get("role").Str == "user" && (isCompactReminderText(last.Get("content").Str) || isCompactReminderText(last.Get("content.0.text").Str) || isCompactReminderText(last.Get("parts.0.text").Str)) {
 		return body, nil
 	}
 	message := map[string]any{"role": "user"}
 	switch promptField {
 	case "input":
 		message["type"] = "message"
-		message["content"] = []map[string]string{{"type": "input_text", "text": compactReminder}}
+		message["content"] = []map[string]string{{"type": "input_text", "text": reminder}}
 	case "contents":
-		message["parts"] = []map[string]string{{"text": compactReminder}}
+		message["parts"] = []map[string]string{{"text": reminder}}
 	default:
-		message["content"] = compactReminder
+		message["content"] = reminder
 	}
 	raw, err := common.Marshal(message)
 	if err != nil {
