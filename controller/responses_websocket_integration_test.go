@@ -104,11 +104,17 @@ func TestResponsesWebSocket_drains_active_session_after_terminal_frame(t *testin
 		require.FailNow(t, "timeout waiting for upstream request")
 	}
 
+	count, _ := relayStreams.snapshot(time.Now())
+	assert.Equal(t, 1, count)
 	BeginResponsesWebSocketDrain()
 	close(release)
 	require.Equal(t, "response.created", gjson.GetBytes(readResponsesWebSocketTestEvent(t, client), "type").String())
 	require.Equal(t, "response.completed", gjson.GetBytes(readResponsesWebSocketTestEvent(t, client), "type").String())
 	require.Equal(t, websocket.CloseServiceRestart, readResponsesWebSocketTestClose(t, client).Code)
+	require.Eventually(t, func() bool {
+		count, _ := relayStreams.snapshot(time.Now())
+		return count == 0
+	}, time.Second, 10*time.Millisecond)
 }
 
 func TestResponsesWebSocket_channel_disable_drains_active_session_after_terminal_frame(t *testing.T) {

@@ -257,23 +257,24 @@ func (s *RiskReviewCacheService) waitForDistributedFlight(ctx context.Context, k
 		if result, found, cacheErr := s.store.Get(ctx, key); cacheErr == nil && found && cacheableRiskReview(result) {
 			return sanitizeRiskReviewResult(result), true, nil
 		}
-		if result, found, resultErr := s.loadDistributedFlightResult(ctx, key); resultErr != nil {
-			return RiskReviewResult{}, false, resultErr
-		} else if found {
-			return result, true, nil
+		// Read the outcome and lock at one instant. A leader may publish and
+		// unlock between separate GET and EXISTS commands.
+		state, err := s.redis.MGet(ctx, riskReviewDistributedResultKey(key),
+			riskReviewDistributedFailureKey(key), riskReviewDistributedLockKey(key)).Result()
+		if err != nil {
+			return RiskReviewResult{}, false, err
 		}
-		failure, failureErr := s.redis.Get(ctx, riskReviewDistributedFailureKey(key)).Result()
-		if failureErr == nil && failure != "" {
+		if raw, ok := state[0].(string); ok {
+			var result RiskReviewResult
+			if err := common.UnmarshalJsonStr(raw, &result); err != nil {
+				return RiskReviewResult{}, false, err
+			}
+			return sanitizeRiskReviewResult(result), true, nil
+		}
+		if state[1] != nil {
 			return RiskReviewResult{}, false, ErrRiskReviewDistributedFlightFailed
 		}
-		if failureErr != nil && !errors.Is(failureErr, redis.Nil) {
-			return RiskReviewResult{}, false, failureErr
-		}
-		locked, lockErr := s.redis.Exists(ctx, riskReviewDistributedLockKey(key)).Result()
-		if lockErr != nil {
-			return RiskReviewResult{}, false, lockErr
-		}
-		if locked == 0 {
+		if state[2] == nil {
 			return RiskReviewResult{}, false, nil
 		}
 		select {
@@ -282,21 +283,6 @@ func (s *RiskReviewCacheService) waitForDistributedFlight(ctx context.Context, k
 		case <-ticker.C:
 		}
 	}
-}
-
-func (s *RiskReviewCacheService) loadDistributedFlightResult(ctx context.Context, key string) (RiskReviewResult, bool, error) {
-	raw, err := s.redis.Get(ctx, riskReviewDistributedResultKey(key)).Bytes()
-	if errors.Is(err, redis.Nil) {
-		return RiskReviewResult{}, false, nil
-	}
-	if err != nil {
-		return RiskReviewResult{}, false, err
-	}
-	var result RiskReviewResult
-	if err := common.Unmarshal(raw, &result); err != nil {
-		return RiskReviewResult{}, false, err
-	}
-	return sanitizeRiskReviewResult(result), true, nil
 }
 
 func (s *RiskReviewCacheService) publishDistributedFlightResult(key string, result RiskReviewResult) error {

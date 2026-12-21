@@ -35,6 +35,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 		pinnedChannel     *model.Channel
 		sessionModel      string
 		active            *responsesWebSocketRequestState
+		endStream         func()
 		activePayload     []byte
 		logicalAttempts   int
 		attemptedChannels map[int]bool
@@ -50,6 +51,9 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 		})
 	}
 	defer func() {
+		if endStream != nil {
+			endStream()
+		}
 		if active != nil && cleanupReason == responsesWebSocketCleanupClientDisconnected {
 			observability.markFailure(responsesWebSocketFailureCode(cleanupReason))
 		}
@@ -76,6 +80,12 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 	clientFrames := startResponsesWebSocketReader(clientConn, sessionCtx.Done(), clientCodec, observability, false)
 
 	for {
+		// End a completed turn before waiting for the next message. A retry
+		// that replaces active keeps the original start time.
+		if active == nil && endStream != nil {
+			endStream()
+			endStream = nil
+		}
 		select {
 		case <-drainCh:
 			drainCh = nil
@@ -176,6 +186,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 					sessionModel = ""
 				}
 				observability.acceptResponseCreate()
+				endStream = relayStreams.start(time.Now())
 				activePayload = append(activePayload[:0], frame.payload...)
 				logicalAttempts = 0
 				attemptedChannels = make(map[int]bool)

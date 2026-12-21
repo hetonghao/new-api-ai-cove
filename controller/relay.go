@@ -277,6 +277,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 	relayInfo.SetRequestPluginIngress(ingressSteps, ingressRecord)
+	if relayInfo.IsStream || relayFormat == types.RelayFormatOpenAIRealtime {
+		defer relayStreams.start(time.Now())()
+	}
 
 	defer func() {
 		recovered := recover()

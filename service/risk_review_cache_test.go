@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -242,67 +243,100 @@ func TestRiskReviewCacheService_Review_coalescesConcurrentSameKey(t *testing.T) 
 	assert.EqualValues(t, 1, calls.Load())
 }
 
-func TestRiskReviewCacheService_Review_coalescesAcrossInstances(t *testing.T) {
-	useRiskModerationMiniRedis(t)
-	leaderStore := newFakeRiskReviewCacheStore()
-	followerStore := newFakeRiskReviewCacheStore()
-	followerCacheChecked := make(chan struct{})
-	followerStore.onGet = func(call int) {
-		if call == 2 {
-			close(followerCacheChecked)
+// Finish the leader after the follower has read the completion signals, before
+// it can act on them. The two instances deliberately have independent caches.
+type afterFlightRead struct {
+	key    string
+	once   sync.Once
+	finish func()
+}
+
+func (h *afterFlightRead) BeforeProcess(ctx context.Context, _ redis.Cmder) (context.Context, error) {
+	return ctx, nil
+}
+func (h *afterFlightRead) BeforeProcessPipeline(ctx context.Context, _ []redis.Cmder) (context.Context, error) {
+	return ctx, nil
+}
+func (h *afterFlightRead) AfterProcessPipeline(context.Context, []redis.Cmder) error { return nil }
+func (h *afterFlightRead) AfterProcess(_ context.Context, cmd redis.Cmder) error {
+	for _, arg := range cmd.Args()[1:] {
+		if arg == h.key {
+			h.once.Do(h.finish)
 		}
 	}
-	leaderService := newRiskReviewCacheServiceWithRedis(leaderStore, "distributed-flight-secret", common.RDB, func() bool { return true })
-	followerService := newRiskReviewCacheServiceWithRedis(followerStore, "distributed-flight-secret", common.RDB, func() bool { return true })
-	providerStarted := make(chan struct{})
-	releaseProvider := make(chan struct{})
-	followerCalled := make(chan struct{}, 1)
-	var calls atomic.Int32
+	return nil
+}
 
-	leaderResult := make(chan RiskReviewOutcome, 1)
-	leaderError := make(chan error, 1)
-	go func() {
-		outcome, err := leaderService.Review(context.Background(), RiskReviewCacheInput{Content: "same text", PolicyVersion: "v1"}, func(context.Context) (RiskReviewResult, error) {
-			calls.Add(1)
-			close(providerStarted)
-			<-releaseProvider
-			return RiskReviewResult{Status: RiskReviewSafe, ProviderID: 7, Usage: RiskReviewUsage{Neurons: 3}}, nil
+func TestRiskReviewCacheService_Review_coalescesAcrossInstances(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		providerErr error
+	}{
+		{"result", nil},
+		{"failure", errors.New("private provider error")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := useRiskModerationMiniRedis(t)
+			client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+			t.Cleanup(func() { _ = client.Close() })
+			leader := newRiskReviewCacheServiceWithRedis(newFakeRiskReviewCacheStore(), "secret", common.RDB, nil)
+			follower := newRiskReviewCacheServiceWithRedis(newFakeRiskReviewCacheStore(), "secret", client, nil)
+			input := RiskReviewCacheInput{Content: "same text", PolicyVersion: "v1"}
+			key, err := follower.CacheKey(input)
+			require.NoError(t, err)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			started, finish, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			var calls atomic.Int32
+			var first RiskReviewOutcome
+			var firstErr error
+			go func() {
+				defer close(done)
+				first, firstErr = leader.Review(ctx, input, func(context.Context) (RiskReviewResult, error) {
+					calls.Add(1)
+					close(started)
+					select {
+					case <-ctx.Done():
+						return RiskReviewResult{}, ctx.Err()
+					case <-finish:
+					}
+					return RiskReviewResult{Status: RiskReviewSafe, ProviderID: 7, Usage: RiskReviewUsage{Neurons: 3}}, tc.providerErr
+				})
+			}()
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			client.AddHook(&afterFlightRead{key: riskReviewDistributedFailureKey(key), finish: func() {
+				close(finish)
+				<-done
+			}})
+			second, secondErr := follower.Review(ctx, input, func(context.Context) (RiskReviewResult, error) {
+				calls.Add(1)
+				return RiskReviewResult{Status: RiskReviewUnsafe}, nil
+			})
+			require.NoError(t, ctx.Err())
+			select {
+			case <-done:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			assert.Equal(t, RiskReviewSourceProvider, first.Source)
+			assert.Equal(t, RiskReviewSourceInflight, second.Source)
+			assert.EqualValues(t, 1, calls.Load())
+			if tc.providerErr != nil {
+				require.ErrorIs(t, firstErr, tc.providerErr)
+				require.ErrorIs(t, secondErr, ErrRiskReviewDistributedFlightFailed)
+				assert.NotErrorIs(t, secondErr, tc.providerErr)
+				assert.Zero(t, second.Result)
+			} else {
+				require.NoError(t, firstErr)
+				require.NoError(t, secondErr)
+				assert.Equal(t, RiskReviewResult{Status: RiskReviewSafe}, second.Result)
+			}
 		})
-		leaderResult <- outcome
-		leaderError <- err
-	}()
-	<-providerStarted
-
-	followerResult := make(chan RiskReviewOutcome, 1)
-	followerError := make(chan error, 1)
-	go func() {
-		outcome, err := followerService.Review(context.Background(), RiskReviewCacheInput{Content: "same text", PolicyVersion: "v1"}, func(context.Context) (RiskReviewResult, error) {
-			followerCalled <- struct{}{}
-			return RiskReviewResult{Status: RiskReviewSafe}, nil
-		})
-		followerResult <- outcome
-		followerError <- err
-	}()
-
-	select {
-	case <-followerCalled:
-		require.Fail(t, "follower called provider while distributed flight was active")
-	case <-followerCacheChecked:
 	}
-	close(releaseProvider)
-
-	leader := <-leaderResult
-	leaderErr := <-leaderError
-	follower := <-followerResult
-	followerErr := <-followerError
-
-	require.NoError(t, leaderErr)
-	require.NoError(t, followerErr)
-	assert.Equal(t, RiskReviewSourceProvider, leader.Source)
-	assert.Equal(t, RiskReviewSourceInflight, follower.Source)
-	assert.EqualValues(t, 1, calls.Load())
-	assert.Zero(t, follower.Result.ProviderID)
-	assert.Zero(t, follower.Result.Usage)
 }
 
 func TestRiskReviewCacheService_Review_sanitizesInflightProviderErrors(t *testing.T) {

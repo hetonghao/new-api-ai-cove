@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +36,26 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestReleaseStreamActivitySnapshot(t *testing.T) {
+	var activity streamActivity
+	file := filepath.Join(t.TempDir(), "streams")
+	now := time.Unix(1234567890, 0)
+	first := activity.start(now.Add(-125 * time.Second))
+	second := activity.start(now.Add(-5 * time.Second))
+	check := func(want string) {
+		t.Helper()
+		require.NoError(t, activity.writeSnapshot(file, now))
+		data, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.Equal(t, want, string(data))
+	}
+	check("1234567890 2 125\n")
+	first()
+	check("1234567890 1 5\n")
+	second()
+	check("1234567890 0 0\n")
+}
 
 func TestRelayKeepAliveDuringImagePreparation(t *testing.T) {
 	settings := operation_setting.GetGeneralSetting()
@@ -91,9 +113,13 @@ func TestRelayKeepAliveDuringImagePreparation(t *testing.T) {
 	default:
 		t.Fatal("the request never reached image preparation")
 	}
+	count, _ := relayStreams.snapshot(time.Now())
+	require.Equal(t, 1, count)
 	releaseOnce.Do(func() { close(releaseImage) })
 	remaining, err := io.ReadAll(reader)
 	require.NoError(t, err)
+	count, _ = relayStreams.snapshot(time.Now())
+	require.Zero(t, count)
 	require.Contains(t, string(remaining), "event: error\n")
 	require.Contains(t, string(remaining), `"type":"error"`)
 	require.Contains(t, string(remaining), "data: ")
