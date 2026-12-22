@@ -44,7 +44,15 @@ func TestTurboCompressionLogIsPerRequest(t *testing.T) {
 		value string
 		count int
 		zstd  bool
-	}{{"v1/changed/20", 20, true}, {"", 0, false}, {"v1/kept", 0, true}, {"v1/changed/0", 0, true}, {"v1/changed/257", 0, false}} {
+	}{
+		{"v1/changed/20", 20, true},
+		{"", 0, false},
+		{"v1/kept", 0, true},
+		{"v1/changed/0", 0, true},
+		{"v1/changed/257", 257, false},
+		{"v1/changed/0257", 0, false},
+		{"v1/changed/-1", 0, false},
+	} {
 		common.SetTurboImageDecision(ctx, []string{row.value})
 		ctx.Set(common.TurboWireZstdKey, row.zstd)
 		other := model.NewLogOther()

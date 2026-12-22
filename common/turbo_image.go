@@ -24,7 +24,7 @@ func SetTurboImageDecision(c *gin.Context, values []string) {
 		if values[0] == TurboImageKept {
 			value = TurboImageKept
 		} else if raw, ok := strings.CutPrefix(values[0], TurboImageChanged); ok {
-			if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 256 && strconv.Itoa(n) == raw {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 && strconv.Itoa(n) == raw {
 				value = TurboImageChanged
 				count = n
 			}
