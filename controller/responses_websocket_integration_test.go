@@ -24,7 +24,7 @@ func TestResponsesWebSocketChannelBodyLimit(t *testing.T) {
 	for _, tc := range []struct {
 		action string
 		size   int
-	}{{"reject", 1048577}, {"remind_compact", 996148}} {
+	}{{"reject", 1048577}, {"remind_compact", 943719}} {
 		t.Run(tc.action, func(t *testing.T) {
 			db := setupResponsesWebSocketHandlerTest(t)
 			up := newResponsesWebSocketTestUpstream(t, func(conn *websocket.Conn) {

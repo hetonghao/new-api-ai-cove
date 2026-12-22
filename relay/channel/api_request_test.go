@@ -94,14 +94,14 @@ func TestUpstreamBodyLimitCompressionReminder(t *testing.T) {
 		size                        int
 		remind, reject              bool
 	}{
-		{"just below 95 percent", "/v1/responses", responses, "", 996147, false, false},
-		{"first byte at 95 percent", "/v1/responses", responses, "", 996148, true, false},
+		{"just below 90 percent", "/v1/responses", responses, "", 943718, false, false},
+		{"first byte at 90 percent", "/v1/responses", responses, "", 943719, true, false},
 		{"chat near cap", "/v1/chat/completions", chat, "", 1048000, true, false},
-		{"string input", "/v1/responses", `{"input":"hi"}`, "", 996148, true, false},
+		{"string input", "/v1/responses", `{"input":"hi"}`, "", 943719, true, false},
 		{"compact uses the reserve", "/v1/responses", responses, "compaction", 1048576, false, false},
 		{"remote compact endpoint", "/v1/responses/compact", responses, "", 1048576, false, false},
 		{"remote compact trigger", "/v1/responses", `{"input":[{"type":"compaction_trigger"}]}`, "", 1048576, false, false},
-		{"previous compact in history", "/v1/responses", `{"input":[{"type":"compaction","encrypted_content":"opaque"},{"role":"user","content":"hi"}]}`, "", 996148, true, false},
+		{"previous compact in history", "/v1/responses", `{"input":[{"type":"compaction","encrypted_content":"opaque"},{"role":"user","content":"hi"}]}`, "", 943719, true, false},
 		{"no room for appended instruction", "/v1/chat/completions", chat, "", 1048575, false, true},
 		{"compact cannot bypass cap", "/v1/responses", responses, "compaction", 1048577, false, true},
 		{"embedding is unchanged", "/v1/embeddings", `{"input":"hi"}`, "", 1048576, false, false},
@@ -155,7 +155,7 @@ func TestUpstreamBodyLimitCompressionReminder(t *testing.T) {
 func TestUpstreamBodyLimitReminderUsesClientAgent(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	service.InitHttpClient()
-	body := `{"input":[{"role":"user","content":"hi"}],"padding":"` + strings.Repeat("x", 996148-len(`{"input":[{"role":"user","content":"hi"}],"padding":""}`)) + `"}`
+	body := `{"input":[{"role":"user","content":"hi"}],"padding":"` + strings.Repeat("x", 943719-len(`{"input":[{"role":"user","content":"hi"}],"padding":""}`)) + `"}`
 	for _, tc := range []struct {
 		name    string
 		headers map[string]string
@@ -186,10 +186,72 @@ func TestUpstreamBodyLimitReminderUsesClientAgent(t *testing.T) {
 			require.NoError(t, err)
 			resp.Body.Close()
 			text := gjson.GetBytes(wire, "input").String()
-			assert.Contains(t, text, "Request body 0.95 MiB of 1 MiB limit (95.0%, over 95% threshold)")
+			assert.Contains(t, text, "Request body 0.9 MiB of 1 MiB limit (90.0%, over 90% threshold)")
 			assert.Contains(t, text, tc.want)
 			if tc.name == "unknown" {
 				assert.NotContains(t, text, "Codex")
+			}
+		})
+	}
+}
+
+func TestUpstreamBodyLimitReminderForDeepSeek(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	service.InitHttpClient()
+	const responses = `{"input":[{"role":"user","content":"hi"}]}`
+	const chat = `{"messages":[{"role":"user","content":"hi"}]}`
+	for _, tc := range []struct {
+		name, path, input, turnKind string
+		size                        int
+		remind, reject              bool
+	}{
+		{"responses near cap", "/v1/responses", responses, "", 943719, true, false},
+		{"chat near cap", "/v1/chat/completions", chat, "", 1048000, true, false},
+		{"below threshold", "/v1/responses", responses, "", 943718, false, false},
+		{"compaction does not remind", "/v1/responses", responses, "compaction", 943719, false, false},
+		{"compact endpoint does not remind", "/v1/responses/compact", responses, "", 943719, false, false},
+		{"over cap still rejects", "/v1/responses", responses, "", 1048577, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := strings.TrimSuffix(tc.input, "}") + `,"padding":"`
+			body := base + strings.Repeat("x", tc.size-len(base)-2) + `"}`
+			var calls atomic.Int32
+			var wire []byte
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var err error
+				wire, err = io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(up.Close)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", tc.path, nil)
+			if tc.turnKind != "" {
+				c.Request.Header.Set("X-Codex-Turn-Metadata", `{"request_kind":"compaction"}`)
+			}
+			info := &relaycommon.RelayInfo{
+				ChannelMeta:     &relaycommon.ChannelMeta{},
+				OriginModelName: "deepseek-v4.1-flash",
+			}
+			info.UpstreamModelName = "deepseek-v4.1-flash"
+			require.NoError(t, common.UnmarshalJsonStr(`{"upstream_body_limit_mib":1,"upstream_body_limit_action":"remind_compact"}`, &info.ChannelSetting))
+			resp, err := DoApiRequest(bodyLimitTestAdaptor{url: up.URL + tc.path}, c, info, strings.NewReader(body))
+			if tc.reject {
+				var apiErr *types.NewAPIError
+				require.ErrorAs(t, err, &apiErr)
+				assert.Equal(t, 413, apiErr.StatusCode)
+				assert.Zero(t, calls.Load())
+				return
+			}
+			require.NoError(t, err)
+			resp.Body.Close()
+			assert.EqualValues(t, 1, calls.Load())
+			if tc.remind {
+				assert.Contains(t, string(wire), "Request body ")
+				assert.NotEqual(t, body, string(wire))
+			} else {
+				assert.Equal(t, body, string(wire))
 			}
 		})
 	}

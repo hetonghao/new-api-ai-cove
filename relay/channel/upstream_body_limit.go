@@ -37,7 +37,7 @@ func prepareUpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, req *http.
 	if adaptor != nil && info.ChannelSetting.UpstreamBodyLimitAction == dto.UpstreamBodyRemind {
 		promptField = compactPromptField(req, adaptor)
 	}
-	if req.ContentLength > 0 && info.BodyLimitEgress == nil && !shouldRemindCompact(c, info, promptField, req.ContentLength, limit) {
+	if req.ContentLength > 0 && info.BodyLimitEgress == nil && !shouldRemindAnyCompact(c, info, promptField, req.ContentLength, limit) {
 		return nil
 	}
 	// Unknown-length readers (including chunked multipart) must be measured
@@ -95,7 +95,7 @@ func compactPromptField(req *http.Request, adaptor Adaptor) string {
 }
 
 func shouldRemindCompact(c *gin.Context, info *relaycommon.RelayInfo, field string, size, limit int64) bool {
-	if field == "" || info.ChannelSetting.UpstreamBodyLimitAction != dto.UpstreamBodyRemind || size < limit-limit/20 {
+	if field == "" || info.ChannelSetting.UpstreamBodyLimitAction != dto.UpstreamBodyRemind || size < compactReminderThreshold(limit) {
 		return false
 	}
 	// A compaction call still carries the old history. Preserve its request and
@@ -106,7 +106,35 @@ func shouldRemindCompact(c *gin.Context, info *relaycommon.RelayInfo, field stri
 	return gjson.Get(c.Request.Header.Get("X-Codex-Turn-Metadata"), "request_kind").Str != "compaction"
 }
 
-const compactReminderPrefix = "Request body "
+// shouldRemindDeepSeekCompact is the DeepSeek-specific equivalent of
+// shouldRemindCompact. DeepSeek keeps its dedicated request normalization and
+// history path, so the generic reminder path above still excludes it; this
+// branch only appends a trailing user message after that path has finished.
+func shouldRemindDeepSeekCompact(c *gin.Context, info *relaycommon.RelayInfo, field string, size, limit int64) bool {
+	if !relaycommon.IsDeepSeekReasoningRelay(info, info.UpstreamModelName) {
+		return false
+	}
+	if field == "" || info.ChannelSetting.UpstreamBodyLimitAction != dto.UpstreamBodyRemind || size < compactReminderThreshold(limit) {
+		return false
+	}
+	if info.RelayMode == relayconstant.RelayModeResponsesCompact {
+		return false
+	}
+	return gjson.Get(c.Request.Header.Get("X-Codex-Turn-Metadata"), "request_kind").Str != "compaction"
+}
+
+func shouldRemindAnyCompact(c *gin.Context, info *relaycommon.RelayInfo, field string, size, limit int64) bool {
+	return shouldRemindCompact(c, info, field, size, limit) || shouldRemindDeepSeekCompact(c, info, field, size, limit)
+}
+
+const (
+	compactReminderPrefix           = "Request body "
+	compactReminderThresholdPercent = 90
+)
+
+func compactReminderThreshold(limit int64) int64 {
+	return limit - limit*(100-compactReminderThresholdPercent)/100
+}
 
 func compactMiB(bytes int64) string {
 	value := strconv.FormatFloat(float64(bytes)/float64(1<<20), 'f', 2, 64)
@@ -138,8 +166,8 @@ func compactAgent(c *gin.Context) (string, string) {
 func compactReminder(c *gin.Context, size, limit int64) string {
 	agent, hint := compactAgent(c)
 	percent := float64(size) * 100 / float64(limit)
-	return fmt.Sprintf("Request body %s MiB of %s MiB limit (%.1f%%, over 95%% threshold). No tools. Briefly ask the user in their language to compact in %s (%s) and state these numbers.",
-		compactMiB(size), compactMiB(limit), percent, agent, hint)
+	return fmt.Sprintf("Request body %s MiB of %s MiB limit (%.1f%%, over %d%% threshold). No tools. Briefly ask the user in their language to compact in %s (%s) and state these numbers.",
+		compactMiB(size), compactMiB(limit), percent, compactReminderThresholdPercent, agent, hint)
 }
 
 func isCompactReminderText(text string) bool {
@@ -158,7 +186,7 @@ func ApplyUpstreamBodyLimit(c *gin.Context, info *relaycommon.RelayInfo, body []
 	if size > limit {
 		return nil, service.UpstreamBodyLimitError(c, info.ChannelSetting.UpstreamBodyLimitMiB)
 	}
-	if shouldRemindCompact(c, info, promptField, size, limit) {
+	if shouldRemindAnyCompact(c, info, promptField, size, limit) {
 		var err error
 		body, err = appendCompactReminder(c, body, promptField, size, limit)
 		if err != nil {

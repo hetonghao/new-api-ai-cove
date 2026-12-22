@@ -151,7 +151,7 @@ export function ChannelUpstreamBodyLimitFields({
             <FormDescription>
               {field.value === 'remind_compact'
                 ? t(
-                    'At 95%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.'
+                    'At 90%, ask the model to suggest compaction in supported chats. If the request or reminder cannot fit, return 413.'
                   )
                 : t(
                     'Requests above the limit return 413 without being sent upstream.'
