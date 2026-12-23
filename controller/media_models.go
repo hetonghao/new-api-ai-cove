@@ -43,11 +43,29 @@ type mediaAvailabilityWire struct {
 }
 
 type mediaCatalogItem struct {
-	ID            string                          `json:"id"`
-	Type          string                          `json:"type"`
-	Operations    map[string]model.MediaOperation `json:"operations"`
-	Availability  mediaAvailabilityWire           `json:"availability"`
-	SelectionHint string                          `json:"selection_hint,omitempty"`
+	ID            string                           `json:"id"`
+	Type          string                           `json:"type"`
+	Operations    map[string]mediaCatalogOperation `json:"operations"`
+	Availability  mediaAvailabilityWire            `json:"availability"`
+	SelectionHint string                           `json:"selection_hint,omitempty"`
+}
+
+// Catalog hints describe a request the client can encode. They do not change
+// the persisted admin policy, channel filters or upstream validation.
+type mediaCatalogOperation struct {
+	Protocol   string                           `json:"protocol"`
+	Path       string                           `json:"path"`
+	Source     string                           `json:"source"`
+	Validation string                           `json:"validation"`
+	Parameters map[string]mediaCatalogParameter `json:"parameters"`
+	Reference  model.MediaReference             `json:"reference"`
+}
+
+type mediaCatalogParameter struct {
+	Type     string   `json:"type"`
+	Examples []string `json:"examples,omitempty"`
+	Minimum  *int     `json:"minimum,omitempty"`
+	Maximum  *int     `json:"maximum,omitempty"`
 }
 
 type mediaDefaultEntry struct {
@@ -60,12 +78,14 @@ type mediaPolicyUpdateRequest struct {
 	Policy          json.RawMessage `json:"policy"`
 }
 
-var mediaPresetGeminiImageIDs = map[string]bool{
-	"gemini-2.5-flash-image":         true,
-	"gemini-3-pro-image":             true,
-	"gemini-3-pro-image-preview":     true,
-	"gemini-3.1-flash-image":         true,
-	"gemini-3.1-flash-image-preview": true,
+// Recommended input counts from Google's image generation guide. In
+// particular, three is a quality recommendation for 2.5, not a relay limit.
+var mediaGeminiReferenceCounts = map[string]int{
+	"gemini-2.5-flash-image":         3,
+	"gemini-3-pro-image":             14,
+	"gemini-3-pro-image-preview":     14,
+	"gemini-3.1-flash-image":         14,
+	"gemini-3.1-flash-image-preview": 14,
 }
 
 var mediaGeminiAspectRatio = model.MediaParameter{
@@ -80,32 +100,82 @@ var mediaGeminiResolution = model.MediaParameter{
 
 var mediaGPTImageSize = model.MediaParameter{
 	Type: "string",
-	Enum: []string{"auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152", "3840x2160", "2160x3840"},
-}
-
-var mediaGPTImageQualities = map[string][]string{
-	"gpt-image-2":            {"auto", "low", "medium", "high"},
-	"gpt-image-2.5-flare":    {"auto", "low", "medium", "high", "xhigh", "max"},
-	"gpt-image-2.5-sunburst": {"auto", "low", "medium", "high", "xhigh", "max"},
+	Enum: []string{"auto", "1024x1024", "1536x1024", "1024x1536", "1600x1600", "2048x2048", "2048x1152", "3840x2160", "2160x3840"},
 }
 
 func mediaOpenAIImageParameters(id string) map[string]model.MediaParameter {
-	qualities, ok := mediaGPTImageQualities[id]
-	if !ok {
+	// Match dated snapshots without treating vendor suffixes as a model ID.
+	if dash := len(id) - len(time.DateOnly) - 1; dash > 0 && id[dash] == '-' {
+		if _, err := time.Parse(time.DateOnly, id[dash+1:]); err == nil {
+			id = id[:dash]
+		}
+	}
+	sizes := mediaGPTImageSize
+	qualities := []string{"auto", "low", "medium", "high"}
+	switch id {
+	case "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5":
+		sizes.Enum = []string{"auto", "1024x1024", "1536x1024", "1024x1536"}
+	case "gpt-image-2":
+	case "gpt-image-2.5", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst",
+		"gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst":
+		qualities = append(qualities, "xhigh", "max")
+	default:
 		return map[string]model.MediaParameter{}
 	}
 	return map[string]model.MediaParameter{
-		"size":    mediaGPTImageSize,
+		"size":    sizes,
 		"quality": {Type: "string", Enum: qualities},
 	}
 }
 
-func mediaNoReference() model.MediaReference {
-	return model.MediaReference{Input: "none", MaxImages: 0}
+func catalogOperation(op model.MediaOperation, imageAdapter int) *mediaCatalogOperation {
+	result := mediaCatalogOperation{
+		Protocol: op.Protocol, Path: op.Path, Reference: op.Reference,
+		Validation: "upstream", Source: "protocol",
+		Parameters: make(map[string]mediaCatalogParameter, len(op.Parameters)),
+	}
+	for name, rule := range op.Parameters {
+		result.Parameters[name] = mediaCatalogParameter{
+			Type: rule.Type, Examples: rule.Enum, Minimum: rule.Minimum, Maximum: rule.Maximum,
+		}
+	}
+	if op.Protocol == "gemini_generate_content" {
+		result.Source = "model"
+	}
+	if op.Protocol == "openai_images" {
+		if len(op.Parameters["quality"].Enum) > 0 {
+			result.Source = "model"
+		}
+		for _, name := range []string{"size", "quality", "background", "moderation", "complexity", "style", "output_format"} {
+			if _, present := result.Parameters[name]; !present {
+				result.Parameters[name] = mediaCatalogParameter{Type: "string"}
+			}
+		}
+		if op.Reference.Input != "none" {
+			result.Parameters["input_fidelity"] = mediaCatalogParameter{Type: "string"}
+		}
+		if _, present := result.Parameters["n"]; !present {
+			minN, maxN := 1, 10
+			result.Parameters["n"] = mediaCatalogParameter{Type: "integer", Minimum: &minN, Maximum: &maxN}
+		}
+		// These adapters translate only a subset of the Images request. Never
+		// advertise fields that would be silently lost on a possible route.
+		if imageAdapter != 0 {
+			result.Source = "adapter"
+			for name := range result.Parameters {
+				if name == "n" || name == "response_format" ||
+					(imageAdapter == constant.ChannelTypeGemini && (name == "size" || name == "quality")) {
+					continue
+				}
+				delete(result.Parameters, name)
+			}
+		}
+	}
+	return &result
 }
 
-func mediaInlineReference() model.MediaReference {
-	return model.MediaReference{Input: "inline", MaxImages: 1}
+func mediaNoReference() model.MediaReference {
+	return model.MediaReference{Input: "none", MaxImages: 0}
 }
 
 func mediaGeminiParameters(id string) map[string]model.MediaParameter {
@@ -129,7 +199,7 @@ func mediaVideoParameters() map[string]model.MediaParameter {
 }
 
 func mediaPresetProfile(id string, endpoints map[string]bool, generation *jsplugin.RoutingGeneration) (model.MediaModelProfile, bool) {
-	if mediaPresetGeminiImageIDs[id] && endpoints[string(constant.EndpointTypeGemini)] {
+	if refs, known := mediaGeminiReferenceCounts[id]; known && endpoints[string(constant.EndpointTypeGemini)] {
 		parameters := mediaGeminiParameters(id)
 		return model.MediaModelProfile{
 			ID:   id,
@@ -145,7 +215,7 @@ func mediaPresetProfile(id string, endpoints map[string]bool, generation *jsplug
 					Protocol:   "gemini_generate_content",
 					Path:       "/v1beta/models/{model}:generateContent",
 					Parameters: parameters,
-					Reference:  mediaInlineReference(),
+					Reference:  model.MediaReference{Input: "inline", MaxImages: refs},
 				},
 			},
 		}, true
@@ -188,7 +258,7 @@ func mediaPresetProfile(id string, endpoints map[string]bool, generation *jsplug
 					Protocol:   "openai_images",
 					Path:       "/v1/images/edits",
 					Parameters: parameters,
-					Reference:  mediaInlineReference(),
+					Reference:  model.MediaReference{Input: "inline", MaxImages: 16},
 				},
 			},
 		}, true
@@ -490,19 +560,19 @@ func MediaModels(c *gin.Context) {
 				continue
 			}
 		}
-		operations := make(map[string]model.MediaOperation, len(profile.Operations))
+		operations := make(map[string]mediaCatalogOperation, len(profile.Operations))
 		var opErr error
 		for operationName, op := range profile.Operations {
 			if operation != "" && operationName != operation {
 				continue
 			}
-			supported, err := mediaOperationAvailable(generation, constraints, groups.ownerGroups, profile, operationName, op, acceptUnset)
+			available, err := availableMediaOperation(generation, constraints, groups.ownerGroups, profile, operationName, op, acceptUnset)
 			if err != nil {
 				opErr = err
 				break
 			}
-			if supported {
-				operations[operationName] = op
+			if available != nil {
+				operations[operationName] = *available
 			}
 		}
 		if opErr != nil {
@@ -593,13 +663,13 @@ func mediaAcceptUnsetModels(c *gin.Context) (bool, error) {
 	return userSettings.AcceptUnsetRatioModel, nil
 }
 
-func mediaOperationAvailable(generation *jsplugin.RoutingGeneration, constraints *hostdto.ChannelConstraints, groups []string, profile model.MediaModelProfile, operationName string, op model.MediaOperation, acceptUnset bool) (bool, error) {
+func availableMediaOperation(generation *jsplugin.RoutingGeneration, constraints *hostdto.ChannelConstraints, groups []string, profile model.MediaModelProfile, operationName string, op model.MediaOperation, acceptUnset bool) (*mediaCatalogOperation, error) {
 	if op.Protocol == "openai_video" && !jsplugin.DefaultRegistry.Enabled() {
-		return false, nil
+		return nil, nil
 	}
 	candidates, err := model.GetMediaModelChannels(groups, profile.ID, constraints)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	opPath := op.Path
 	if strings.Contains(opPath, "{model}") {
@@ -623,21 +693,39 @@ func mediaOperationAvailable(generation *jsplugin.RoutingGeneration, constraints
 		}
 		filters = append(filters, identity)
 	}
+	var imageTarget string
+	var imageAdapter int
 	eligible := 0
 	for _, channel := range candidates {
 		if satisfied, _ := model.ChannelSatisfiesFilters(channel, profile.ID, filters); !satisfied {
 			continue
 		}
 		boundPlugin, supported := mediaChannelSupportsOperation(generation, bindings, channel, profile, operationName, op)
-		if !supported {
-			return false, nil
+		if !supported || !mediaChannelBillingOK(boundPlugin, profile.ID, mappedModel, acceptUnset) {
+			return nil, nil
 		}
-		if !mediaChannelBillingOK(boundPlugin, profile.ID, mappedModel, acceptUnset) {
-			return false, nil
+		if op.Protocol == "openai_images" {
+			target := model.MappedUpstreamModel(channel, profile.ID)
+			if eligible == 0 {
+				imageTarget = target
+			} else if imageTarget != target {
+				imageTarget = ""
+			}
+			if channel.Type == constant.ChannelTypeXai || (channel.Type == constant.ChannelTypeGemini && imageAdapter == 0) {
+				imageAdapter = channel.Type
+			}
 		}
 		eligible++
 	}
-	return eligible > 0, nil
+	if eligible == 0 {
+		return nil, nil
+	}
+	// Aliases can map to different providers for different tokens. Only use
+	// model-specific examples when the eligible routes agree on the target.
+	if op.Protocol == "openai_images" && profile.ID != imageTarget {
+		op.Parameters = mediaOpenAIImageParameters(imageTarget)
+	}
+	return catalogOperation(op, imageAdapter), nil
 }
 
 func mediaVideoBindings(generation *jsplugin.RoutingGeneration, protocol string, modelName string) (string, []jsplugin.ProtocolBinding) {
@@ -674,15 +762,7 @@ func mediaChannelSupportsOperation(generation *jsplugin.RoutingGeneration, bindi
 			mapped := model.MappedUpstreamModel(channel, profile.ID)
 			return nil, strings.HasPrefix(mapped, "imagen")
 		case constant.ChannelTypeXai:
-			if operationName != "text_to_image" {
-				return nil, false
-			}
-			for param := range op.Parameters {
-				if param != "n" && param != "response_format" {
-					return nil, false
-				}
-			}
-			return nil, true
+			return nil, operationName == "text_to_image"
 		default:
 			return nil, false
 		}

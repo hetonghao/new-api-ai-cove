@@ -690,7 +690,9 @@ func TestMediaModelsCatalogProtocolRules(t *testing.T) {
 	context, recorder := newMediaCatalogContext(t, user.Id, "")
 	MediaModels(context)
 	payload := gjson.Parse(recorder.Body.String())
-	assert.Equal(t, float64(0), payload.Get("data.#").Float(), "xai text_to_image accepts only n/response_format parameters")
+	require.Equal(t, int64(1), payload.Get("data.#").Int(), "a size suggestion cannot hide a routable text-to-image operation")
+	assert.False(t, payload.Get("data.0.operations.text_to_image.parameters.size").Exists())
+	assert.True(t, payload.Get("data.0.operations.text_to_image.parameters.n").Exists())
 
 	policy.Models[0].Operations["text_to_image"] = model.MediaOperation{
 		Protocol: "openai_images",
@@ -712,6 +714,8 @@ func TestMediaModelsCatalogProtocolRules(t *testing.T) {
 	require.Equal(t, float64(1), payload.Get("data.#").Float())
 	assert.True(t, payload.Get("data.0.operations.text_to_image").Exists())
 	assert.False(t, payload.Get("data.0.operations.image_to_image").Exists(), "xai does not serve image edits")
+	assert.Equal(t, "adapter", payload.Get("data.0.operations.text_to_image.source").String())
+	assert.False(t, payload.Get("data.0.operations.text_to_image.parameters.size").Exists())
 }
 
 func TestMediaModelsCatalogGeminiImagenMapping(t *testing.T) {
@@ -729,6 +733,8 @@ func TestMediaModelsCatalogGeminiImagenMapping(t *testing.T) {
 	require.Equal(t, float64(1), payload.Get("data.#").Float())
 	assert.True(t, payload.Get("data.0.operations.text_to_image").Exists())
 	assert.False(t, payload.Get("data.0.operations.image_to_image").Exists(), "gemini openai_images only serves text_to_image")
+	assert.True(t, payload.Get("data.0.operations.text_to_image.parameters.size").Exists())
+	assert.False(t, payload.Get("data.0.operations.text_to_image.parameters.background").Exists())
 
 	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", channel.Id).Update("model_mapping", `{"media-img-1":"gemini-2.0-flash"}`).Error)
 	context, recorder = newMediaCatalogContext(t, user.Id, "?type=image")
@@ -1022,6 +1028,95 @@ func TestMediaModelsCatalogAcceptsEndpointTypeArrays(t *testing.T) {
 	assert.True(t, payload.Get("data.policy.models.0.operations.image_to_image").Exists())
 }
 
+func TestMediaModelsCatalogGPTImageEdits(t *testing.T) {
+	db := setupMediaModelsTestDB(t)
+	withSelfUseModeEnabled(t)
+	user := seedMediaUser(t, db, 7072, "default")
+	ids := []string{
+		"gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2", "gpt-image-2-2026-04-21",
+		"gpt-image-2.5-sunburst", "gpt-image-2.5-flare", "gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
+	}
+	for _, id := range ids {
+		seedMediaOrdinaryModel(t, db, id, `{"image-generation":"/v1/images/generations"}`)
+	}
+	seedMediaChannel(t, db, &model.Channel{Id: 7272, Type: constant.ChannelTypeOpenAI, Name: "images", Key: "k"}, "default", ids...)
+	context, recorder := newMediaCatalogContext(t, user.Id, "?operation=image_to_image")
+	MediaModels(context)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	items := gjson.Get(recorder.Body.String(), "data").Array()
+	require.Len(t, items, len(ids))
+	for _, item := range items {
+		edits := item.Get("operations.image_to_image")
+		assert.Equal(t, "/v1/images/edits", edits.Get("path").String())
+		assert.Equal(t, "inline", edits.Get("reference.input").String())
+		assert.Equal(t, "model", edits.Get("source").String(), item.Get("id").String())
+		assert.Equal(t, int64(16), edits.Get("reference.max_images").Int(), item.Get("id").String())
+	}
+}
+
+func TestMediaModelsCatalogPublishesProtocolHintsWithoutClosingValues(t *testing.T) {
+	db := setupMediaModelsTestDB(t)
+	withSelfUseModeEnabled(t)
+	user := seedMediaUser(t, db, 7073, "default")
+	ids := []string{"gpt-image-2", "gpt-image-2.6", "gpt-image-2-2k", "gpt-image-2-4k", "custom-image"}
+	for _, id := range ids {
+		seedMediaOrdinaryModel(t, db, id, `{"image-generation":"/v1/images/generations"}`)
+	}
+	seedMediaChannel(t, db, &model.Channel{Id: 7273, Type: constant.ChannelTypeOpenAI, Name: "images", Key: "k"}, "default", ids...)
+	context, recorder := newMediaCatalogContext(t, user.Id, "?type=image")
+	MediaModels(context)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	items := gjson.Get(recorder.Body.String(), "data").Array()
+	require.Len(t, items, len(ids))
+	for _, item := range items {
+		id := item.Get("id").String()
+		for _, name := range []string{"text_to_image", "image_to_image"} {
+			op := item.Get("operations." + name)
+			require.Equal(t, "upstream", op.Get("validation").String(), id)
+			for _, param := range []string{"size", "quality", "output_format", "background"} {
+				assert.Equalf(t, "string", op.Get("parameters."+param+".type").String(), "%s %s", id, param)
+				assert.False(t, op.Get("parameters."+param+".enum").Exists())
+			}
+			assert.Equal(t, "integer", op.Get("parameters.n.type").String())
+			assert.Equal(t, name == "image_to_image", op.Get("parameters.input_fidelity").Exists())
+			if id == "gpt-image-2.6" {
+				assert.Contains(t, op.Get("parameters.size.examples").Raw, "1600x1600")
+				assert.Contains(t, op.Get("parameters.quality.examples").Raw, "xhigh")
+			}
+			if id == "custom-image" || id == "gpt-image-2-2k" || id == "gpt-image-2-4k" {
+				assert.Equal(t, "protocol", op.Get("source").String())
+				assert.False(t, op.Get("parameters.quality.examples").Exists())
+			}
+		}
+	}
+}
+
+func TestMediaModelsCatalogUsesOnlyConsistentMappedImageHints(t *testing.T) {
+	db := setupMediaModelsTestDB(t)
+	withSelfUseModeEnabled(t)
+	user := seedMediaUser(t, db, 7074, "default")
+	seedMediaOrdinaryModel(t, db, "studio", `{"image-generation":"/v1/images/generations"}`)
+	mapping := `{"studio":"gpt-image-2.6"}`
+	seedMediaChannel(t, db, &model.Channel{Id: 7274, Type: constant.ChannelTypeOpenAI, Name: "one", Key: "k", ModelMapping: &mapping}, "default", "studio")
+	read := func() gjson.Result {
+		context, recorder := newMediaCatalogContext(t, user.Id, "?operation=image_to_image")
+		MediaModels(context)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		assert.NotContains(t, recorder.Body.String(), "gpt-image-2.6")
+		assert.NotContains(t, recorder.Body.String(), "private-model")
+		return gjson.Get(recorder.Body.String(), "data.0.operations.image_to_image")
+	}
+	op := read()
+	assert.Equal(t, "model", op.Get("source").String())
+	assert.Contains(t, op.Get("parameters.quality.examples").Raw, "xhigh")
+	other := `{"studio":"private-model"}`
+	seedMediaChannel(t, db, &model.Channel{Id: 7275, Type: constant.ChannelTypeOpenAI, Name: "two", Key: "k", ModelMapping: &other}, "default", "studio")
+	op = read()
+	assert.Equal(t, "protocol", op.Get("source").String())
+	assert.False(t, op.Get("parameters.quality.examples").Exists())
+	assert.Equal(t, "string", op.Get("parameters.quality.type").String())
+}
+
 func TestMediaModelsCatalogPresetRecognition(t *testing.T) {
 	db := setupMediaModelsTestDB(t)
 	withSelfUseModeEnabled(t)
@@ -1054,12 +1149,15 @@ func TestMediaModelsCatalogPresetRecognition(t *testing.T) {
 	require.True(t, pro.Exists())
 	assert.Equal(t, "image", pro.Get("type").String())
 	assert.Equal(t, "gemini_generate_content", pro.Get("operations.text_to_image.protocol").String())
-	assert.Contains(t, pro.Get("operations.text_to_image.parameters.resolution.enum").Raw, `"4K"`)
-	assert.Contains(t, pro.Get("operations.text_to_image.parameters.aspect_ratio.enum").Raw, "16:9")
+	assert.Contains(t, pro.Get("operations.text_to_image.parameters.resolution.examples").Raw, `"4K"`)
+	assert.Contains(t, pro.Get("operations.text_to_image.parameters.aspect_ratio.examples").Raw, "16:9")
 	assert.Equal(t, "inline", pro.Get("operations.image_to_image.reference.input").String())
-	assert.Equal(t, float64(1), pro.Get("operations.image_to_image.reference.max_images").Float())
+	assert.Equal(t, int64(14), pro.Get("operations.image_to_image.reference.max_images").Int())
+	assert.Equal(t, "upstream", pro.Get("operations.image_to_image.validation").String())
+	assert.Equal(t, "model", pro.Get("operations.image_to_image.source").String())
 	flash := byID["gemini-2.5-flash-image"]
 	require.True(t, flash.Exists())
+	assert.Equal(t, int64(3), flash.Get("operations.image_to_image.reference.max_images").Int())
 	assert.True(t, flash.Get("operations.text_to_image.parameters.aspect_ratio").Exists())
 	assert.False(t, flash.Get("operations.text_to_image.parameters.resolution").Exists())
 }
@@ -1161,7 +1259,7 @@ func TestMediaPresetProfilesAreValid(t *testing.T) {
 	}))
 	assert.Equal(t, "/v1/images/edits", gpt2.Operations["image_to_image"].Path)
 	assert.Equal(t, "/v1/images/generations", gpt2.Operations["text_to_image"].Path)
-	gptSizes := []string{"auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152", "3840x2160", "2160x3840"}
+	gptSizes := []string{"auto", "1024x1024", "1536x1024", "1024x1536", "1600x1600", "2048x2048", "2048x1152", "3840x2160", "2160x3840"}
 	for _, opName := range []string{"text_to_image", "image_to_image"} {
 		params := gpt2.Operations[opName].Parameters
 		assert.Equal(t, gptSizes, params["size"].Enum, opName)
@@ -1176,11 +1274,9 @@ func TestMediaPresetProfilesAreValid(t *testing.T) {
 			assert.Equal(t, []string{"auto", "low", "medium", "high", "xhigh", "max"}, params["quality"].Enum, id)
 		}
 	}
-	for _, id := range []string{"gpt-image-1.5", "gpt-image-2-4k"} {
-		profile, ok := mediaPresetProfile(id, map[string]bool{"image-generation": true}, nil)
-		require.True(t, ok, id)
-		assert.Empty(t, profile.Operations["text_to_image"].Parameters, id)
-	}
+	alias, ok := mediaPresetProfile("gpt-image-2-4k", map[string]bool{"image-generation": true}, nil)
+	require.True(t, ok)
+	assert.Empty(t, alias.Operations["text_to_image"].Parameters)
 	opaque := profiles[0]
 	assert.Equal(t, "/v1/images/edits", opaque.Operations["image_to_image"].Path, "any image model defaults to image edits")
 	assert.Empty(t, opaque.Operations["text_to_image"].Parameters)
@@ -1200,7 +1296,7 @@ func TestMediaPresetProfilesAreValid(t *testing.T) {
 		assert.Equal(t, []string{"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"}, params["aspect_ratio"].Enum, opName)
 		assert.Equal(t, []string{"480p", "720p"}, params["resolution"].Enum, opName)
 	}
-	_, ok := mediaPresetProfile("gemini-unknown-image", map[string]bool{"gemini": true}, nil)
+	_, ok = mediaPresetProfile("gemini-unknown-image", map[string]bool{"gemini": true}, nil)
 	assert.False(t, ok)
 	_, ok = mediaPresetProfile("chat-model", map[string]bool{"openai": true}, nil)
 	assert.False(t, ok)
