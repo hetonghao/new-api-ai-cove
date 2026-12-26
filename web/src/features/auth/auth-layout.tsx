@@ -25,10 +25,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { useTranslation } from 'react-i18next'
+import { Pause, Play } from 'lucide-react'
+import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 import { FloatingLines } from '@/components/backgrounds/floating-lines'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
 
@@ -71,10 +75,10 @@ const AUTH_MARQUEE_LABELS = [
   },
   { label: 'Claude Code', Icon: ClaudeCode.Color },
   { label: 'Gemini CLI', Icon: Gemini.Color },
-  { label: 'antigravity', Icon: Antigravity.Color },
+  { label: 'Antigravity', Icon: Antigravity.Color },
   { label: 'Cherry Studio', Icon: CherryStudio.Color },
   {
-    label: 'Opencode',
+    label: 'OpenCode',
     Icon: OpenCode,
     iconClassName: 'ai-cove-auth-proof-icon-opencode',
   },
@@ -85,7 +89,6 @@ const AUTH_MARQUEE_LABELS = [
   },
   { label: 'Better value' },
 ] satisfies AuthMarqueeLabel[]
-const AUTH_MARQUEE_CYCLES = [0, 1]
 const AUTH_FLOATING_WAVES: Array<'top' | 'middle' | 'bottom'> = ['middle']
 const AUTH_LINE_GRADIENT = ['#1a9fd3', '#7d95b7', '#6a6a6a']
 
@@ -94,7 +97,12 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
   const { systemName, logo, loading } = useSystemConfig()
   const isHomeVariant = variant === 'home'
   const displayName = isHomeVariant ? 'AI Cove' : systemName
-  const [oneApiSitePrefix, oneApiSiteSuffix] = t('One API site').split('API')
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [motionEnabled, setMotionEnabled] = useState(true)
+  const animated = motionEnabled && !reducedMotion
+  const motionLabel = animated
+    ? t('Turn off animations')
+    : t('Turn on animations')
 
   return (
     <div
@@ -103,10 +111,10 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
         isHomeVariant && 'ai-cove-auth-shell'
       )}
     >
-      {isHomeVariant && (
+      {isHomeVariant && animated && (
         <div className='ai-cove-auth-atmosphere' aria-hidden='true'>
           <FloatingLines
-            animationSpeed={3}
+            animationSpeed={0.6}
             bendRadius={8}
             bendStrength={-2}
             className='ai-cove-auth-floating-field'
@@ -133,7 +141,9 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
           ) : (
             <img
               src={logo}
-              alt={t('Logo')}
+              alt={isHomeVariant ? '' : t('Logo')}
+              width={32}
+              height={32}
               className={cn(
                 'h-8 w-8 object-cover',
                 isHomeVariant ? 'rounded-xl' : 'rounded-full'
@@ -147,11 +157,29 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
           <h1 className='text-xl font-medium'>{displayName}</h1>
         )}
       </Link>
-      <div
-        className={cn(
-          'container flex items-center pt-16 sm:pt-0',
-          isHomeVariant && 'ai-cove-auth-stage'
-        )}
+      {isHomeVariant && !reducedMotion && (
+        <Button
+          type='button'
+          variant='ghost'
+          size='icon'
+          className='ai-cove-auth-motion'
+          aria-label={motionLabel}
+          title={motionLabel}
+          onClick={() => setMotionEnabled((enabled) => !enabled)}
+        >
+          {animated ? (
+            <Pause aria-hidden='true' />
+          ) : (
+            <Play aria-hidden='true' />
+          )}
+        </Button>
+      )}
+      <main
+        className={
+          isHomeVariant
+            ? 'ai-cove-auth-stage'
+            : 'container flex items-center pt-16 sm:pt-0'
+        }
       >
         {isHomeVariant && (
           <aside className='ai-cove-auth-story' aria-label='AI Cove'>
@@ -159,44 +187,42 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
               {t('Unified API Gateway')}
             </div>
             <h2>
-              <span className='ai-cove-auth-title-line'>
-                {oneApiSitePrefix}
-                <span className='ai-cove-auth-title-api'>{t('API')}</span>
-                {oneApiSiteSuffix}
-              </span>
-              <span className='ai-cove-auth-title-line'>
-                {t('connects all')}
-              </span>
-              <span className='ai-cove-auth-title-line ai-cove-auth-title-accent'>
-                {t('frontier AI models')}
-              </span>
+              <Trans
+                i18nKey='One API endpoint for frontier AI models'
+                components={{
+                  lead: <span className='ai-cove-auth-title-line' />,
+                  models: <span className='ai-cove-auth-title-accent' />,
+                }}
+              />
             </h2>
-            <p>
-              {t('Built for AI applications, global developers, and teams')}
-            </p>
-            <div className='ai-cove-auth-proof' aria-hidden='true'>
-              {AUTH_MARQUEE_CYCLES.map((cycle) => (
+            <p>{t('Manage API keys, track usage, and check your balance.')}</p>
+            <div
+              className='ai-cove-auth-proof'
+              data-animated={animated}
+              aria-hidden='true'
+            >
+              {(animated ? [0, 1] : [0]).map((cycle) => (
                 <div className='ai-cove-auth-proof-track' key={cycle}>
                   {AUTH_MARQUEE_LABELS.map(({ label, Icon, iconClassName }) => (
                     <span
-                      className={cn(
-                        'ai-cove-auth-proof-pill',
-                        Icon && 'ai-cove-auth-proof-pill-with-icon',
-                        label === 'Better value' && 'home-cjk-nowrap'
-                      )}
+                      className='ai-cove-auth-proof-item'
                       key={`${cycle}-${label}`}
                     >
-                      {Icon && (
-                        <span
-                          className={cn(
-                            'ai-cove-auth-proof-icon',
-                            iconClassName
-                          )}
-                        >
-                          <Icon size={14} aria-hidden='true' />
-                        </span>
+                      {Icon ? (
+                        <>
+                          <span
+                            className={cn(
+                              'ai-cove-auth-proof-icon',
+                              iconClassName
+                            )}
+                          >
+                            <Icon size={18} aria-hidden='true' />
+                          </span>
+                          {label}
+                        </>
+                      ) : (
+                        <span>{t(label)}</span>
                       )}
-                      {t(label)}
                     </span>
                   ))}
                 </div>
@@ -205,14 +231,15 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
           </aside>
         )}
         <div
-          className={cn(
-            'mx-auto flex w-full flex-col justify-center space-y-2 px-4 py-8 sm:w-[480px] sm:p-8',
-            isHomeVariant && 'ai-cove-auth-card'
-          )}
+          className={
+            isHomeVariant
+              ? 'ai-cove-auth-card'
+              : 'mx-auto flex w-full flex-col justify-center space-y-2 px-4 py-8 sm:w-[480px] sm:p-8'
+          }
         >
           {children}
         </div>
-      </div>
+      </main>
     </div>
   )
 }

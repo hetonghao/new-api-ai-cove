@@ -134,10 +134,7 @@ test('auth card avoids subpixel pointer-follow translate and releases its entran
   )
 })
 
-test('interactive calls to action keep their floating motion', () => {
-  // Given the landing and auth call-to-action styles
-  // When the controls are idle
-  // Then the original floating motion and interaction feedback remain.
+test('landing actions float while form submit targets stay still until interaction', () => {
   const headerAuthRule = styles.match(
     /\.ai-cove-landing-header \.public-header-auth-button,[\s\S]*?\.public-header-mobile-auth-button\s*\{([\s\S]*?)\}/
   )?.[1]
@@ -152,7 +149,7 @@ test('interactive calls to action keep their floating motion', () => {
 
   assert.match(headerAuthRule, /animation:\s*homeButtonFloat 5\.8s/)
   assert.match(homeButtonRule, /animation:\s*homeButtonFloat 5\.4s/)
-  assert.match(authSubmitRule, /animation:\s*homeButtonFloat 5\.6s/)
+  assert.doesNotMatch(authSubmitRule, /animation(?:-name)?:/)
   assert.match(styles, /@keyframes homeButtonFloat/)
 
   assert.match(

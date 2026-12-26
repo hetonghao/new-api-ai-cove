@@ -32,18 +32,16 @@ export function SignIn() {
 
   return (
     <AuthLayout variant='home'>
-      <div className='ai-cove-auth-content w-full space-y-8'>
-        <div className='ai-cove-auth-heading space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Sign in')}
-          </h2>
+      <div className='ai-cove-auth-content w-full space-y-6'>
+        <div className='ai-cove-auth-heading space-y-1'>
+          <h2>{t('Log in to {{name}}', { name: 'AI Cove' })}</h2>
           {!status?.self_use_mode_enabled &&
             status?.register_enabled !== false && (
-              <p className='text-muted-foreground text-left text-sm sm:text-base'>
+              <p className='text-sm'>
                 {t("Don't have an account?")}{' '}
                 <Link
                   to='/sign-up'
-                  className='hover:text-primary font-medium underline underline-offset-4'
+                  className='-my-2 inline-flex min-h-11 min-w-11 items-center font-semibold'
                 >
                   {t('Sign up')}
                 </Link>

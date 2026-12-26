@@ -162,7 +162,7 @@ export function SignUpForm({
       guardPrimarySubmitAction({
         requiresLegalConsent,
         agreedToLegal,
-        onBlocked: message => {
+        onBlocked: (message) => {
           toast.error(message)
         },
       }).intercepted
@@ -300,7 +300,7 @@ export function SignUpForm({
               <FormLabel>{t('Password')}</FormLabel>
               <FormControl describedBy='sign-up-password-strength'>
                 <PasswordInput
-                  placeholder={t('Enter password (8–128 characters)')}
+                  placeholder={t('Enter password')}
                   autoComplete='new-password'
                   {...field}
                 />
