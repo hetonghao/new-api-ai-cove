@@ -2665,8 +2665,7 @@ For commercial licensing, please contact support@quantumnous.com
   animation: authProofMarquee 42s linear infinite;
 }
 
-.ai-cove-auth-proof:hover .ai-cove-auth-proof-track,
-.ai-cove-auth-stage:focus-within .ai-cove-auth-proof-track {
+.ai-cove-auth-proof:hover .ai-cove-auth-proof-track {
   animation-play-state: paused;
 }
 

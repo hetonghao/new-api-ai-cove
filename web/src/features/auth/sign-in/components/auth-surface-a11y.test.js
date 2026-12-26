@@ -117,6 +117,20 @@ test('password visibility control is keyboard reachable and localized', () => {
   }
 })
 
+test('the auth marquee pauses on hover but keeps moving during form focus', () => {
+  const pauseRules = styles
+    .split('}')
+    .filter(
+      (rule) =>
+        rule.includes('.ai-cove-auth-proof-track') &&
+        /animation-play-state:\s*paused/.test(rule)
+    )
+    .join('\n')
+
+  assert.match(pauseRules, /\.ai-cove-auth-proof:hover/)
+  assert.doesNotMatch(pauseRules, /:focus-within/)
+})
+
 test('auth controls are visible on the first frame with one short card entrance', () => {
   // Given motion is allowed
   // When the auth page first paints
