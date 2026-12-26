@@ -60,6 +60,26 @@ function contrastRatio(foreground, background) {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
+test('the localized auth headline keeps the API name and model phrase on separate lines', () => {
+  for (const localeName of localeNames) {
+    const { translation } = JSON.parse(
+      readFileSync(
+        path.join(__dirname, `../../../../i18n/locales/${localeName}.json`),
+        'utf8'
+      )
+    )
+    const headline = translation['One API endpoint for frontier AI models']
+    const lines = [...headline.matchAll(/<(line|models)>(.*?)<\/\1>/g)]
+    assert.equal(lines.length, 3, localeName)
+    assert.match(lines[0][2], /<api>API<\/api>/, localeName)
+    assert.equal(lines.filter(([, tag]) => tag === 'models').length, 1)
+    assert.ok(
+      lines.every(([, , text]) => text.trim()),
+      localeName
+    )
+  }
+})
+
 test('password sign-in exposes browser autofill metadata', () => {
   // Given the public sign-in form source
   // When browsers inspect the username and password controls

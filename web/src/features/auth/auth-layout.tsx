@@ -154,7 +154,14 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
         {loading ? (
           <Skeleton className='h-6 w-24' />
         ) : (
-          <h1 className='text-xl font-medium'>{displayName}</h1>
+          <h1 className='text-xl font-medium'>
+            {isHomeVariant && (
+              <span className='ai-cove-auth-brand-caption'>
+                {t('Unified API Gateway')}
+              </span>
+            )}
+            {displayName}
+          </h1>
         )}
       </Link>
       {isHomeVariant && !reducedMotion && (
@@ -190,12 +197,17 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
               <Trans
                 i18nKey='One API endpoint for frontier AI models'
                 components={{
-                  lead: <span className='ai-cove-auth-title-line' />,
-                  models: <span className='ai-cove-auth-title-accent' />,
+                  line: <span className='ai-cove-auth-title-line' />,
+                  api: <span className='ai-cove-auth-title-api' />,
+                  models: (
+                    <span className='ai-cove-auth-title-line ai-cove-auth-title-accent' />
+                  ),
                 }}
               />
             </h2>
-            <p>{t('Manage API keys, track usage, and check your balance.')}</p>
+            <p>
+              {t('Built for AI applications, global developers, and teams')}
+            </p>
             <div
               className='ai-cove-auth-proof'
               data-animated={animated}
@@ -216,7 +228,7 @@ export function AuthLayout({ children, variant = 'default' }: AuthLayoutProps) {
                               iconClassName
                             )}
                           >
-                            <Icon size={18} aria-hidden='true' />
+                            <Icon size={16} aria-hidden='true' />
                           </span>
                           {label}
                         </>
