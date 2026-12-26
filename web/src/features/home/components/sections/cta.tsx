@@ -20,7 +20,14 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-export function CTA(props: { isAuthenticated: boolean }) {
+import { AnimateInView } from '@/components/animate-in-view'
+
+interface CTAProps {
+  className?: string
+  isAuthenticated?: boolean
+}
+
+export function CTA(props: CTAProps) {
   const { t } = useTranslation()
 
   if (props.isAuthenticated) {
@@ -28,18 +35,28 @@ export function CTA(props: { isAuthenticated: boolean }) {
   }
 
   return (
-    <div className='home-cta-panel' id='pricing'>
-      <h3>{t('Make your first API call')}</h3>
-      <p>{t('Compare model prices, then sign up to create an API key.')}</p>
-      <div className='home-actions'>
-        <Link className='home-btn home-btn-primary' to='/sign-up'>
-          {t('Get Started')}
-          <ArrowRight aria-hidden='true' className='home-btn-arrow' />
-        </Link>
-        <Link className='home-btn' to='/pricing'>
-          {t('View Pricing')}
-        </Link>
-      </div>
-    </div>
+    <section className='home-section home-shell' id='pricing'>
+      <AnimateInView className='home-cta-panel' animation='scale-in'>
+        <h2>
+          {t('Ready to strengthen')}
+          <br />
+          <em>{t('your AI application?')}</em>
+        </h2>
+        <p>
+          {t(
+            'Sign up and create a key, check pricing, enter the Base URL: get your first 200 OK in three steps.'
+          )}
+        </p>
+        <div className='home-actions'>
+          <Link className='home-btn home-btn-primary' to='/sign-up'>
+            {t('Get Started')}
+            <ArrowRight aria-hidden='true' className='home-btn-arrow' />
+          </Link>
+          <Link className='home-btn' to='/pricing'>
+            {t('View Pricing')}
+          </Link>
+        </div>
+      </AnimateInView>
+    </section>
   )
 }

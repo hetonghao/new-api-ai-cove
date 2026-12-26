@@ -693,10 +693,111 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 /* AI Cove public homepage */
-.ai-cove-landing-header,
-.ai-cove-landing-header + .public-header-mobile-overlay,
-.ai-cove-home,
-.home-footer {
+.ai-cove-landing-header {
+  --home-bg: #fdf9f5;
+  --home-paper: #fffffc;
+  --home-paper-deep: #f4ece2;
+  --home-line: #ece2d5;
+  --home-line-strong: #d8c8b3;
+  --home-hairline: rgba(60, 40, 20, 0.07);
+  --home-ink: #2a2520;
+  --home-ink-soft: #4d433b;
+  --home-muted: #70645a;
+  --home-brand-blue: #129bd7;
+  --home-brand-orange: #f47a16;
+  --home-serif: 'Instrument Serif', 'Iowan Old Style', Charter, Georgia, serif;
+  --home-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  border-bottom: 1px solid var(--home-hairline);
+  background: var(--home-bg);
+  backdrop-filter: none;
+}
+
+.ai-cove-landing-header + .public-header-mobile-overlay {
+  --home-bg: #fdf9f5;
+  --home-paper: #fffffc;
+  --home-paper-deep: #f4ece2;
+  --home-line: #ece2d5;
+  --home-ink: #2a2520;
+  --home-brand-orange: #f47a16;
+  --home-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  background: color-mix(in oklab, var(--home-bg) 98%, transparent);
+  color: var(--home-ink);
+}
+
+.ai-cove-landing-header > div {
+  max-width: 1180px !important;
+  padding: 0 24px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.ai-cove-landing-header .public-header-nav {
+  min-height: 72px;
+  height: 72px !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.ai-cove-landing-header .public-header-brand {
+  gap: 12px;
+}
+
+.ai-cove-landing-header .public-header-brand > div {
+  width: 44px;
+  height: 44px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.ai-cove-landing-header .public-header-brand img {
+  transform: scale(1.04);
+}
+
+.ai-cove-landing-header .public-header-brand > span {
+  display: block;
+  overflow: visible;
+  max-width: none;
+  color: var(--home-ink);
+  font-family: var(--home-serif);
+  font-size: 24px;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: normal;
+}
+
+.ai-cove-landing-header .public-header-brand small {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--home-muted);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    sans-serif;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* Shared accents for the navigation, hero actions, tools and product cards. */
+.ai-cove-landing-header .public-header-desktop,
+.ai-cove-landing-header
+  + .public-header-mobile-overlay
+  .public-header-mobile-auth-button,
+.home-hero .home-actions,
+.home-extension-apps,
+.ecosystem-head,
+.ecosystem-grid,
+.home-footer-product-stack {
   --home-bg: #fdf9f5;
   --home-paper: #fffefa;
   --home-paper-tint: #faf5ef;
@@ -709,7 +810,6 @@ For commercial licensing, please contact support@quantumnous.com
   --home-hairline: rgb(75 52 28 / 9%);
   --home-peach-soft: #fce4cf;
   --home-sky-soft: #def0fa;
-  --home-sage-soft: #e0eddc;
   --home-brand-blue: #066e9e;
   --home-brand-orange: #a24b0e;
   --home-aqua: #07898c;
@@ -724,23 +824,22 @@ For commercial licensing, please contact support@quantumnous.com
   --home-rim: rgb(255 255 255 / 87%);
   --home-shadow: 0 20px 52px rgb(80 49 21 / 7%), 0 3px 6px rgb(80 49 21 / 3%);
   --home-bevel: inset 0 1px 0 var(--home-rim), 0 2px 4px rgb(60 39 16 / 4%);
-  --home-serif:
-    'Instrument Serif', 'Songti SC', 'Noto Serif CJK SC', 'Iowan Old Style',
-    Georgia, serif;
   --home-body:
     Inter, system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei',
     sans-serif;
-  --home-mono:
-    SFMono-Regular, Consolas, 'Liberation Mono', Menlo, ui-monospace, monospace;
-  --home-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  color: var(--home-ink);
   font-family: var(--home-body);
 }
 
-.dark .ai-cove-landing-header,
-.dark .ai-cove-landing-header + .public-header-mobile-overlay,
-.dark .ai-cove-home,
-.dark .home-footer {
+.dark .ai-cove-landing-header .public-header-desktop,
+.dark
+  .ai-cove-landing-header
+  + .public-header-mobile-overlay
+  .public-header-mobile-auth-button,
+.dark .home-hero .home-actions,
+.dark .home-extension-apps,
+.dark .ecosystem-head,
+.dark .ecosystem-grid,
+.dark .home-footer-product-stack {
   --home-bg: #100d0a;
   --home-paper: #211b16;
   --home-paper-tint: #261f19;
@@ -753,7 +852,6 @@ For commercial licensing, please contact support@quantumnous.com
   --home-hairline: rgb(243 217 183 / 11%);
   --home-peach-soft: #3e2818;
   --home-sky-soft: #18272d;
-  --home-sage-soft: #243024;
   --home-brand-blue: #70c1e3;
   --home-brand-orange: #f3ae71;
   --home-aqua: #42d2c9;
@@ -762,85 +860,6 @@ For commercial licensing, please contact support@quantumnous.com
   --home-accent-end: #75bdd9;
   --home-rim: rgb(255 239 212 / 9%);
   --home-shadow: 0 22px 56px rgb(0 0 0 / 32%);
-  color-scheme: dark;
-}
-
-.ai-cove-landing-header,
-.ai-cove-landing-header + .public-header-mobile-overlay {
-  background: var(--home-bg);
-}
-
-.ai-cove-landing-header {
-  border-bottom: 1px solid var(--home-hairline);
-  background: color-mix(in oklab, var(--home-bg) 90%, transparent);
-  backdrop-filter: blur(18px) saturate(125%);
-}
-
-.home-skip a {
-  display: flex;
-  align-items: center;
-  inset-inline-start: 16px;
-  min-height: 44px;
-  transition: none;
-}
-
-.home-skip a:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -4px;
-}
-
-.ai-cove-landing-header > div {
-  max-width: 1248px !important;
-  padding: 0 24px !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.ai-cove-landing-header .public-header-nav {
-  height: 72px !important;
-  padding: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-}
-
-.ai-cove-landing-header .public-header-brand {
-  gap: 11px;
-  min-height: 44px;
-}
-
-.ai-cove-landing-header .public-header-brand > div {
-  width: 44px;
-  height: 44px;
-}
-
-.ai-cove-landing-header .public-header-brand img {
-  border-radius: 14px;
-  box-shadow:
-    0 0 0 1px var(--home-hairline),
-    0 4px 12px rgb(134 75 26 / 8%);
-}
-
-.ai-cove-landing-header .public-header-brand > span {
-  display: block;
-  max-width: none;
-  overflow: visible;
-  color: var(--home-ink);
-  font: italic 400 27px/1.05 var(--home-serif);
-  letter-spacing: -0.018em;
-}
-
-.ai-cove-landing-header .public-header-brand small {
-  display: block;
-  margin-bottom: 3px;
-  font: 600 10px/1.1 var(--home-body);
-  letter-spacing: 0.1em;
-  color: var(--home-muted);
-}
-
-.ai-cove-landing-header .public-header-brand small:lang(zh) {
-  letter-spacing: 0.16em;
 }
 
 .ai-cove-landing-header .public-header-desktop {
@@ -947,9 +966,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 .ai-cove-landing-header :is(a, button):focus-visible,
 .ai-cove-landing-header + .public-header-mobile-overlay a:focus-visible,
-.home-btn:focus-visible,
-.home-motion-toggle:focus-visible,
-.home-footer a:focus-visible {
+.home-hero .home-btn:focus-visible {
   outline: 2px solid var(--home-brand-blue);
   outline-offset: 4px;
 }
@@ -1118,127 +1135,155 @@ For commercial licensing, please contact support@quantumnous.com
   line-height: 1.6;
 }
 
+.ai-cove-home,
+.home-footer {
+  --home-bg: #fdf9f5;
+  --home-paper: #fffffc;
+  --home-paper-tint: #faf5ef;
+  --home-paper-deep: #f4ece2;
+  --home-line: #ece2d5;
+  --home-line-strong: #d8c8b3;
+  --home-hairline: rgba(60, 40, 20, 0.07);
+  --home-ink: #2a2520;
+  --home-ink-soft: #4d433b;
+  --home-muted: #70645a;
+  --home-muted-2: #75695f;
+  --home-peach: #f5b885;
+  --home-peach-soft: #fce4cf;
+  --home-sage: #9ec79e;
+  --home-sage-soft: #e0eddc;
+  --home-lavender-soft: #e8e1f5;
+  --home-sky: #b3d4e8;
+  --home-sky-soft: #def0fa;
+  --home-gold-soft: #faf1d6;
+  --home-brand-blue: #129bd7;
+  --home-brand-orange: #f47a16;
+  --home-serif: 'Instrument Serif', 'Iowan Old Style', Charter, Georgia, serif;
+  --home-body:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', sans-serif;
+  --home-mono:
+    SFMono-Regular, Consolas, 'Liberation Mono', Menlo, ui-monospace, monospace;
+  --home-shadow: 0 20px 50px rgba(60, 40, 20, 0.08);
+  --home-shadow-soft: 0 3px 0 rgba(60, 40, 20, 0.025);
+  --home-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  color: var(--home-ink);
+  font-family: var(--home-body);
+}
+
 .ai-cove-home {
   position: relative;
   isolation: isolate;
   overflow-x: clip;
-  background: var(--home-bg);
+  background:
+    radial-gradient(
+      860px 420px at 100% -6%,
+      rgba(245, 184, 133, 0.18),
+      transparent 60%
+    ),
+    radial-gradient(
+      760px 440px at 0% 46%,
+      rgba(197, 184, 224, 0.14),
+      transparent 62%
+    ),
+    radial-gradient(
+      900px 520px at 48% 104%,
+      rgba(158, 199, 158, 0.12),
+      transparent 62%
+    ),
+    var(--home-bg);
 }
 
-.ai-cove-home .wrap,
+.ai-cove-home::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.24;
+  background-image:
+    linear-gradient(rgba(42, 37, 32, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(42, 37, 32, 0.014) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: radial-gradient(circle at 50% 24%, black, transparent 74%);
+}
+
 .home-shell {
-  width: min(1200px, calc(100% - 48px));
-  margin-inline: auto;
+  width: min(1180px, calc(100% - 48px));
+  margin: 0 auto;
 }
 
 .home-hero {
   position: relative;
-  isolation: isolate;
-  overflow: clip;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  place-items: center;
-  min-height: 100svh;
-  padding-block: clamp(112px, 14svh, 168px) clamp(48px, 6svh, 80px);
+  z-index: 1;
+  padding: clamp(132px, 14vw, 190px) 0 72px;
   text-align: center;
-  background:
-    radial-gradient(
-      ellipse at 50% 7%,
-      color-mix(in oklab, var(--home-copper) 5%, transparent),
-      transparent 52%
-    ),
-    radial-gradient(
-      ellipse 38% 60% at 100% 42%,
-      color-mix(in oklab, var(--home-brand-blue) 4%, transparent),
-      transparent
-    );
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.home-hero:not(:has(.home-hero-floating-field canvas))::before {
-  position: absolute;
-  inset-inline: 0;
-  top: 40%;
-  height: clamp(100px, 17vw, 260px);
-  transform: translateY(-50%);
-  pointer-events: none;
-  background: url('../assets/home-streams.svg') center / 100% 100% no-repeat;
-  opacity: 0.65;
-  content: '';
+.home-hero > :not(.home-hero-floating-field) {
+  position: relative;
+  z-index: 1;
 }
 
 .home-hero-floating-field {
   position: absolute;
-  top: 40%;
+  top: calc(clamp(38px, 4.8vw, 82px) + 10px);
   left: 50%;
-  /* Keep the five waves in frame at the outer edges of the tilted canvas. */
-  width: 112%;
-  height: max(420px, 40vw);
-  opacity: 0.78;
+  z-index: 0;
+  width: min(2220px, 190vw);
+  height: clamp(420px, 46vw, 680px);
+  opacity: 0.86;
   overflow: hidden;
-  transform: translate3d(-50%, -50%, 0) rotate(-5deg);
-  mask-image: linear-gradient(
+  pointer-events: auto;
+  background: transparent;
+  transform: translate3d(-50%, 0, 0) rotate(-5deg);
+  transform-origin: 50% 50%;
+  mask-image: linear-gradient(90deg, transparent 0%, black 6%, black 100%);
+  -webkit-mask-image: linear-gradient(
     90deg,
-    black calc(50% - 38vw),
-    rgb(0 0 0 / 29%) calc(50% - 14vw),
-    rgb(0 0 0 / 29%) calc(50% + 14vw),
-    black calc(50% + 38vw)
+    transparent 0%,
+    black 6%,
+    black 100%
   );
 }
 
-.home-motion-toggle {
-  position: absolute;
-  inset-inline-end: max(24px, (100% - 1200px) / 2);
-  bottom: 28px;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--home-hairline);
-  border-radius: 50%;
-  color: var(--home-muted);
-  background: color-mix(in oklab, var(--home-paper) 44%, transparent);
-}
-
-.home-motion-toggle:hover {
-  color: var(--home-ink);
-  background: var(--home-paper);
-  border-color: var(--home-line-strong);
+@media (min-width: 1800px) {
+  .home-hero-floating-field {
+    width: min(calc(100vw + 128px), 2720px);
+    height: min(980px, max(760px, 38vw));
+  }
 }
 
 .home-hero-copy {
-  position: relative;
-  min-width: 0;
-  pointer-events: none;
-}
-
-.home-hero-copy :is(a, p, .home-title-line, .home-eyebrow) {
-  pointer-events: auto;
+  width: min(1120px, 100%);
+  margin: 0 auto;
 }
 
 .home-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   color: var(--home-muted);
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.23em;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
 }
 
 .home-eyebrow::before,
 .home-eyebrow::after {
   content: '';
-  width: 46px;
+  width: 28px;
   height: 1px;
-  background: linear-gradient(to right, transparent, var(--home-gold));
-}
-
-.home-eyebrow::after {
-  transform: scaleX(-1);
+  background: var(--home-line-strong);
 }
 
 .home-hero-title,
 .home-section h2,
-.home-cta-panel h3 {
+.home-cta-panel h2 {
   margin: 0;
   font-family: var(--home-serif);
   font-weight: 400;
@@ -1247,23 +1292,13 @@ For commercial licensing, please contact support@quantumnous.com
 
 .home-hero-title {
   margin-top: 18px;
-  font-size: clamp(64px, min(8.3vw, 12svh), 118px);
-  letter-spacing: -0.038em;
-  line-height: 1.025;
-}
-
-@media (min-width: 681px) and (max-width: 1023px) and (orientation: portrait) {
-  .home-hero-title {
-    font-size: min(10.7vw, 96px);
-  }
+  font-size: clamp(54px, 8.6vw, 118px);
+  letter-spacing: -0.045em;
+  line-height: 0.94;
 }
 
 .home-title-line {
   display: block;
-  width: fit-content;
-  max-width: 100%;
-  margin-inline: auto;
-  padding-inline: 0.09em;
 }
 
 .home-cjk-nowrap {
@@ -1272,80 +1307,45 @@ For commercial licensing, please contact support@quantumnous.com
 
 .home-title-api {
   display: inline-block;
-  color: var(--home-brand-blue);
-  letter-spacing: -0.04em;
-  padding-inline: 0.025em;
+  padding-inline: 0.02em;
+  background: linear-gradient(165deg, #1f9fd0 4%, #15c8c0 48%, #0f6fa8 92%);
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
 }
 
 .home-title-accent {
-  color: var(--home-brand-orange);
+  padding-inline-end: 0.12em;
   font-style: italic;
-  padding-inline: 0.17em;
-}
-
-@supports (background-clip: text) {
-  .home-title-api {
-    background-image: linear-gradient(
-      158deg,
-      var(--home-brand-blue) 8%,
-      var(--home-aqua) 45%,
-      var(--home-brand-blue) 90%
-    );
-  }
-
-  .home-title-accent,
-  .ecosystem-head h2 em {
-    background-image: linear-gradient(
-      164deg,
-      var(--home-copper) 16%,
-      var(--home-gold) 53%,
-      var(--home-accent-end) 91%
-    );
-  }
-
-  .home-title-api,
-  .home-title-accent,
-  .ecosystem-head h2 em {
-    background-clip: text;
-    color: transparent;
-  }
-}
-
-@media (forced-colors: active) {
-  .home-title-api,
-  .home-title-accent,
-  .ecosystem-head h2 em {
-    color: CanvasText;
-  }
+  margin-inline-end: -0.04em;
+  background: linear-gradient(
+    170deg,
+    var(--home-brand-orange) 12%,
+    #d68a4a 52%,
+    var(--home-brand-blue) 92%
+  );
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
 }
 
 .home-hero-sub {
-  width: min(900px, 100%);
-  margin: 24px auto 0;
+  width: min(1040px, 100%);
+  margin: 22px auto 0;
   color: var(--home-ink);
-  font-size: clamp(16px, 1.4vw, 18px);
-  line-height: 1.7;
-  text-wrap: balance;
-}
-
-.home-hero-sub-lead,
-.home-hero-sub-muted {
-  display: block;
+  font-size: clamp(15px, 1.5vw, 18px);
+  line-height: 1.75;
+  text-wrap: pretty;
 }
 
 .home-hero-sub-lead {
-  font-weight: 450;
+  display: block;
+  color: var(--home-ink);
 }
 
 .home-hero-sub-muted {
-  margin-top: 3px;
+  display: block;
   color: var(--home-muted);
-  font-size: 0.93em;
-}
-
-.home-hero-sub-muted > span {
-  display: inline-block;
-  max-width: 100%;
 }
 
 .home-actions {
@@ -1382,7 +1382,7 @@ For commercial licensing, please contact support@quantumnous.com
     color 180ms var(--home-ease);
 }
 
-.home-btn-primary {
+.home-hero .home-btn-primary {
   border-color: var(--home-action-line);
   background:
     radial-gradient(
@@ -1406,8 +1406,8 @@ For commercial licensing, please contact support@quantumnous.com
     0 6px 18px rgb(59 34 12 / 10%);
 }
 
-.home-btn-primary:hover,
-.home-btn-primary:focus-visible {
+.home-hero .home-btn-primary:hover,
+.home-hero .home-btn-primary:focus-visible {
   border-color: var(--home-copper);
   box-shadow:
     var(--home-bevel),
@@ -1529,79 +1529,76 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--home-brand-blue);
 }
 
-.home-examples {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: space-evenly;
-  min-height: 100svh;
-  gap: 48px;
-  padding-block: clamp(88px, 11svh, 112px) 32px;
-}
-
 .home-terminal-wrap {
   position: relative;
-  isolation: isolate;
-  width: min(880px, 100%);
-  margin-inline: auto;
-  user-select: text;
-  -webkit-user-select: text;
+  width: min(840px, 100%);
+  margin: 54px auto 0;
 }
 
 .home-terminal-wrap::before {
-  position: absolute;
-  z-index: -1;
-  inset: 8% -5% -5%;
-  border-radius: 50%;
-  background: linear-gradient(
-    115deg,
-    var(--home-copper),
-    transparent 48%,
-    var(--home-brand-blue)
-  );
-  opacity: 0.15;
-  filter: blur(42px);
-  pointer-events: none;
   content: '';
+  position: absolute;
+  inset: 26px -22px -18px;
+  z-index: -1;
+  border-radius: 34px;
+  background:
+    radial-gradient(
+      circle at 12% 18%,
+      rgba(245, 184, 133, 0.34),
+      transparent 32%
+    ),
+    radial-gradient(
+      circle at 84% 24%,
+      rgba(179, 212, 232, 0.34),
+      transparent 34%
+    ),
+    radial-gradient(
+      circle at 48% 96%,
+      rgba(197, 184, 224, 0.26),
+      transparent 36%
+    );
+  filter: blur(10px);
 }
 
 .home-terminal-card {
   overflow: hidden;
   border: 1px solid var(--home-line);
-  border-radius: 20px;
-  background: var(--home-paper);
-  box-shadow: var(--home-shadow), var(--home-bevel);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow:
+    var(--home-shadow),
+    0 2px 0 rgba(60, 40, 20, 0.035);
   text-align: left;
 }
 
 .home-tab-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 20px 0;
-  border-bottom: 1px solid var(--home-line);
-  background: linear-gradient(var(--home-paper-tint), var(--home-paper));
-  box-shadow: inset 0 1px 0 var(--home-rim);
+  gap: 6px;
+  padding: 11px 14px 0;
+  border-bottom: 1px solid var(--home-hairline);
+  background: linear-gradient(
+    180deg,
+    rgba(250, 245, 239, 0.94),
+    rgba(255, 255, 255, 0.62)
+  );
+  overflow-x: auto;
 }
 
 .home-api-tab {
+  position: relative;
   min-height: 44px;
-  min-width: 0;
-  padding: 0 12px;
+  min-width: max-content;
   border: 0;
   border-bottom: 2px solid transparent;
-  border-radius: 0;
   background: transparent;
   color: var(--home-muted);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 11px 12px 12px;
   transition:
     color 160ms var(--home-ease),
     border-color 160ms var(--home-ease);
-}
-
-.home-api-tab:hover {
-  color: var(--home-ink);
-  border-bottom-color: var(--home-line-strong);
 }
 
 .home-api-tab.active {
@@ -1609,160 +1606,292 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--tone);
 }
 
-.home-api-tab:focus-visible,
-.home-copy-path:focus-visible {
-  outline: 2px solid var(--home-ink-soft);
-  outline-offset: -3px;
+.home-terminal-status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 10px;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
-.home-terminal-label {
-  margin-inline-start: auto;
-  padding: 0 8px 6px;
-  color: var(--home-muted);
-  font: 500 13px var(--home-body);
+.home-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--home-sage);
+  box-shadow:
+    0 0 0 4px var(--home-sage-soft),
+    0 0 14px rgba(158, 199, 158, 0.64);
 }
 
 .home-endpoint-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 16px 8px 28px;
+  min-width: 0;
+  padding: 15px 22px;
   border-bottom: 1px solid var(--home-hairline);
+  background: rgba(253, 249, 245, 0.42);
 }
 
 .home-method {
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--tone-soft);
-  color: var(--tone);
-  font: 700 12px/1.4 var(--home-mono);
-  padding: 4px 8px;
+  color: var(--tone-dark);
+  font-family: var(--home-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  padding: 4px 7px;
 }
 
 .home-endpoint {
   min-width: 0;
-  color: var(--home-ink);
-  font: 500 14px/1.5 var(--home-mono);
-  overflow-wrap: anywhere;
-}
-
-.home-copy-path {
-  color: var(--home-muted);
-}
-
-.home-copy-path:hover {
-  color: var(--home-ink);
-  background: var(--home-paper-tint);
+  overflow: hidden;
+  color: var(--home-ink-soft);
+  font-family: var(--home-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .home-terminal-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(224px, auto) minmax(148px, auto);
   color: var(--home-ink-soft);
+  font-family: var(--home-mono);
+  font-size: 12.5px;
+  line-height: 1.58;
 }
 
 .home-code-panel {
-  min-width: 0;
-  padding: 22px 28px 24px;
-}
-
-.home-code-panel pre,
-.home-code-panel code {
-  margin: 0;
-  font: 14px/1.65 var(--home-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  position: relative;
+  padding: 20px 22px;
 }
 
 .home-response-panel {
   border-top: 1px solid var(--home-hairline);
-  background: color-mix(
-    in oklab,
-    var(--home-paper-tint) 55%,
-    var(--home-paper)
-  );
+  background: rgba(250, 245, 239, 0.45);
 }
 
 .home-section-label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-  color: var(--home-muted);
-  font-size: 13px;
-  font-weight: 600;
+  display: block;
+  margin-bottom: 10px;
+  color: var(--home-muted-2);
+  font-family: var(--home-body);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  line-height: 1;
+  text-transform: uppercase;
 }
 
-.home-terminal-status {
-  color: #346440;
-  font: 600 12px/1.5 var(--home-mono);
+.ai-cove-home .break-words {
+  min-height: 19px;
 }
 
 .ai-cove-home .code-command {
-  color: #366541;
+  color: #60915d;
   font-weight: 700;
 }
 
 .ai-cove-home .code-flag {
-  color: #075f96;
+  color: #2f86ad;
 }
 
 .ai-cove-home .code-string {
-  color: #925019;
+  color: #946334;
+}
+
+.ai-cove-home .code-number {
+  color: #7760a8;
+  font-weight: 700;
 }
 
 .ai-cove-home .code-muted {
   color: var(--home-muted);
 }
 
+.home-terminal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 22px;
+  border-top: 1px solid var(--home-hairline);
+  background: linear-gradient(
+    180deg,
+    rgba(250, 245, 239, 0.42),
+    rgba(244, 236, 226, 0.55)
+  );
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.home-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.home-metrics strong {
+  color: var(--home-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-metric-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--home-line-strong);
+}
+
+.home-stats-band,
+.ai-cove-home > .home-section,
+.home-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
+}
+
 .home-stats-band {
+  position: relative;
+  z-index: 1;
   border-block: 1px solid var(--home-hairline);
-  background: color-mix(in oklab, var(--home-paper) 55%, var(--home-bg));
+  background: rgba(255, 255, 255, 0.38);
 }
 
 .home-stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding-block: 30px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  padding: 30px 0;
 }
 
 .home-stat {
+  min-height: 112px;
   display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 8px;
-  min-height: 108px;
-  padding: 12px 16px;
+  place-items: center;
+  padding: 18px 14px;
+  border-right: 1px solid var(--home-hairline);
   text-align: center;
 }
 
-.home-stat + .home-stat {
-  border-inline-start: 1px solid var(--home-line);
+.home-stat:last-child {
+  border-right: 0;
 }
 
 .home-stat strong {
-  font: 400 clamp(36px, 3.5vw, 48px)/1 var(--home-serif);
+  display: block;
+  font-family: var(--home-serif);
+  font-size: clamp(38px, 5vw, 56px);
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  line-height: 0.95;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+}
+
+.home-stat strong span {
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
 }
 
 .home-stat > span {
+  display: block;
+  margin-top: 10px;
   color: var(--home-muted);
-  font-size: 15px;
+  font-size: 12px;
   text-wrap: balance;
 }
 
 .home-section {
-  padding-block: clamp(64px, 7vw, 96px) 64px;
-  scroll-margin-top: 72px;
+  position: relative;
+  z-index: 1;
+  padding: clamp(70px, 8vw, 112px) 0;
 }
 
-.home-section h2 {
-  font-size: clamp(36px, 3.6vw, 52px);
-  line-height: 1.2;
-  letter-spacing: -0.03em;
+.home-section-head {
+  width: min(620px, 100%);
+  margin-bottom: 34px;
+}
+
+.home-section-head.center {
+  margin-inline: auto;
+  text-align: center;
 }
 
 .home-kicker {
+  color: var(--home-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.home-section h2,
+.home-cta-panel h2 {
+  margin: 10px 0 0;
+  font-size: clamp(40px, 5.6vw, 76px);
+  letter-spacing: -0.035em;
+  line-height: 0.98;
+}
+
+.home-section h2 em,
+.home-cta-panel h2 em {
+  color: var(--home-peach);
+  font-style: italic;
+}
+
+.home-features::after {
+  content: '';
+  position: absolute;
+  inset: -8% 0;
+  z-index: -1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36 0 0 0 0 0.28 0 0 0 0 0.22 0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.home-core-rule {
+  height: 1px;
+  margin: clamp(56px, 6vw, 80px) 0;
+  border: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--home-line-strong) 18%,
+    var(--home-line-strong) 82%,
+    transparent
+  );
+}
+
+.ecosystem-head,
+.ecosystem-grid {
+  --home-serif:
+    'Instrument Serif', 'Songti SC', 'Noto Serif CJK SC', 'Iowan Old Style',
+    Georgia, serif;
+}
+
+.ecosystem-head {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: end;
+  margin-bottom: 32px;
+}
+
+.ecosystem-head .home-kicker {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1771,50 +1900,19 @@ For commercial licensing, please contact support@quantumnous.com
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.1em;
+  text-transform: none;
 }
 
-.home-kicker::before {
+.ecosystem-head .home-kicker::before {
   width: 24px;
   height: 1px;
   background: var(--home-copper);
   content: '';
 }
 
-.ecosystem-head,
-.proof-spread {
-  display: grid;
-  gap: 24px;
-}
-
-@media (min-width: 961px) {
-  .ecosystem-head,
-  .proof-spread {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-  }
-
-  .ecosystem-head > div {
-    grid-column: span 8;
-  }
-
-  .ecosystem-head .note {
-    grid-column: span 4;
-  }
-
-  .proof-head {
-    grid-column: span 5;
-  }
-
-  .proof-list {
-    grid-column: span 7;
-  }
-}
-
-.ecosystem-head {
-  align-items: end;
-  margin-bottom: 32px;
-}
-
 .ecosystem-head h2 {
+  margin: 0;
+  letter-spacing: -0.03em;
   font-size: clamp(44px, 4.65vw, 68px);
   line-height: 1.1;
 }
@@ -1825,6 +1923,25 @@ For commercial licensing, please contact support@quantumnous.com
   max-width: 100%;
   padding: 0 0.16em 0.07em 0;
   font-style: italic;
+}
+
+@supports (background-clip: text) {
+  .ecosystem-head h2 em {
+    background-image: linear-gradient(
+      164deg,
+      var(--home-copper) 16%,
+      var(--home-gold) 53%,
+      var(--home-accent-end) 91%
+    );
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  .ecosystem-head h2 em {
+    color: CanvasText;
+  }
 }
 
 .ecosystem-head .note {
@@ -1847,23 +1964,19 @@ For commercial licensing, please contact support@quantumnous.com
   box-shadow: var(--home-shadow);
 }
 
-.eco-tool,
-.proof-row {
+.eco-tool {
   --tool-color: var(--home-brand-blue);
 }
 
-.eco-tool:nth-child(2),
-.proof-row:nth-child(2) {
+.eco-tool:nth-child(2) {
   --tool-color: var(--home-copper);
 }
 
-.eco-tool:nth-child(3),
-.proof-row:nth-child(3) {
+.eco-tool:nth-child(3) {
   --tool-color: var(--home-gold);
 }
 
-.eco-tool:nth-child(4),
-.proof-row:nth-child(4) {
+.eco-tool:nth-child(4) {
   --tool-color: var(--home-aqua);
 }
 
@@ -1898,20 +2011,14 @@ For commercial licensing, please contact support@quantumnous.com
   content: '';
 }
 
-.eco-tool-title,
-.row-content h3,
-.home-step-card h3 {
-  margin: 0;
-  color: var(--home-ink);
-  font: 400 clamp(21px, 1.7vw, 25px)/1.3 var(--home-serif);
-  letter-spacing: -0.02em;
-}
-
 .eco-tool-title {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 30px;
+  margin: 0;
+  color: var(--home-ink);
+  font: 400 30px/1.3 var(--home-serif);
+  letter-spacing: -0.02em;
 }
 
 .eco-tool-icon {
@@ -1920,9 +2027,7 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: center;
 }
 
-.eco-tool p,
-.row-content p,
-.home-step-card p {
+.eco-tool p {
   margin: 0;
   color: var(--home-ink-soft);
   font-size: 16px;
@@ -1953,291 +2058,399 @@ For commercial licensing, please contact support@quantumnous.com
   content: '';
 }
 
+.proof-head h3 {
+  margin: 14px 0 22px;
+  color: var(--home-ink);
+  font-family: var(--home-serif);
+  font-size: clamp(36px, 4.4vw, 60px);
+  font-weight: 400;
+  letter-spacing: -0.018em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.proof-head h3::before {
+  content: '•';
+  color: var(--home-brand-orange);
+  margin-right: 0.45em;
+  vertical-align: 0.18em;
+  font-size: 0.55em;
+}
+
+.proof-head .lede {
+  max-width: 32ch;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 1.7;
+  text-transform: uppercase;
+}
+
 .proof-spread {
+  display: grid;
+  grid-template-columns: 5fr 7fr;
+  gap: clamp(40px, 5vw, 80px);
   align-items: start;
-  margin-top: clamp(72px, 8vw, 112px);
 }
 
-.proof-head h2 {
-  max-width: 8em;
-}
-
-.proof-list,
-.home-steps-flow {
+.proof-head {
+  position: sticky;
+  top: 96px;
   margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .proof-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   border-top: 1px solid var(--home-line-strong);
 }
 
 .proof-row {
+  position: relative;
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: 96px 1fr;
   gap: 22px;
-  padding-block: 22px;
+  align-items: baseline;
+  padding: 32px 0 30px;
   border-bottom: 1px solid var(--home-line);
 }
 
-.row-num {
-  color: color-mix(in oklab, var(--tool-color) 75%, var(--home-ink));
-  font: italic 400 clamp(48px, 4.4vw, 64px)/0.95 var(--home-serif);
-  font-variant-numeric: tabular-nums;
-}
-
-.row-content h3 {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.row-content h3::after {
-  flex: 1;
-  border-top: 1px dotted var(--home-line-strong);
+.proof-row::before {
   content: '';
+  position: absolute;
+  left: -10px;
+  top: 38px;
+  width: 2px;
+  height: 0;
+  background: var(--tone-dark);
+  opacity: 0;
+  transition:
+    opacity 480ms cubic-bezier(0.32, 0.72, 0, 1),
+    height 480ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.proof-row:hover::before {
+  height: 1.5em;
+  opacity: 0.85;
+}
+
+.row-num {
+  color: var(--tone-dark);
+  font-family: var(--home-serif);
+  font-size: clamp(56px, 6vw, 92px);
+  font-style: italic;
+  letter-spacing: -0.03em;
+  line-height: 0.85;
 }
 
 .row-content {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.7fr);
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  gap: 28px;
   align-items: center;
-  gap: 24px;
-  overflow-wrap: anywhere;
 }
 
-.home-section-head.center {
-  margin-bottom: 48px;
-  text-align: center;
-}
-
-.home-guide {
-  padding-top: 72px;
-}
-
-.home-features,
-.home-guide:has(.home-cta-panel) {
+.row-line {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 100svh;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.row-line strong {
+  color: var(--home-ink);
+  font-family: var(--home-serif);
+  font-size: clamp(20px, 2vw, 24px);
+  font-weight: 400;
+  letter-spacing: -0.008em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.row-leader {
+  flex: 1;
+  height: 0;
+  border-top: 1px dotted var(--home-line-strong);
+  transform: translateY(2px);
+}
+
+.row-content p {
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 14px;
+  line-height: 1.7;
+  text-wrap: pretty;
 }
 
 .home-steps-flow {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding-block: 38px;
-  border-block: 1px solid var(--home-hairline);
+  grid-template-columns: repeat(3, 1fr);
+  gap: clamp(28px, 3.6vw, 56px);
+  padding: clamp(36px, 4vw, 56px) 0 clamp(40px, 4.4vw, 60px);
+  border-top: 1px solid var(--home-hairline);
+  border-bottom: 1px solid var(--home-hairline);
+}
+
+.home-steps-flow::before {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: calc(clamp(36px, 4vw, 56px) + 28px);
+  height: 1px;
+  background-image: linear-gradient(
+    to right,
+    color-mix(in oklab, var(--home-brand-orange) 45%, transparent) 50%,
+    transparent 50%
+  );
+  background-repeat: repeat-x;
+  background-size: 8px 1px;
+  opacity: 0.55;
 }
 
 .home-step-card {
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-content: start;
-  align-items: center;
-  gap: 12px 16px;
-  padding-inline: clamp(20px, 3vw, 40px);
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto auto;
+  column-gap: 18px;
+  row-gap: 6px;
+  align-items: start;
+  padding: 0 4px;
+  text-align: left;
 }
 
-.home-step-card + .home-step-card {
-  border-inline-start: 1px solid var(--home-line);
+.step-num-display {
+  grid-column: 1 / 2;
+  grid-row: 1 / 4;
+  align-self: start;
+  color: var(--step-tone, var(--home-brand-orange));
+  font-family: var(--home-serif);
+  font-size: clamp(80px, 7.6vw, 120px);
+  font-style: italic;
+  letter-spacing: -0.04em;
+  line-height: 0.78;
+  opacity: 0.18;
+  pointer-events: none;
+  user-select: none;
 }
 
 .step-icon {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  place-items: center;
-  border: 1px solid var(--step-line);
+  position: relative;
+  z-index: 1;
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+  width: 56px;
+  height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  border: 1px solid var(--step-line, var(--home-line));
   border-radius: 14px;
-  background: var(--step-soft);
-  box-shadow: var(--home-bevel);
-  color: var(--step-tone);
+  background: var(--step-soft, var(--home-paper-tint));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  color: var(--step-tone, var(--home-ink-soft));
 }
 
 .step-icon svg {
-  width: 23px;
-  height: 23px;
-  stroke-width: 1.7;
-}
-
-.step-tag {
-  color: var(--home-muted);
-  font: 500 14px/1.4 var(--home-mono);
-}
-
-.home-step-card h3,
-.home-step-card p {
-  grid-column: 1 / -1;
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.5;
 }
 
 .home-step-card h3 {
-  margin-top: 12px;
+  grid-column: 2 / 3;
+  grid-row: 2 / 3;
+  margin: 6px 0 0;
+  color: var(--home-ink);
+  font-family: var(--home-serif);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: -0.008em;
+  line-height: 1.2;
+}
+
+.home-step-card p {
+  grid-column: 2 / 3;
+  grid-row: 3 / 4;
+  max-width: 30ch;
+  margin: 6px 0 0;
+  color: var(--home-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.step-tag {
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+  align-self: start;
+  justify-self: end;
+  padding-top: 8px;
+  color: var(--home-muted-2);
+  font-family: var(--home-mono);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.step-tag-num {
+  color: var(--step-tone, var(--home-ink-soft));
+  font-weight: 700;
 }
 
 .home-cta-panel {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
-  box-shadow:
-    var(--home-shadow),
-    inset 0 1px 0 var(--home-rim);
-  margin-top: clamp(64px, 7vw, 96px);
-  scroll-margin-top: 96px;
-  padding: clamp(48px, 5vw, 80px) 24px;
+  padding: clamp(42px, 6vw, 70px) 24px;
   border: 1px solid var(--home-line);
-  border-radius: 20px;
+  border-radius: 30px;
   background:
     radial-gradient(
-      ellipse 45% 110% at 4% 85%,
-      var(--home-sky-soft),
-      transparent
+      520px 260px at 12% 28%,
+      rgba(245, 184, 133, 0.3),
+      transparent 60%
     ),
     radial-gradient(
-      ellipse 45% 110% at 96% 0%,
-      var(--home-peach-soft),
-      transparent
+      540px 300px at 88% 48%,
+      rgba(179, 212, 232, 0.26),
+      transparent 62%
     ),
     var(--home-paper);
+  box-shadow: var(--home-shadow);
   text-align: center;
 }
 
-.home-cta-panel::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: url('../assets/home-streams.svg') center / 100% 65% no-repeat;
-  mask-image: linear-gradient(
-    90deg,
-    black,
-    transparent 34%,
-    transparent 66%,
-    black
-  );
-  pointer-events: none;
-  content: '';
-  opacity: 0.5;
-}
-
-.home-cta-panel h3 {
-  max-width: 18em;
+.home-cta-panel h2 {
+  width: min(720px, 100%);
   margin-inline: auto;
-  font-size: clamp(26px, 2.85vw, 42px);
-  line-height: 1.25;
-  letter-spacing: -0.02em;
 }
 
 .home-cta-panel p {
-  width: min(560px, 100%);
-  margin: 16px auto 0;
+  width: min(500px, 100%);
+  margin: 20px auto 0;
   color: var(--home-ink-soft);
-  font-size: 17px;
-  line-height: 1.7;
-  text-wrap: balance;
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.home-cta-panel .home-actions {
+  margin-top: 30px;
+}
+
+.home-cta-panel .home-btn {
+  gap: 8px;
+  background: var(--home-paper);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 10px 18px;
+  animation: homeButtonFloat 5.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.home-cta-panel .home-btn:nth-child(2) {
+  animation-delay: -2.4s;
+}
+
+.home-cta-panel .home-btn-primary {
+  border-color: rgba(245, 184, 133, 0.58);
+  background: linear-gradient(180deg, #fff6eb, var(--home-paper));
+  color: #875222;
+}
+
+.home-cta-panel .home-btn:hover,
+.home-cta-panel .home-btn:focus-visible {
+  border-color: var(--home-line-strong);
+  box-shadow: var(--home-shadow);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.home-cta-panel .home-btn:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.home-cta-panel .home-btn-arrow {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+  transition: transform 220ms var(--home-ease);
 }
 
 .home-footer {
-  --home-turbo-orange: #ed842e;
-  --home-turbo-blue: #208fce;
-  --home-turbo-cyan: #0e9fae;
+  --home-turbo-orange: #f97316;
+  --home-turbo-violet: #7c3aed;
+  --home-turbo-cyan: #06b6d4;
+
   border-top: 1px solid var(--home-hairline);
   background: var(--home-bg);
-  padding: 48px 0 32px;
+  padding: 44px 0 34px;
 }
 
 .home-footer-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(140px, 0.75fr) minmax(
-      390px,
-      1.35fr
-    );
+  grid-template-columns: max-content minmax(210px, 1fr) minmax(390px, 0.96fr);
   align-items: center;
   gap: 28px;
-  padding-bottom: 32px;
-  border-bottom: 1px solid var(--home-line);
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--home-hairline);
 }
 
 .home-footer-brand {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
   gap: 12px;
-  border-radius: 8px;
+  min-width: max-content;
 }
 
-.home-footer-brand img,
-.home-footer-product-logo {
-  width: 44px;
-  height: 44px;
+.home-footer-brand img {
+  width: 36px;
+  height: 36px;
   border-radius: 12px;
   object-fit: contain;
+  box-shadow:
+    0 0 0 1px rgba(244, 122, 22, 0.18),
+    0 9px 20px rgba(244, 122, 22, 0.13);
 }
 
 .home-footer-brand small {
   display: block;
   color: var(--home-muted);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  text-transform: uppercase;
 }
 
 .home-footer-brand strong {
   display: block;
-  margin-top: 2px;
-  font: italic 400 28px/1.1 var(--home-serif);
-  letter-spacing: -0.02em;
-}
-
-.home-footer-brand:hover strong {
-  color: var(--home-brand-blue);
+  margin-top: 3px;
+  color: var(--home-ink);
+  font-family: var(--home-serif);
+  font-size: 24px;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1;
 }
 
 .home-footer p {
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   color: var(--home-muted);
   font-size: 14px;
-  line-height: 1.6;
 }
 
 .home-footer-connection {
   position: relative;
   height: 180px;
   min-width: 0;
-  background:
-    radial-gradient(
-      ellipse 42% 22% at 44% 45%,
-      color-mix(in oklab, var(--home-turbo-blue) 23%, transparent),
-      transparent
-    ),
-    radial-gradient(
-      ellipse 42% 20% at 56% 55%,
-      color-mix(in oklab, var(--home-turbo-orange) 20%, transparent),
-      transparent
-    );
-}
-
-.home-footer-connection::before,
-.home-footer-connection::after {
-  position: absolute;
-  inset: 42% 0;
-  border-radius: 50%;
-  mask-image: linear-gradient(to right, transparent, black, transparent);
-  content: '';
-  pointer-events: none;
-}
-
-.home-footer-connection::before {
-  border-top: 2px solid var(--home-turbo-blue);
-}
-
-.home-footer-connection::after {
-  border-bottom: 2px solid var(--home-turbo-orange);
 }
 
 .home-footer-strands {
-  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -2247,6 +2460,13 @@ For commercial licensing, please contact support@quantumnous.com
 .home-footer-product-stack {
   display: grid;
   gap: 12px;
+}
+
+.home-footer-product-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  object-fit: contain;
 }
 
 .home-footer-product-card {
@@ -2323,9 +2543,9 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  padding-top: 20px;
-  color: var(--home-muted);
-  font-size: 13px;
+  padding-top: 18px;
+  color: var(--home-muted-2);
+  font-size: 12px;
 }
 
 .home-footer-tagline {
@@ -2346,31 +2566,248 @@ For commercial licensing, please contact support@quantumnous.com
   box-shadow: 0 0 0 5px rgba(18, 155, 215, 0.08);
 }
 
+.dark .ai-cove-landing-header {
+  --home-bg: oklch(17% 0.018 68);
+  --home-paper: oklch(23% 0.02 68);
+  --home-paper-deep: oklch(28% 0.026 68);
+  --home-line: oklch(55% 0.045 72 / 0.22);
+  --home-line-strong: oklch(66% 0.064 72 / 0.34);
+  --home-hairline: oklch(74% 0.05 74 / 0.12);
+  --home-ink: oklch(91% 0.026 78);
+  --home-ink-soft: oklch(80% 0.034 75);
+  --home-muted: oklch(68% 0.03 75);
+  --home-brand-blue: oklch(72% 0.13 219);
+  --home-brand-orange: oklch(76% 0.15 55);
+
+  background: color-mix(in oklab, var(--home-bg) 94%, transparent);
+  border-bottom-color: var(--home-hairline);
+}
+
+.dark .ai-cove-landing-header + .public-header-mobile-overlay {
+  --home-bg: oklch(17% 0.018 68);
+  --home-paper: oklch(23% 0.02 68);
+  --home-paper-deep: oklch(28% 0.026 68);
+  --home-line: oklch(55% 0.045 72 / 0.22);
+  --home-ink: oklch(91% 0.026 78);
+  --home-brand-orange: oklch(76% 0.15 55);
+  --home-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  background: color-mix(in oklab, var(--home-bg) 98%, transparent);
+  color: var(--home-ink);
+}
+
+.dark .ai-cove-home,
+.dark .home-footer {
+  --home-bg: oklch(15.5% 0.018 68);
+  --home-paper: oklch(21% 0.019 68);
+  --home-paper-tint: oklch(24% 0.023 68);
+  --home-paper-deep: oklch(28% 0.026 68);
+  --home-line: oklch(55% 0.044 72 / 0.2);
+  --home-line-strong: oklch(67% 0.064 72 / 0.34);
+  --home-hairline: oklch(74% 0.05 74 / 0.11);
+  --home-ink: oklch(91% 0.026 78);
+  --home-ink-soft: oklch(81% 0.034 75);
+  --home-muted: oklch(68% 0.03 75);
+  --home-muted-2: oklch(66% 0.03 75);
+  --home-peach: oklch(77% 0.13 56);
+  --home-peach-soft: oklch(30% 0.054 58);
+  --home-sage: oklch(72% 0.09 145);
+  --home-sage-soft: oklch(30% 0.05 145 / 0.68);
+  --home-lavender-soft: oklch(30% 0.045 298 / 0.72);
+  --home-sky: oklch(73% 0.095 219);
+  --home-sky-soft: oklch(30% 0.052 219 / 0.72);
+  --home-gold-soft: oklch(32% 0.055 78 / 0.72);
+  --home-brand-blue: oklch(72% 0.13 219);
+  --home-brand-orange: oklch(76% 0.15 55);
+  --home-shadow: 0 24px 58px oklch(8% 0.012 68 / 0.4);
+  --home-shadow-soft: 0 3px 0 oklch(8% 0.012 68 / 0.24);
+
+  color-scheme: dark;
+}
+
+.dark .ai-cove-home {
+  background:
+    radial-gradient(
+      860px 420px at 100% -6%,
+      color-mix(in oklab, var(--home-brand-orange) 18%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      760px 440px at 0% 46%,
+      color-mix(in oklab, var(--home-sky) 12%, transparent),
+      transparent 64%
+    ),
+    radial-gradient(
+      900px 520px at 48% 104%,
+      color-mix(in oklab, var(--home-sage) 10%, transparent),
+      transparent 64%
+    ),
+    var(--home-bg);
+}
+
+.dark .ai-cove-home::before {
+  opacity: 0.18;
+  background-image:
+    linear-gradient(oklch(86% 0.03 78 / 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(86% 0.03 78 / 0.026) 1px, transparent 1px);
+}
+
+.dark .home-cta-panel .home-btn {
+  box-shadow: inset 0 1px 0 oklch(90% 0.025 78 / 0.08);
+}
+
+.dark .home-cta-panel .home-btn-primary {
+  border-color: color-mix(
+    in oklab,
+    var(--home-brand-orange) 54%,
+    var(--home-line)
+  );
+  background:
+    radial-gradient(
+      140px 72px at 18% 10%,
+      color-mix(in oklab, var(--home-brand-orange) 22%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--home-brand-orange) 14%, var(--home-paper)),
+      var(--home-paper)
+    );
+  color: color-mix(in oklab, var(--home-brand-orange) 56%, var(--home-ink));
+}
+
+.dark .home-terminal-wrap::before {
+  opacity: 0.72;
+  background:
+    radial-gradient(
+      circle at 12% 18%,
+      color-mix(in oklab, var(--home-brand-orange) 22%, transparent),
+      transparent 34%
+    ),
+    radial-gradient(
+      circle at 84% 24%,
+      color-mix(in oklab, var(--home-brand-blue) 24%, transparent),
+      transparent 36%
+    ),
+    radial-gradient(
+      circle at 48% 96%,
+      color-mix(in oklab, oklch(70% 0.09 298) 18%, transparent),
+      transparent 38%
+    );
+  filter: blur(14px);
+}
+
+.dark .home-terminal-card {
+  background: color-mix(in oklab, var(--home-paper) 88%, transparent);
+  box-shadow: var(--home-shadow), var(--home-shadow-soft);
+}
+
+.dark .home-tab-strip {
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--home-paper-tint) 94%, transparent),
+    color-mix(in oklab, var(--home-paper) 72%, transparent)
+  );
+}
+
 .dark .home-api-tab.active {
   border-bottom-color: var(--tone-soft);
   color: var(--tone-soft);
 }
 
-.dark .home-terminal-status,
+.dark .home-endpoint-row {
+  background: color-mix(in oklab, var(--home-paper-tint) 52%, transparent);
+}
+
+.dark .home-response-panel {
+  background: color-mix(in oklab, var(--home-paper-tint) 58%, transparent);
+}
+
+.dark .home-terminal-footer {
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--home-paper-tint) 56%, transparent),
+    color-mix(in oklab, var(--home-paper-deep) 62%, transparent)
+  );
+}
+
 .dark .ai-cove-home .code-command {
-  color: #95d5a5;
+  color: oklch(77% 0.11 145);
 }
 
 .dark .ai-cove-home .code-flag {
-  color: #91cfee;
+  color: var(--home-brand-blue);
 }
 
 .dark .ai-cove-home .code-string {
-  color: #f5bf86;
+  color: oklch(78% 0.11 65);
+}
+
+.dark .ai-cove-home .code-number {
+  color: oklch(76% 0.1 298);
+}
+
+.dark .ai-cove-home .code-muted {
+  color: color-mix(in oklab, var(--home-muted) 84%, transparent);
+}
+
+.dark .home-stats-band {
+  background: color-mix(in oklab, var(--home-paper) 44%, transparent);
+}
+
+.dark .home-features::after {
+  mix-blend-mode: screen;
+  opacity: 0.075;
+}
+
+.dark .step-tag-num {
+  color: color-mix(
+    in oklab,
+    var(--tone-dark, var(--step-tone)) 56%,
+    var(--home-ink)
+  );
+}
+
+.dark .row-num {
+  color: color-mix(in oklab, var(--tone-dark) 58%, var(--home-ink));
 }
 
 .dark .step-icon {
-  border-color: var(--home-line-strong);
-  color: color-mix(in oklab, var(--step-tone) 45%, var(--home-ink));
+  border-color: color-mix(in oklab, var(--step-tone) 36%, var(--home-line));
+  background: color-mix(in oklab, var(--step-tone) 16%, var(--home-paper-tint));
+  box-shadow: inset 0 1px 0 oklch(90% 0.025 78 / 0.08);
+  color: color-mix(in oklab, var(--step-tone) 54%, var(--home-ink));
+}
+
+.dark .home-cta-panel {
+  background:
+    radial-gradient(
+      520px 260px at 12% 28%,
+      color-mix(in oklab, var(--home-brand-orange) 20%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      540px 300px at 88% 48%,
+      color-mix(in oklab, var(--home-brand-blue) 18%, transparent),
+      transparent 64%
+    ),
+    var(--home-paper);
 }
 
 .dark .ai-cove-design-wordmark__prefix {
   color: var(--home-ink);
+}
+
+.dark .home-footer-brand img {
+  background: var(--home-paper);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--home-brand-orange) 32%, transparent),
+    0 10px 24px color-mix(in oklab, var(--home-brand-orange) 16%, transparent);
+}
+
+.dark .home-footer-tagline-mark {
+  box-shadow: 0 0 0 5px
+    color-mix(in oklab, var(--home-brand-blue) 14%, transparent);
 }
 
 /* Shared layout for sign-in, sign-up and password recovery. */
@@ -3017,22 +3454,16 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @media (max-width: 960px) {
-  .home-motion-toggle {
-    top: 84px;
-    bottom: auto;
-  }
-
   .home-stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-block: 16px;
+    grid-template-columns: repeat(2, 1fr);
   }
 
-  .home-stat:nth-child(3) {
-    border-inline-start: 0;
+  .home-stat:nth-child(2) {
+    border-right: 0;
   }
 
   .home-stat:nth-child(n + 3) {
-    border-top: 1px solid var(--home-line);
+    border-top: 1px solid var(--home-hairline);
   }
 
   .ecosystem-head {
@@ -3050,17 +3481,36 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .proof-spread {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 1fr;
     gap: 32px;
   }
 
-  .proof-head h2 {
-    max-width: none;
+  .proof-head {
+    position: static;
   }
 
-  .home-step-card {
-    gap: 12px;
-    padding-inline: 20px;
+  .row-content {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .row-line strong {
+    white-space: normal;
+  }
+
+  .proof-row {
+    grid-template-columns: 76px 1fr;
+    gap: 18px;
+  }
+
+  .home-steps-flow {
+    grid-template-columns: 1fr;
+    gap: 36px;
+    padding: 32px 0 36px;
+  }
+
+  .home-steps-flow::before {
+    display: none;
   }
 
   .home-footer-main {
@@ -3100,6 +3550,7 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .ai-cove-landing-header .public-header-nav {
+    min-height: 66px;
     height: 66px !important;
   }
 
@@ -3109,7 +3560,7 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .ai-cove-landing-header .public-header-brand > span {
-    font-size: 23px;
+    font-size: 22px;
   }
 
   .ai-cove-landing-header .public-header-brand small {
@@ -3118,68 +3569,56 @@ For commercial licensing, please contact support@quantumnous.com
     letter-spacing: 0.05em;
   }
 
-  .ai-cove-home .wrap,
   .home-shell {
-    width: calc(100% - 32px);
+    width: min(100% - 32px, 1180px);
   }
 
   .home-hero {
-    padding-block: 102px 36px;
-  }
-
-  .home-hero:not(:has(.home-hero-floating-field canvas))::before {
-    top: 33%;
-    opacity: 0.5;
+    padding-top: 108px;
   }
 
   .home-hero-floating-field {
     display: block;
-    top: 33%;
-    height: clamp(270px, 66% - 194px, 390px);
-    opacity: 0.58;
+    top: 72px;
+    width: min(980px, 242vw);
+    height: 390px;
+    opacity: 0.44;
     pointer-events: none;
-  }
-
-  .home-motion-toggle {
-    inset: 76px 12px auto auto;
-    border-color: transparent;
-    background: transparent;
-  }
-
-  .home-eyebrow {
-    gap: 12px;
-    font-size: 11px;
-  }
-
-  .home-eyebrow::before,
-  .home-eyebrow::after {
-    width: 30px;
+    mask-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      black 9%,
+      black 91%,
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      black 9%,
+      black 91%,
+      transparent 100%
+    );
   }
 
   .home-hero-title {
-    margin-top: 16px;
-    font-size: clamp(38px, 12.6vw, 64px);
-    letter-spacing: -0.035em;
-    line-height: 1.08;
+    max-width: min(100%, 7.3em);
+    margin-inline: auto;
+    font-size: clamp(42px, 12.5vw, 52px);
+    letter-spacing: -0.05em;
     overflow-wrap: anywhere;
   }
 
-  .home-hero-title:is(:lang(vi), :lang(ja)) {
-    font-size: min(10.3vw, 58px);
-  }
-
-  .home-hero-sub {
-    margin-top: 20px;
-    font-size: 16px;
-  }
-
-  .home-hero-sub-muted {
-    font-size: 15px;
+  .home-title-accent {
+    display: block;
+    white-space: nowrap;
   }
 
   .home-actions {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .home-hero .home-actions {
     gap: 10px;
     margin-top: 22px;
   }
@@ -3199,65 +3638,50 @@ For commercial licensing, please contact support@quantumnous.com
     padding-inline-end: 16px;
   }
 
-  .home-examples {
-    padding-block: 48px 0;
+  .home-btn {
+    width: 100%;
   }
 
-  .home-guide {
-    padding-top: 24px;
+  .home-terminal-wrap {
+    margin-top: 38px;
   }
 
   .home-terminal-card {
-    border-radius: 16px;
+    border-radius: 19px;
   }
 
-  .home-tab-strip {
-    display: grid;
-    grid-template-columns: 0.8fr 1.4fr 1fr 1fr;
-    gap: 0;
-    padding: 4px 4px 0;
-  }
-
-  .home-api-tab {
-    font-size: 13px;
-    padding-inline: 0;
-  }
-
-  .home-terminal-label {
+  .home-terminal-status {
     display: none;
   }
 
-  .home-endpoint-row {
-    padding: 6px 4px 6px 12px;
-    gap: 6px;
+  .home-endpoint-row,
+  .home-code-panel,
+  .home-terminal-footer {
+    padding-inline: 16px;
   }
 
-  .home-method {
-    padding-inline: 6px;
+  .home-terminal-body {
+    grid-template-rows: auto auto;
+    font-size: 11.2px;
   }
 
-  .home-endpoint,
-  .home-code-panel pre,
-  .home-code-panel code {
-    font-size: 13px;
+  .home-terminal-footer {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
-  .home-code-panel {
-    padding: 18px 16px;
+  .home-stats-grid {
+    grid-template-columns: 1fr;
   }
 
   .home-stat {
     min-height: 104px;
-    padding-inline: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--home-hairline);
   }
 
-  .home-stat > span {
-    font-size: 14px;
-  }
-
-  .home-section h2,
-  .home-stat strong {
-    font-size: clamp(30px, 8vw, 36px);
+  .home-stat:last-child {
+    border-bottom: 0;
   }
 
   .home-features .ecosystem-head h2 {
@@ -3275,77 +3699,18 @@ For commercial licensing, please contact support@quantumnous.com
     gap: 14px;
   }
 
-  .proof-spread {
-    margin-top: 64px;
-    gap: 24px;
-  }
-
-  .row-content h3::after {
-    display: none;
+  .row-num {
+    font-size: 56px;
   }
 
   .proof-row {
-    grid-template-columns: 40px minmax(0, 1fr);
-    align-items: start;
+    grid-template-columns: 64px 1fr;
     gap: 14px;
-    padding-block: 22px;
-  }
-
-  .row-num {
-    font-size: 36px;
-  }
-
-  .row-content {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .home-section-head.center {
-    margin-bottom: 28px;
-  }
-
-  .home-steps-flow {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0;
-  }
-
-  .home-step-card {
-    grid-template-columns: 44px minmax(0, 1fr);
-    gap: 6px 16px;
     padding: 24px 0;
   }
 
-  .home-step-card + .home-step-card {
-    border-inline-start: 0;
-    border-top: 1px solid var(--home-line);
-  }
-
-  .step-icon {
-    width: 44px;
-    height: 44px;
-    grid-row: 1 / 3;
-    align-self: start;
-  }
-
-  .home-step-card h3,
-  .home-step-card p {
-    grid-column: 2;
-    margin-top: 0;
-  }
-
-  .home-cta-panel {
-    padding: 40px 18px;
-    border-radius: 16px;
-  }
-
-  .home-cta-panel::before {
-    background-size: 140% 40%;
-    background-position: center 84%;
-    opacity: 0.28;
-  }
-
-  .home-cta-panel p {
-    font-size: 16px;
+  .step-num-display {
+    font-size: 88px;
   }
 
   .home-footer-bottom {
@@ -3404,24 +3769,6 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @media (max-width: 360px) {
-  .home-hero {
-    padding-block: 94px 28px;
-  }
-
-  .home-hero-sub {
-    font-size: 15px;
-    line-height: 1.55;
-    margin-top: 16px;
-  }
-
-  .home-hero-sub-muted {
-    font-size: 14px;
-  }
-
-  .home-hero-sub-muted > span:lang(zh) {
-    letter-spacing: -0.012em;
-  }
-
   .home-extension-app-copy {
     padding-block: 8px;
   }

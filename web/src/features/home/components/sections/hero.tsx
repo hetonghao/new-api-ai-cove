@@ -17,56 +17,56 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Download, Pause, Play } from 'lucide-react'
+import { ArrowRight, Download } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
-
-import { Button } from '@/components/ui/button'
-import { useMediaQuery } from '@/hooks/use-media-query'
 
 import {
   getDesktopDownloadTarget,
   getTurboDesktopDownloadTarget,
 } from '../../lib/desktop-download'
 import { HeroFloatingLines } from '../hero-floating-lines'
+import { HeroTerminalDemo } from '../hero-terminal-demo'
 
 interface HeroProps {
-  isAuthenticated: boolean
-  animateBackground: boolean
-  onAnimationChange: (enabled: boolean) => void
+  className?: string
+  isAuthenticated?: boolean
 }
 
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [oneApiSitePrefix, oneApiSiteSuffix] = t('One API site').split('API')
   const desktopDownload = getDesktopDownloadTarget()
   const turboDownload = getTurboDesktopDownloadTarget()
   const desktopPlatformLabel =
     desktopDownload.platform === 'windows' ? 'Windows' : 'macOS'
 
   return (
-    <section className='home-hero' data-enter aria-labelledby='home-hero-title'>
-      {!reducedMotion && props.animateBackground && <HeroFloatingLines />}
-      <div className='wrap home-hero-copy landing-animate-fade-up'>
+    <section className='home-shell home-hero' aria-labelledby='home-hero-title'>
+      <HeroFloatingLines />
+      <div className='home-hero-copy landing-animate-fade-up'>
         <div className='home-eyebrow'>AI Cove</div>
         <h1 id='home-hero-title' className='home-hero-title'>
-          <Trans
-            i18nKey='One API endpoint for frontier AI models'
-            components={{
-              line: <span className='home-title-line' />,
-              api: <span className='home-title-api' />,
-              models: <em className='home-title-line home-title-accent' />,
-            }}
-          />
+          <span className='home-title-line'>
+            {oneApiSitePrefix}
+            <span className='home-title-api'>{t('API')}</span>
+            {oneApiSiteSuffix}
+          </span>
+          <span className='home-title-line'>{t('connects all')}</span>
+          <span className='home-title-line home-title-accent'>
+            {t('frontier AI models')}
+          </span>
         </h1>
         <p className='home-hero-sub'>
           <span className='home-hero-sub-lead'>
             {t('Built for AI applications, global developers, and teams')}
           </span>
           <span className='home-hero-sub-muted'>
-            <span>{t('Use one key to call GPT, Claude, and Gemini.')}</span>{' '}
-            <span>
-              {t('Pay as you go and track usage and costs in the dashboard.')}
-            </span>
+            <Trans
+              i18nKey='Fast direct access, no account-ban risk, non-expiring balance, and better value. Low-latency access to ChatGPT, Claude, Gemini, and other frontier models.'
+              components={{
+                nowrap: <span className='home-cjk-nowrap' />,
+              }}
+            />
           </span>
         </p>
         <div className='home-actions'>
@@ -149,24 +149,12 @@ export function Hero(props: HeroProps) {
           </div>
         </div>
       </div>
-      {!reducedMotion && (
-        <Button
-          type='button'
-          variant='ghost'
-          size='icon'
-          className='home-motion-toggle'
-          title={t('Background animation')}
-          aria-label={t('Background animation')}
-          aria-pressed={props.animateBackground}
-          onClick={() => props.onAnimationChange(!props.animateBackground)}
-        >
-          {props.animateBackground ? (
-            <Pause aria-hidden />
-          ) : (
-            <Play aria-hidden />
-          )}
-        </Button>
-      )}
+      <div
+        className='landing-animate-fade-up'
+        style={{ animationDelay: '180ms' }}
+      >
+        <HeroTerminalDemo />
+      </div>
     </section>
   )
 }

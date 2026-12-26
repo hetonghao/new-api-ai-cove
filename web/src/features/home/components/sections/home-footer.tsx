@@ -90,9 +90,7 @@ function ProductCard(props: ProductCardProps): ReactElement {
   )
 }
 
-export function HomeFooter(props: {
-  animateBackground?: boolean
-}): ReactElement {
+export function HomeFooter(): ReactElement {
   const { t } = useTranslation()
   const { logo } = useSystemConfig()
   const currentYear = new Date().getFullYear()
@@ -105,14 +103,7 @@ export function HomeFooter(props: {
         <div className='home-footer-main'>
           <div className='home-footer-platform'>
             <Link to='/' className='home-footer-brand'>
-              <img
-                src={displayLogo}
-                alt=''
-                width={44}
-                height={44}
-                loading='lazy'
-                decoding='async'
-              />
+              <img src={displayLogo} alt={displayName} />
               <span>
                 <small>{t('Unified API Gateway')}</small>
                 <strong>{displayName}</strong>
@@ -121,7 +112,7 @@ export function HomeFooter(props: {
             <p>{t(AI_COVE_DESCRIPTION)}</p>
           </div>
           <div className='home-footer-connection' aria-hidden='true'>
-            <HomeFooterStrands paused={props.animateBackground === false} />
+            <HomeFooterStrands />
           </div>
           <div className='home-footer-product-stack'>
             <ProductCard product='design' />

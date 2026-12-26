@@ -27,29 +27,15 @@ import {
   RouterContextProvider,
 } from '@tanstack/react-router'
 import { render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import type { DetachedWindowAPI } from 'happy-dom'
 import { createInstance } from 'i18next'
-import { useState } from 'react'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import zh from '@/i18n/locales/zh.json'
 
+import { CTA } from '../cta'
 import { Hero } from '../hero'
-
-function HeroPage(props: { signedIn: boolean }) {
-  const [animate, setAnimate] = useState(true)
-  return (
-    <main className='ai-cove-home'>
-      <Hero
-        isAuthenticated={props.signedIn}
-        animateBackground={animate}
-        onAnimationChange={setAnimate}
-      />
-    </main>
-  )
-}
 
 const { happyDOM } = window as typeof window & { happyDOM: DetachedWindowAPI }
 const initialWidth = window.innerWidth
@@ -62,7 +48,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function renderHero(width: number, signedIn = false) {
+async function renderHero(width: number, signedIn = false, showCTA = false) {
   happyDOM.setViewport({ width })
   document.head.append(styles)
   const i18n = createInstance()
@@ -75,7 +61,10 @@ async function renderHero(width: number, signedIn = false) {
   return render(
     <I18nextProvider i18n={i18n}>
       <RouterContextProvider router={router}>
-        <HeroPage signedIn={signedIn} />
+        <main className='ai-cove-home'>
+          <Hero isAuthenticated={signedIn} />
+          {showCTA && <CTA isAuthenticated={signedIn} />}
+        </main>
       </RouterContextProvider>
     </I18nextProvider>
   )
@@ -140,27 +129,20 @@ it('sends signed-in visitors to the dashboard and respects reduced motion', asyn
   expect(container.querySelector('canvas')).toBeNull()
 })
 
-it('places motion control above the download row on compact tablets', async () => {
-  const media = window.matchMedia('screen')
-  vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
-  await renderHero(720)
-  const toggle = screen.getByRole('button', { name: '背景动画' })
-  const position = getComputedStyle(toggle)
-  expect(position.top).toBe('84px')
-  expect(position.bottom).toBe('auto')
+it('keeps the larger action buttons in the hero and the compact ones at the end', async () => {
+  await renderHero(1024, false, true)
+  const buttons = screen.getAllByRole('link', { name: '开始使用' })
+  expect(buttons).toHaveLength(2)
+  expect(getComputedStyle(buttons[0]).fontSize).toBe('15px')
+  expect(getComputedStyle(buttons[1]).fontSize).toBe('13px')
 })
 
-it('lets a keyboard user turn off background motion and restore it', async () => {
-  const media = window.matchMedia('screen')
-  vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
-  const user = userEvent.setup()
-  await renderHero(1024)
-  const toggle = screen.getByRole('button', { name: '背景动画', pressed: true })
-  toggle.focus()
-  await user.keyboard(' ')
-  expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await user.keyboard('{Enter}')
-  expect(toggle).toHaveAttribute('aria-pressed', 'true')
+it('shows the original introduction and the API example in the hero', async () => {
+  await renderHero(390)
+  const hero = screen.getByRole('region', { name: /API/ })
+  expect(hero).toHaveTextContent('高速直连')
+  expect(
+    within(hero).getByRole('button', { name: 'Chat', pressed: true })
+  ).toBeVisible()
+  expect(within(hero).getByText('/v1/chat/completions')).toBeVisible()
 })

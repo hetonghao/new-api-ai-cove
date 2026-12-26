@@ -19,14 +19,18 @@ For commercial licensing, please contact support@quantumnous.com
 import { Activity, KeyRound, PlugZap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { AnimateInView } from '@/components/animate-in-view'
+
 export function HowItWorks() {
   const { t } = useTranslation()
 
   const steps = [
     {
       num: '01',
-      title: t('Create API Key'),
-      desc: t('Create a key for your app or coding tool in the dashboard.'),
+      title: t('Configure'),
+      desc: t(
+        'Add your API keys, set up channels and configure access permissions'
+      ),
       toneSoft: 'var(--home-peach-soft)',
       toneLine: 'rgba(245, 184, 133, 0.55)',
       tone: '#8a5a2a',
@@ -34,8 +38,10 @@ export function HowItWorks() {
     },
     {
       num: '02',
-      title: t('Configure your client'),
-      desc: t('Set the Base URL and API key, then choose a model.'),
+      title: t('Connect'),
+      desc: t(
+        'Connect through OpenAI, Claude, Gemini, and other compatible API routes'
+      ),
       toneSoft: 'var(--home-sky-soft)',
       toneLine: 'rgba(179, 212, 232, 0.6)',
       tone: '#2d6e89',
@@ -43,8 +49,8 @@ export function HowItWorks() {
     },
     {
       num: '03',
-      title: t('Check usage'),
-      desc: t('Send a request and check its cost in the usage logs.'),
+      title: t('Monitor'),
+      desc: t('Track usage, costs and performance with real-time analytics'),
       toneSoft: 'var(--home-sage-soft)',
       toneLine: 'rgba(158, 199, 158, 0.6)',
       tone: '#5f895c',
@@ -53,15 +59,21 @@ export function HowItWorks() {
   ]
 
   return (
-    <>
-      <div className='home-section-head center'>
+    <section
+      className='home-section home-shell'
+      id='how-it-works'
+      aria-labelledby='how-title'
+    >
+      <AnimateInView className='home-section-head center'>
+        <div className='home-kicker'>{t('How It Works')}</div>
         <h2 id='how-title'>{t('Three steps to get started')}</h2>
-      </div>
+      </AnimateInView>
 
-      <ol className='home-steps-flow'>
-        {steps.map((step) => (
-          <li
+      <div className='home-steps-flow'>
+        {steps.map((step, i) => (
+          <AnimateInView
             key={step.num}
+            delay={i * 120}
             className='home-step-card'
             style={
               {
@@ -71,17 +83,22 @@ export function HowItWorks() {
               } as React.CSSProperties
             }
           >
+            <span className='step-num-display' aria-hidden='true'>
+              {step.num}
+            </span>
             <div className='step-icon' aria-hidden='true'>
               {step.icon}
             </div>
             <span className='step-tag'>
-              {t('Step {{number}}', { number: step.num })}
+              <span className='step-tag-num'>
+                {t('Step {{number}}', { number: step.num })}
+              </span>
             </span>
             <h3>{step.title}</h3>
             <p>{step.desc}</p>
-          </li>
+          </AnimateInView>
         ))}
-      </ol>
-    </>
+      </div>
+    </section>
   )
 }

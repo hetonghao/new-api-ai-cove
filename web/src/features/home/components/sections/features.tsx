@@ -22,6 +22,8 @@ import GeminiIcon from '@lobehub/icons/es/Gemini/components/Color'
 import OpenClawIcon from '@lobehub/icons/es/OpenClaw/components/Color'
 import { useTranslation } from 'react-i18next'
 
+import { AnimateInView } from '@/components/animate-in-view'
+
 export function Features() {
   const { t } = useTranslation()
   const ecosystemTools = [
@@ -66,13 +68,15 @@ export function Features() {
       description: t(
         'Keep local tools and CI on the same compatible API contract without changing your client workflow.'
       ),
+      tone: '#8a6f2a',
     },
     {
       num: '02',
       title: t('Highly available routing'),
       description: t(
-        'Requests can switch to a backup channel when the primary is unavailable.'
+        'Health checks, fallback order, and grouped channels keep critical requests moving.'
       ),
+      tone: '#5f895c',
     },
     {
       num: '03',
@@ -80,13 +84,15 @@ export function Features() {
       description: t(
         'Change the Base URL, keep your client code, and route through OpenAI-compatible APIs.'
       ),
+      tone: '#2d6e89',
     },
     {
       num: '04',
-      title: t('API compatibility'),
+      title: t('Full compatibility'),
       description: t(
-        'Use the request formats of Chat, Responses, Claude, and Gemini.'
+        'Preserve common model behaviors across Chat, Responses, Claude, Gemini, and image workflows.'
       ),
+      tone: '#6e5e9e',
     },
   ]
 
@@ -124,25 +130,43 @@ export function Features() {
           )
         })}
       </div>
-      <div className='proof-spread'>
-        <div className='proof-head'>
-          <div className='home-kicker'>{t('Gateway features')}</div>
-          <h2>{t('From development to production')}</h2>
+
+      <hr className='home-core-rule' aria-hidden='true' />
+
+      <AnimateInView className='home-core-block'>
+        <div className='proof-spread'>
+          <header className='proof-head'>
+            <div className='home-kicker'>{t('Usage value')}</div>
+            <h3>
+              {t(
+                'Unlock your coding throughput and let frontier AI write with you'
+              )}
+            </h3>
+            <p className='lede'>
+              {t('Four reasons developers ship faster on AI Cove.')}
+            </p>
+          </header>
+
+          <ol className='proof-list' aria-label={t('Usage value')}>
+            {proofRows.map((row) => (
+              <li
+                className='proof-row'
+                key={row.num}
+                style={{ '--tone-dark': row.tone } as React.CSSProperties}
+              >
+                <span className='row-num'>{row.num}</span>
+                <div className='row-content'>
+                  <div className='row-line'>
+                    <strong>{row.title}</strong>
+                    <span className='row-leader' aria-hidden='true' />
+                  </div>
+                  <p>{row.description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
-        <ol className='proof-list'>
-          {proofRows.map((row) => (
-            <li className='proof-row' key={row.num}>
-              <span className='row-num' aria-hidden='true'>
-                {row.num}
-              </span>
-              <div className='row-content'>
-                <h3>{row.title}</h3>
-                <p>{row.description}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
+      </AnimateInView>
     </section>
   )
 }

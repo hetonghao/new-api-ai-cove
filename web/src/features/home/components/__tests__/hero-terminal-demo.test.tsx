@@ -16,56 +16,50 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 
 import { HeroTerminalDemo } from '../hero-terminal-demo'
 
-it('keeps the current request visible while the reader scrolls', () => {
-  vi.useFakeTimers()
-  try {
-    const standardMotion = window.matchMedia('screen')
-    vi.spyOn(window, 'matchMedia').mockReturnValue(standardMotion)
-    render(<HeroTerminalDemo />)
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
-    fireEvent.wheel(window, { deltaY: 300 })
-    act(() => {
-      vi.advanceTimersByTime(10_000)
+it.each([false, true])(
+  'rotates after scrolling only when reduced motion is off (reduced=%s)',
+  async (reduced) => {
+    vi.useFakeTimers()
+    const media = window.matchMedia('screen')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      ...media,
+      matches: reduced,
     })
-
+    render(<HeroTerminalDemo />)
     expect(screen.getByRole('button', { pressed: true })).toHaveTextContent(
       'Chat'
     )
-    expect(screen.getByText('/v1/chat/completions')).toBeVisible()
-  } finally {
-    vi.useRealTimers()
+    fireEvent.wheel(window, { deltaY: 300 })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(screen.getByRole('button', { pressed: true })).toHaveTextContent(
+      reduced ? 'Chat' : 'Responses'
+    )
   }
-})
+)
 
-it('keeps the chosen example, its visible endpoint and the copied path in sync', async () => {
+it('shows the selected API path and metrics when changing examples by keyboard', async () => {
   const user = userEvent.setup()
   render(<HeroTerminalDemo />)
-
   const gemini = screen.getByRole('button', { name: 'Gemini' })
   gemini.focus()
   await user.keyboard('{Enter}')
-  expect(gemini).toHaveAttribute('aria-pressed', 'true')
+  await waitFor(() => expect(gemini).toHaveAttribute('aria-pressed', 'true'))
   expect(
     screen.getByText('/v1beta/models/{model}:generateContent')
   ).toBeVisible()
-  expect(screen.getByText('"contents"')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Copy endpoint path' }))
-  expect(await navigator.clipboard.readText()).toBe(
-    '/v1beta/models/{model}:generateContent'
-  )
-  expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible()
-
-  await user.click(screen.getByRole('button', { name: 'Responses' }))
-  expect(screen.getByRole('button', { pressed: true })).toHaveTextContent(
-    'Responses'
-  )
-  expect(screen.getByText('"input"')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Copy endpoint path' }))
-  expect(await navigator.clipboard.readText()).toBe('/v1/responses')
+  expect(screen.getByText('流式 · SSE')).toBeVisible()
+  expect(screen.getByText('93')).toBeVisible()
 })

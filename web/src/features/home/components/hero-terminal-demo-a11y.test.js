@@ -71,16 +71,3 @@ test('hero terminal uses its soft tones for dark active tabs', () => {
     /\.dark \.home-api-tab\.active\s*\{[\s\S]*?border-bottom-color:\s*var\(--tone-soft\);[\s\S]*?color:\s*var\(--tone-soft\);[\s\S]*?\}/
   )
 })
-
-test('long endpoint paths and code wrap instead of truncating on narrow screens', () => {
-  const endpoint = styles.match(/\.home-endpoint\s*\{([^}]*)\}/)?.[1] ?? ''
-  const code = styles.match(/\.home-code-panel code\s*\{([^}]*)\}/)?.[1] ?? ''
-
-  assert.match(endpoint, /overflow-wrap:\s*anywhere/)
-  assert.doesNotMatch(
-    endpoint,
-    /white-space:\s*nowrap|text-overflow:\s*ellipsis/
-  )
-  assert.match(code, /white-space:\s*pre-wrap/)
-  assert.match(code, /overflow-wrap:\s*anywhere/)
-})
