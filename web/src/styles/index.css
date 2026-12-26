@@ -1427,75 +1427,49 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .home-terminal-wrap {
-  position: relative;
-  width: min(840px, 100%);
-  margin: 54px auto 0;
-}
-
-.home-terminal-wrap::before {
-  content: '';
-  position: absolute;
-  inset: 26px -22px -18px;
-  z-index: -1;
-  border-radius: 34px;
-  background:
-    radial-gradient(
-      circle at 12% 18%,
-      rgba(245, 184, 133, 0.34),
-      transparent 32%
-    ),
-    radial-gradient(
-      circle at 84% 24%,
-      rgba(179, 212, 232, 0.34),
-      transparent 34%
-    ),
-    radial-gradient(
-      circle at 48% 96%,
-      rgba(197, 184, 224, 0.26),
-      transparent 36%
-    );
-  filter: blur(10px);
+  width: min(912px, 100%);
+  margin: 64px auto 0;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .home-terminal-card {
   overflow: hidden;
   border: 1px solid var(--home-line);
-  border-radius: 24px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    var(--home-shadow),
-    0 2px 0 rgba(60, 40, 20, 0.035);
+  border-radius: 20px;
+  background: var(--home-paper);
+  box-shadow: var(--home-shadow);
   text-align: left;
 }
 
 .home-tab-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 11px 14px 0;
-  border-bottom: 1px solid var(--home-hairline);
-  background: linear-gradient(
-    180deg,
-    rgba(250, 245, 239, 0.94),
-    rgba(255, 255, 255, 0.62)
-  );
-  overflow-x: auto;
+  gap: 8px;
+  padding: 6px 20px 0;
+  border-bottom: 1px solid var(--home-line);
+  background: var(--home-paper-tint);
 }
 
 .home-api-tab {
-  position: relative;
   min-height: 44px;
-  min-width: max-content;
+  min-width: 0;
+  padding: 0 12px;
   border: 0;
   border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--home-muted);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 11px 12px 12px;
+  font-size: 14px;
+  font-weight: 600;
   transition:
     color 160ms var(--home-ease),
     border-color 160ms var(--home-ease);
+}
+
+.home-api-tab:hover {
+  color: var(--home-ink);
+  border-bottom-color: var(--home-line-strong);
 }
 
 .home-api-tab.active {
@@ -1503,154 +1477,109 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--tone);
 }
 
-.home-terminal-status {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px 10px;
-  color: var(--home-muted);
-  font-family: var(--home-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
+.home-api-tab:focus-visible,
+.home-copy-path:focus-visible {
+  outline: 2px solid var(--home-ink-soft);
+  outline-offset: -3px;
 }
 
-.home-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--home-sage);
-  box-shadow:
-    0 0 0 4px var(--home-sage-soft),
-    0 0 14px rgba(158, 199, 158, 0.64);
+.home-terminal-label {
+  margin-inline-start: auto;
+  padding: 0 8px 6px;
+  color: var(--home-muted);
+  font: 500 13px var(--home-body);
 }
 
 .home-endpoint-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 0;
-  padding: 15px 22px;
+  padding: 8px 16px 8px 28px;
   border-bottom: 1px solid var(--home-hairline);
-  background: rgba(253, 249, 245, 0.42);
 }
 
 .home-method {
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--tone-soft);
-  color: var(--tone-dark);
-  font-family: var(--home-mono);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  padding: 4px 7px;
+  color: var(--tone);
+  font: 700 12px/1.4 var(--home-mono);
+  padding: 4px 8px;
 }
 
 .home-endpoint {
   min-width: 0;
-  overflow: hidden;
-  color: var(--home-ink-soft);
-  font-family: var(--home-mono);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--home-ink);
+  font: 500 14px/1.5 var(--home-mono);
+  overflow-wrap: anywhere;
+}
+
+.home-copy-path {
+  color: var(--home-muted);
+}
+
+.home-copy-path:hover {
+  color: var(--home-ink);
+  background: var(--home-paper-tint);
 }
 
 .home-terminal-body {
   display: grid;
-  grid-template-rows: minmax(224px, auto) minmax(148px, auto);
+  grid-template-columns: minmax(0, 1fr);
   color: var(--home-ink-soft);
-  font-family: var(--home-mono);
-  font-size: 12.5px;
-  line-height: 1.58;
 }
 
 .home-code-panel {
-  position: relative;
-  padding: 20px 22px;
+  min-width: 0;
+  padding: 22px 28px 24px;
+}
+
+.home-code-panel pre,
+.home-code-panel code {
+  margin: 0;
+  font: 14px/1.65 var(--home-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .home-response-panel {
   border-top: 1px solid var(--home-hairline);
-  background: rgba(250, 245, 239, 0.45);
+  background: color-mix(
+    in oklab,
+    var(--home-paper-tint) 55%,
+    var(--home-paper)
+  );
 }
 
 .home-section-label {
-  display: block;
-  margin-bottom: 10px;
-  color: var(--home-muted-2);
-  font-family: var(--home-body);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  line-height: 1;
-  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--home-muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.ai-cove-home .break-words {
-  min-height: 19px;
+.home-terminal-status {
+  color: #346440;
+  font: 600 12px/1.5 var(--home-mono);
 }
 
 .ai-cove-home .code-command {
-  color: #60915d;
+  color: #366541;
   font-weight: 700;
 }
 
 .ai-cove-home .code-flag {
-  color: #2f86ad;
+  color: #075f96;
 }
 
 .ai-cove-home .code-string {
-  color: #946334;
-}
-
-.ai-cove-home .code-number {
-  color: #7760a8;
-  font-weight: 700;
+  color: #925019;
 }
 
 .ai-cove-home .code-muted {
   color: var(--home-muted);
-}
-
-.home-terminal-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 11px 22px;
-  border-top: 1px solid var(--home-hairline);
-  background: linear-gradient(
-    180deg,
-    rgba(250, 245, 239, 0.42),
-    rgba(244, 236, 226, 0.55)
-  );
-  color: var(--home-muted);
-  font-family: var(--home-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.home-metrics {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-}
-
-.home-metrics strong {
-  color: var(--home-ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-
-.home-metric-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--home-line-strong);
 }
 
 .home-stats-band,
@@ -2761,79 +2690,22 @@ For commercial licensing, please contact support@quantumnous.com
   color: color-mix(in oklab, var(--home-brand-orange) 56%, var(--home-ink));
 }
 
-.dark .home-terminal-wrap::before {
-  opacity: 0.72;
-  background:
-    radial-gradient(
-      circle at 12% 18%,
-      color-mix(in oklab, var(--home-brand-orange) 22%, transparent),
-      transparent 34%
-    ),
-    radial-gradient(
-      circle at 84% 24%,
-      color-mix(in oklab, var(--home-brand-blue) 24%, transparent),
-      transparent 36%
-    ),
-    radial-gradient(
-      circle at 48% 96%,
-      color-mix(in oklab, oklch(70% 0.09 298) 18%, transparent),
-      transparent 38%
-    );
-  filter: blur(14px);
-}
-
-.dark .home-terminal-card {
-  background: color-mix(in oklab, var(--home-paper) 88%, transparent);
-  box-shadow: var(--home-shadow), var(--home-shadow-soft);
-}
-
-.dark .home-tab-strip {
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--home-paper-tint) 94%, transparent),
-    color-mix(in oklab, var(--home-paper) 72%, transparent)
-  );
-}
-
 .dark .home-api-tab.active {
   border-bottom-color: var(--tone-soft);
   color: var(--tone-soft);
 }
 
-.dark .home-endpoint-row {
-  background: color-mix(in oklab, var(--home-paper-tint) 52%, transparent);
-}
-
-.dark .home-response-panel {
-  background: color-mix(in oklab, var(--home-paper-tint) 58%, transparent);
-}
-
-.dark .home-terminal-footer {
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--home-paper-tint) 56%, transparent),
-    color-mix(in oklab, var(--home-paper-deep) 62%, transparent)
-  );
-}
-
+.dark .home-terminal-status,
 .dark .ai-cove-home .code-command {
-  color: oklch(77% 0.11 145);
+  color: #95d5a5;
 }
 
 .dark .ai-cove-home .code-flag {
-  color: var(--home-brand-blue);
+  color: #91cfee;
 }
 
 .dark .ai-cove-home .code-string {
-  color: oklch(78% 0.11 65);
-}
-
-.dark .ai-cove-home .code-number {
-  color: oklch(76% 0.1 298);
-}
-
-.dark .ai-cove-home .code-muted {
-  color: color-mix(in oklab, var(--home-muted) 84%, transparent);
+  color: #f5bf86;
 }
 
 .dark .home-stats-band {
@@ -3878,31 +3750,46 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .home-terminal-wrap {
-    margin-top: 38px;
+    margin-top: 40px;
   }
 
   .home-terminal-card {
-    border-radius: 19px;
+    border-radius: 16px;
   }
 
-  .home-terminal-status {
+  .home-tab-strip {
+    display: grid;
+    grid-template-columns: 0.8fr 1.4fr 1fr 1fr;
+    gap: 0;
+    padding: 4px 4px 0;
+  }
+
+  .home-api-tab {
+    font-size: 13px;
+    padding-inline: 0;
+  }
+
+  .home-terminal-label {
     display: none;
   }
 
-  .home-endpoint-row,
-  .home-code-panel,
-  .home-terminal-footer {
-    padding-inline: 16px;
+  .home-endpoint-row {
+    padding: 6px 4px 6px 12px;
+    gap: 6px;
   }
 
-  .home-terminal-body {
-    grid-template-rows: auto auto;
-    font-size: 11.2px;
+  .home-method {
+    padding-inline: 6px;
   }
 
-  .home-terminal-footer {
-    align-items: flex-start;
-    flex-direction: column;
+  .home-endpoint,
+  .home-code-panel pre,
+  .home-code-panel code {
+    font-size: 13px;
+  }
+
+  .home-code-panel {
+    padding: 18px 16px;
   }
 
   .home-stats-grid {
