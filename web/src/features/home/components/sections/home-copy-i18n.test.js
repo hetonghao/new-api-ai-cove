@@ -135,17 +135,19 @@ test('Chinese homepage uses concise copy for narrow sections', () => {
 })
 
 test('the localized headline keeps the API name and model phrase intact', () => {
-  const key = 'One API for multiple AI models'
+  const key = 'One API endpoint for frontier AI models'
   assert.ok(hero.includes(`i18nKey='${key}'`))
   for (const locale of ['en', 'zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi']) {
     const title = readLocale(locale)[key]
-    assert.match(
-      title,
-      /^<line>[^<]*<api>API<\/api>[^<]*<\/line><line>[^<]*<models>[^<]+<\/models>[^<]*<\/line>$/,
+    const lines = [...title.matchAll(/<(line|models)>(.*?)<\/\1>/g)]
+    assert.equal(lines.length, 3, locale)
+    assert.match(lines[0][2], /<api>API<\/api>/, locale)
+    assert.ok(
+      lines.every(([, , value]) => value.trim()),
       locale
     )
+    assert.equal(lines.filter(([, tag]) => tag === 'models').length, 1, locale)
   }
-  assert.equal(zh[key].replaceAll(/<[^>]*>/g, ''), '一个 API连接主流 AI 模型')
   assert.doesNotMatch(hero, /no account-ban risk/)
   assert.equal(zh['Better value'], '高性价比')
   assert.match(authLayout, /label:\s*'Better value'/)

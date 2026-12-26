@@ -94,8 +94,12 @@ export function Features() {
     <section className='home-section home-shell home-features' id='features'>
       <div className='ecosystem-head'>
         <div>
-          <div className='home-kicker'>{t('Compatible ecosystem')}</div>
-          <h2>{t('Use AI Cove in your coding tools')}</h2>
+          <div className='home-kicker'>
+            {t('Use AI Cove in your coding tools')}
+          </div>
+          <h2>
+            {t('Built for developers,')} <em>{t('designed for scale')}</em>
+          </h2>
         </div>
         <p className='note'>
           {t(

@@ -113,6 +113,19 @@ it.each([
   }
 )
 
+it('keeps the three lines of the brand headline distinct on a narrow screen', async () => {
+  await renderHero(320)
+  const heading = screen.getByRole('heading', { level: 1 })
+  const lines = [...heading.children]
+  expect(lines.map((line) => line.textContent?.replaceAll(/\s/g, ''))).toEqual([
+    '一个API站点',
+    '连接所有',
+    '顶尖AI模型',
+  ])
+  for (const line of lines) expect(getComputedStyle(line).display).toBe('block')
+  expect(getComputedStyle(lines[2]).fontStyle).toBe('italic')
+})
+
 it('sends signed-in visitors to the dashboard and respects reduced motion', async () => {
   const { container } = await renderHero(390, true)
   expect(
@@ -125,6 +138,17 @@ it('sends signed-in visitors to the dashboard and respects reduced motion', asyn
     screen.queryByRole('button', { name: '背景动画' })
   ).not.toBeInTheDocument()
   expect(container.querySelector('canvas')).toBeNull()
+})
+
+it('places motion control above the download row on compact tablets', async () => {
+  const media = window.matchMedia('screen')
+  vi.spyOn(window, 'matchMedia').mockReturnValue(media)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  await renderHero(720)
+  const toggle = screen.getByRole('button', { name: '背景动画' })
+  const position = getComputedStyle(toggle)
+  expect(position.top).toBe('84px')
+  expect(position.bottom).toBe('auto')
 })
 
 it('lets a keyboard user turn off background motion and restore it', async () => {

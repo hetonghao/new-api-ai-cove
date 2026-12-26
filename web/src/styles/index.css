@@ -697,23 +697,33 @@ For commercial licensing, please contact support@quantumnous.com
 .ai-cove-landing-header + .public-header-mobile-overlay,
 .ai-cove-home,
 .home-footer {
-  --home-bg: #fbfaf7;
-  --home-paper: #fffffc;
-  --home-paper-tint: #f7f5f0;
-  --home-paper-deep: #efede7;
-  --home-ink: #162538;
-  --home-ink-soft: #35465a;
-  --home-muted: #556477;
-  --home-line: #e4e1da;
-  --home-line-strong: #c6c8c8;
-  --home-hairline: rgb(26 46 62 / 10%);
-  --home-peach-soft: #fbe7d4;
-  --home-sky-soft: #e1f1fa;
-  --home-sage-soft: #e1efe6;
-  --home-brand-blue: #096d97;
-  --home-brand-orange: #bb4a06;
-  --home-action-text: #fff;
-  --home-shadow: 0 16px 44px rgb(25 40 55 / 7%), 0 2px 6px rgb(25 40 55 / 3%);
+  --home-bg: #fdf9f5;
+  --home-paper: #fffefa;
+  --home-paper-tint: #faf5ef;
+  --home-paper-deep: #f4ece2;
+  --home-ink: #2a2520;
+  --home-ink-soft: #51463c;
+  --home-muted: #6d6156;
+  --home-line: #eae0d3;
+  --home-line-strong: #d8c8b3;
+  --home-hairline: rgb(75 52 28 / 9%);
+  --home-peach-soft: #fce4cf;
+  --home-sky-soft: #def0fa;
+  --home-sage-soft: #e0eddc;
+  --home-brand-blue: #066e9e;
+  --home-brand-orange: #a24b0e;
+  --home-aqua: #07898c;
+  --home-copper: #bc5e1f;
+  --home-gold: #b07839;
+  --home-accent-end: #287da0;
+  --home-action-line: color-mix(
+    in oklab,
+    var(--home-copper) 56%,
+    var(--home-line)
+  );
+  --home-rim: rgb(255 255 255 / 87%);
+  --home-shadow: 0 20px 52px rgb(80 49 21 / 7%), 0 3px 6px rgb(80 49 21 / 3%);
+  --home-bevel: inset 0 1px 0 var(--home-rim), 0 2px 4px rgb(60 39 16 / 4%);
   --home-serif:
     'Instrument Serif', 'Songti SC', 'Noto Serif CJK SC', 'Iowan Old Style',
     Georgia, serif;
@@ -731,23 +741,27 @@ For commercial licensing, please contact support@quantumnous.com
 .dark .ai-cove-landing-header + .public-header-mobile-overlay,
 .dark .ai-cove-home,
 .dark .home-footer {
-  --home-bg: #0b1320;
-  --home-paper: #121e2e;
-  --home-paper-tint: #172437;
-  --home-paper-deep: #223047;
-  --home-ink: #f5f6f7;
-  --home-ink-soft: #d0d9e4;
-  --home-muted: oklch(76% 0.028 248);
-  --home-line: #2b394e;
-  --home-line-strong: #43546b;
-  --home-hairline: rgb(192 216 237 / 13%);
-  --home-peach-soft: #36271e;
-  --home-sky-soft: #142e43;
-  --home-sage-soft: #18362c;
-  --home-brand-blue: #74cef4;
-  --home-brand-orange: #ff995a;
-  --home-action-text: #20150f;
-  --home-shadow: 0 20px 56px rgb(0 0 0 / 22%);
+  --home-bg: #100d0a;
+  --home-paper: #211b16;
+  --home-paper-tint: #261f19;
+  --home-paper-deep: #32271d;
+  --home-ink: #f6ecdc;
+  --home-ink-soft: #d9cbb9;
+  --home-muted: oklch(72% 0.027 75);
+  --home-line: #3d3126;
+  --home-line-strong: #5e4937;
+  --home-hairline: rgb(243 217 183 / 11%);
+  --home-peach-soft: #3e2818;
+  --home-sky-soft: #18272d;
+  --home-sage-soft: #243024;
+  --home-brand-blue: #70c1e3;
+  --home-brand-orange: #f3ae71;
+  --home-aqua: #42d2c9;
+  --home-copper: #ff944a;
+  --home-gold: #d6a369;
+  --home-accent-end: #75bdd9;
+  --home-rim: rgb(255 239 212 / 9%);
+  --home-shadow: 0 22px 56px rgb(0 0 0 / 32%);
   color-scheme: dark;
 }
 
@@ -758,6 +772,8 @@ For commercial licensing, please contact support@quantumnous.com
 
 .ai-cove-landing-header {
   border-bottom: 1px solid var(--home-hairline);
+  background: color-mix(in oklab, var(--home-bg) 90%, transparent);
+  backdrop-filter: blur(18px) saturate(125%);
 }
 
 .home-skip a {
@@ -790,7 +806,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .ai-cove-landing-header .public-header-brand {
-  gap: 10px;
+  gap: 11px;
   min-height: 44px;
 }
 
@@ -799,15 +815,47 @@ For commercial licensing, please contact support@quantumnous.com
   height: 44px;
 }
 
+.ai-cove-landing-header .public-header-brand img {
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px var(--home-hairline),
+    0 4px 12px rgb(134 75 26 / 8%);
+}
+
 .ai-cove-landing-header .public-header-brand > span {
+  display: block;
   max-width: none;
+  overflow: visible;
   color: var(--home-ink);
-  font: italic 400 32px/1.2 var(--home-serif);
-  letter-spacing: -0.025em;
+  font: italic 400 27px/1.05 var(--home-serif);
+  letter-spacing: -0.018em;
+}
+
+.ai-cove-landing-header .public-header-brand small {
+  display: block;
+  margin-bottom: 3px;
+  font: 600 10px/1.1 var(--home-body);
+  letter-spacing: 0.1em;
+  color: var(--home-muted);
+}
+
+.ai-cove-landing-header .public-header-brand small:lang(zh) {
+  letter-spacing: 0.16em;
 }
 
 .ai-cove-landing-header .public-header-desktop {
-  gap: 4px;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--home-line);
+  border-radius: 999px;
+  background: linear-gradient(
+    175deg,
+    var(--home-paper),
+    color-mix(in oklab, var(--home-paper) 65%, var(--home-bg))
+  );
+  box-shadow:
+    inset 0 1px 0 var(--home-rim),
+    0 5px 18px rgb(66 40 16 / 5%);
 }
 
 .ai-cove-landing-header .public-header-desktop a,
@@ -817,10 +865,10 @@ For commercial licensing, please contact support@quantumnous.com
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: 999px;
   color: var(--home-ink-soft);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 550;
   white-space: nowrap;
 }
 
@@ -830,7 +878,8 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .ai-cove-landing-header .public-header-desktop a[aria-current='page'] {
-  color: var(--home-brand-orange);
+  background: var(--home-paper-deep);
+  color: var(--home-ink);
   font-weight: 650;
 }
 
@@ -839,28 +888,35 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--home-ink);
 }
 
-.ai-cove-landing-header .public-header-desktop .public-header-auth-button {
-  border-radius: 999px;
-}
-
 .ai-cove-landing-header .public-header-auth-button,
 .ai-cove-landing-header
   + .public-header-mobile-overlay
   .public-header-mobile-auth-button {
-  padding-inline: 20px;
-  border: 1px solid var(--home-line-strong);
+  border: 1px solid var(--home-action-line);
   border-radius: 999px;
-  background: var(--home-paper);
-  color: var(--home-ink);
-  box-shadow: none;
+  background: linear-gradient(
+    150deg,
+    var(--home-peach-soft),
+    var(--home-paper) 105%
+  );
+  color: var(--home-brand-orange);
+  box-shadow:
+    var(--home-bevel),
+    0 4px 14px rgb(186 102 31 / 9%);
   animation: homeButtonFloat 5.8s var(--home-ease);
   transition:
-    background 180ms var(--home-ease),
+    border-color 180ms var(--home-ease),
     transform 260ms var(--home-ease);
+}
+
+.ai-cove-landing-header .public-header-desktop .public-header-auth-button {
+  padding-inline: 18px;
+  color: var(--home-brand-orange);
 }
 
 .ai-cove-landing-header .public-header-auth-button:hover {
   transform: translateY(-1px);
+  border-color: var(--home-copper);
 }
 
 .ai-cove-landing-header .public-header-auth-button:active {
@@ -872,21 +928,20 @@ For commercial licensing, please contact support@quantumnous.com
     min-width: max-content;
   }
 
-  .ai-cove-landing-header .public-header-brand > span {
-    font-size: 28px;
-  }
-
   .ai-cove-landing-header .public-header-desktop {
     gap: 0;
   }
 
   .ai-cove-landing-header .public-header-desktop a {
     padding-inline: 6px;
-    font-size: 13px;
   }
 
   .ai-cove-landing-header .public-header-desktop .public-header-auth-button {
     padding-inline: 12px;
+  }
+
+  .ai-cove-landing-header .public-header-brand small:not(:lang(zh)) {
+    display: none;
   }
 }
 
@@ -1078,68 +1133,68 @@ For commercial licensing, please contact support@quantumnous.com
 
 .home-hero {
   position: relative;
+  isolation: isolate;
+  overflow: clip;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-height: 100svh;
-  padding-block: 120px 72px;
+  padding-block: clamp(112px, 14svh, 168px) clamp(48px, 6svh, 80px);
   text-align: center;
-}
-
-.home-hero::before {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  content: '';
   background:
     radial-gradient(
-      ellipse 44% 48% at 0% 41%,
-      color-mix(in oklab, var(--home-sky-soft) 80%, transparent),
-      transparent
+      ellipse at 50% 7%,
+      color-mix(in oklab, var(--home-copper) 5%, transparent),
+      transparent 52%
     ),
     radial-gradient(
-      ellipse 44% 48% at 100% 48%,
-      color-mix(in oklab, var(--home-peach-soft) 76%, transparent),
+      ellipse 38% 60% at 100% 42%,
+      color-mix(in oklab, var(--home-brand-blue) 4%, transparent),
       transparent
     );
 }
 
-.home-hero-floating-field {
-  --clear: min(25vw, 360px);
+.home-hero:not(:has(.home-hero-floating-field canvas))::before {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: min(2220px, 190vw);
-  height: clamp(420px, 46vw, 680px);
-  opacity: 0.68;
-  overflow: hidden;
+  inset-inline: 0;
+  top: 40%;
+  height: clamp(100px, 17vw, 260px);
+  transform: translateY(-50%);
   pointer-events: none;
-  max-height: calc(100% - min(194px, 17vw));
+  background: url('../assets/home-streams.svg') center / 100% 100% no-repeat;
+  opacity: 0.65;
+  content: '';
+}
+
+.home-hero-floating-field {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  /* Keep the five waves in frame at the outer edges of the tilted canvas. */
+  width: 112%;
+  height: max(420px, 40vw);
+  opacity: 0.78;
+  overflow: hidden;
   transform: translate3d(-50%, -50%, 0) rotate(-5deg);
   mask-image: linear-gradient(
     90deg,
-    black calc(50% - var(--clear) - 20vw),
-    transparent calc(50% - var(--clear)),
-    transparent calc(50% + var(--clear)),
-    black calc(50% + var(--clear) + 20vw)
+    black calc(50% - 38vw),
+    rgb(0 0 0 / 29%) calc(50% - 14vw),
+    rgb(0 0 0 / 29%) calc(50% + 14vw),
+    black calc(50% + 38vw)
   );
-}
-
-@media (min-width: 1800px) {
-  .home-hero-floating-field {
-    width: min(calc(100vw + 128px), 2720px);
-    height: min(980px, max(760px, 38vw));
-  }
 }
 
 .home-motion-toggle {
   position: absolute;
   inset-inline-end: max(24px, (100% - 1200px) / 2);
-  bottom: 32px;
+  bottom: 28px;
   width: 44px;
   height: 44px;
-  border: 1px solid var(--home-line);
+  border: 1px solid var(--home-hairline);
   border-radius: 50%;
   color: var(--home-muted);
+  background: color-mix(in oklab, var(--home-paper) 44%, transparent);
 }
 
 .home-motion-toggle:hover {
@@ -1151,6 +1206,11 @@ For commercial licensing, please contact support@quantumnous.com
 .home-hero-copy {
   position: relative;
   min-width: 0;
+  pointer-events: none;
+}
+
+.home-hero-copy :is(a, p, .home-title-line, .home-eyebrow) {
+  pointer-events: auto;
 }
 
 .home-eyebrow {
@@ -1158,17 +1218,22 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: center;
   gap: 14px;
   color: var(--home-muted);
-  font-size: 14px;
-  font-weight: 550;
-  letter-spacing: 0.1em;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.23em;
+  text-transform: uppercase;
 }
 
 .home-eyebrow::before,
 .home-eyebrow::after {
   content: '';
-  width: 36px;
+  width: 46px;
   height: 1px;
-  background: var(--home-line-strong);
+  background: linear-gradient(to right, transparent, var(--home-gold));
+}
+
+.home-eyebrow::after {
+  transform: scaleX(-1);
 }
 
 .home-hero-title,
@@ -1181,24 +1246,24 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .home-hero-title {
-  margin-top: 20px;
-  font-size: clamp(62px, 7.15vw, 104px);
-  letter-spacing: -0.035em;
-  line-height: 1.14;
-}
-
-.home-title-line {
-  display: block;
+  margin-top: 18px;
+  font-size: clamp(64px, min(8.3vw, 12svh), 118px);
+  letter-spacing: -0.038em;
+  line-height: 1.025;
 }
 
 @media (min-width: 681px) and (max-width: 1023px) and (orientation: portrait) {
   .home-hero-title {
-    font-size: 9.6vw;
+    font-size: min(10.7vw, 96px);
   }
+}
 
-  .home-hero-floating-field {
-    --clear: 31vw;
-  }
+.home-title-line {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding-inline: 0.09em;
 }
 
 .home-cjk-nowrap {
@@ -1206,21 +1271,60 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .home-title-api {
+  display: inline-block;
   color: var(--home-brand-blue);
-  letter-spacing: -0.025em;
+  letter-spacing: -0.04em;
+  padding-inline: 0.025em;
 }
 
 .home-title-accent {
-  display: inline-block;
   color: var(--home-brand-orange);
+  font-style: italic;
+  padding-inline: 0.17em;
+}
+
+@supports (background-clip: text) {
+  .home-title-api {
+    background-image: linear-gradient(
+      158deg,
+      var(--home-brand-blue) 8%,
+      var(--home-aqua) 45%,
+      var(--home-brand-blue) 90%
+    );
+  }
+
+  .home-title-accent,
+  .ecosystem-head h2 em {
+    background-image: linear-gradient(
+      164deg,
+      var(--home-copper) 16%,
+      var(--home-gold) 53%,
+      var(--home-accent-end) 91%
+    );
+  }
+
+  .home-title-api,
+  .home-title-accent,
+  .ecosystem-head h2 em {
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  .home-title-api,
+  .home-title-accent,
+  .ecosystem-head h2 em {
+    color: CanvasText;
+  }
 }
 
 .home-hero-sub {
-  width: min(700px, 100%);
-  margin: 26px auto 0;
-  color: var(--home-ink-soft);
-  font-size: clamp(17px, 1.45vw, 20px);
-  line-height: 1.65;
+  width: min(900px, 100%);
+  margin: 24px auto 0;
+  color: var(--home-ink);
+  font-size: clamp(16px, 1.4vw, 18px);
+  line-height: 1.7;
   text-wrap: balance;
 }
 
@@ -1229,18 +1333,27 @@ For commercial licensing, please contact support@quantumnous.com
   display: block;
 }
 
+.home-hero-sub-lead {
+  font-weight: 450;
+}
+
 .home-hero-sub-muted {
-  margin-top: 4px;
+  margin-top: 3px;
   color: var(--home-muted);
-  font-size: 0.9em;
+  font-size: 0.93em;
+}
+
+.home-hero-sub-muted > span {
+  display: inline-block;
+  max-width: 100%;
 }
 
 .home-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 14px;
-  margin-top: 32px;
+  gap: 12px;
+  margin-top: 28px;
 }
 
 .home-btn {
@@ -1248,44 +1361,57 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  min-width: 140px;
-  gap: 10px;
-  padding: 12px 24px;
-  border: 1px solid var(--home-line-strong);
+  gap: 9px;
+  padding: 11px 22px;
+  border: 1px solid var(--home-line);
   border-radius: 999px;
-  background: var(--home-paper);
+  background: linear-gradient(
+    165deg,
+    var(--home-paper),
+    var(--home-paper-tint)
+  );
+  box-shadow: var(--home-bevel);
   color: var(--home-ink-soft);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   animation: homeButtonFloat 5.4s var(--home-ease);
   transition:
     transform 180ms var(--home-ease),
     box-shadow 180ms var(--home-ease),
     border-color 180ms var(--home-ease),
-    background 180ms var(--home-ease);
+    color 180ms var(--home-ease);
 }
 
 .home-btn-primary {
-  border-color: transparent;
-  background: var(--home-brand-orange);
-  color: var(--home-action-text);
+  border-color: var(--home-action-line);
+  background:
+    radial-gradient(
+      ellipse at 25% 0%,
+      color-mix(in oklab, var(--home-copper) 18%, transparent),
+      transparent 76%
+    ),
+    linear-gradient(170deg, var(--home-peach-soft), var(--home-paper) 115%);
+  color: color-mix(in oklab, var(--home-brand-orange) 75%, var(--home-ink));
+  box-shadow:
+    var(--home-bevel),
+    0 5px 20px rgb(190 93 21 / 12%);
 }
 
 .home-btn:hover,
 .home-btn:focus-visible {
   transform: translateY(-1px);
-  border-color: var(--home-muted);
-  box-shadow: 0 6px 16px rgb(20 44 62 / 9%);
+  border-color: var(--home-line-strong);
+  box-shadow:
+    var(--home-bevel),
+    0 6px 18px rgb(59 34 12 / 10%);
 }
 
 .home-btn-primary:hover,
 .home-btn-primary:focus-visible {
-  background: color-mix(
-    in oklab,
-    var(--home-brand-orange) 87%,
-    var(--home-ink)
-  );
-  border-color: transparent;
+  border-color: var(--home-copper);
+  box-shadow:
+    var(--home-bevel),
+    0 6px 22px rgb(224 120 35 / 22%);
 }
 
 .home-btn:active {
@@ -1293,8 +1419,8 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .home-btn-arrow {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   flex: none;
   stroke-width: 1.8;
   transition: transform 180ms var(--home-ease);
@@ -1306,18 +1432,19 @@ For commercial licensing, please contact support@quantumnous.com
 
 .home-extension-apps {
   display: grid;
-  width: min(704px, 100%);
-  margin: 44px auto 0;
-  gap: 16px;
+  width: min(680px, 100%);
+  margin: 26px auto 0;
+  gap: 12px;
 }
 
 .home-extension-apps-label {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   color: var(--home-muted);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
+  letter-spacing: 0.015em;
 }
 
 .home-extension-apps-label::before,
@@ -1331,18 +1458,16 @@ For commercial licensing, please contact support@quantumnous.com
 .home-extension-app-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 
 .home-extension-app-button {
   min-height: 52px;
   min-width: 0;
   justify-content: flex-start;
-  gap: 14px;
+  gap: 12px;
   overflow: hidden;
   padding: 0 18px 0 0;
-  border-color: var(--home-line);
-  border-radius: 16px;
   text-align: start;
   animation: none;
 }
@@ -1352,22 +1477,24 @@ For commercial licensing, please contact support@quantumnous.com
   display: grid;
   flex: 0 0 52px;
   place-items: center;
-  margin-inline-start: 8px;
+  margin-inline-start: 4px;
+  padding-inline-end: 3px;
+  border-inline-end: 1px solid var(--home-hairline);
 }
 
 .home-desktop-download-icon {
   width: 44px;
   height: 44px;
-  border-radius: 10px;
+  border-radius: 50%;
   object-fit: contain;
 }
 
 .home-extension-app-copy {
   display: grid;
   min-width: 0;
-  gap: 3px;
-  padding-block: 14px;
-  line-height: 1.4;
+  gap: 2px;
+  padding-block: 10px;
+  line-height: 1.34;
 }
 
 .home-extension-app-copy strong {
@@ -1376,15 +1503,15 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: baseline;
   gap: 2px 8px;
   color: var(--home-ink);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
 }
 
 .home-extension-app-copy small,
 .home-extension-app-copy span {
   color: var(--home-muted);
-  font-size: 13px;
-  font-weight: 400;
+  font-size: 12px;
+  font-weight: 450;
 }
 
 .home-extension-app-button .home-btn-arrow {
@@ -1412,10 +1539,29 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .home-terminal-wrap {
-  width: min(912px, 100%);
+  position: relative;
+  isolation: isolate;
+  width: min(880px, 100%);
   margin-inline: auto;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.home-terminal-wrap::before {
+  position: absolute;
+  z-index: -1;
+  inset: 8% -5% -5%;
+  border-radius: 50%;
+  background: linear-gradient(
+    115deg,
+    var(--home-copper),
+    transparent 48%,
+    var(--home-brand-blue)
+  );
+  opacity: 0.15;
+  filter: blur(42px);
+  pointer-events: none;
+  content: '';
 }
 
 .home-terminal-card {
@@ -1423,7 +1569,7 @@ For commercial licensing, please contact support@quantumnous.com
   border: 1px solid var(--home-line);
   border-radius: 20px;
   background: var(--home-paper);
-  box-shadow: var(--home-shadow);
+  box-shadow: var(--home-shadow), var(--home-bevel);
   text-align: left;
 }
 
@@ -1433,7 +1579,8 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 8px;
   padding: 6px 20px 0;
   border-bottom: 1px solid var(--home-line);
-  background: var(--home-paper-tint);
+  background: linear-gradient(var(--home-paper-tint), var(--home-paper));
+  box-shadow: inset 0 1px 0 var(--home-rim);
 }
 
 .home-api-tab {
@@ -1569,7 +1716,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 .home-stats-band {
   border-block: 1px solid var(--home-hairline);
-  background: var(--home-paper);
+  background: color-mix(in oklab, var(--home-paper) 55%, var(--home-bg));
 }
 
 .home-stats-grid {
@@ -1616,11 +1763,21 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .home-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-bottom: 14px;
-  color: var(--home-brand-blue);
-  font-size: 14px;
+  color: var(--home-muted);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.1em;
+}
+
+.home-kicker::before {
+  width: 24px;
+  height: 1px;
+  background: var(--home-copper);
+  content: '';
 }
 
 .ecosystem-head,
@@ -1657,6 +1814,19 @@ For commercial licensing, please contact support@quantumnous.com
   margin-bottom: 32px;
 }
 
+.ecosystem-head h2 {
+  font-size: clamp(44px, 4.65vw, 68px);
+  line-height: 1.1;
+}
+
+.ecosystem-head h2 em {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0 0.16em 0.07em 0;
+  font-style: italic;
+}
+
 .ecosystem-head .note {
   margin: 0;
   color: var(--home-muted);
@@ -1672,18 +1842,60 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--home-line);
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--home-line);
+  box-shadow: var(--home-shadow);
+}
+
+.eco-tool,
+.proof-row {
+  --tool-color: var(--home-brand-blue);
+}
+
+.eco-tool:nth-child(2),
+.proof-row:nth-child(2) {
+  --tool-color: var(--home-copper);
+}
+
+.eco-tool:nth-child(3),
+.proof-row:nth-child(3) {
+  --tool-color: var(--home-gold);
+}
+
+.eco-tool:nth-child(4),
+.proof-row:nth-child(4) {
+  --tool-color: var(--home-aqua);
 }
 
 .eco-tool {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 16px;
   min-width: 0;
   padding: 32px clamp(20px, 2vw, 28px);
-  background: var(--home-paper);
+  background:
+    radial-gradient(
+      ellipse at 0 0,
+      color-mix(in oklab, var(--tool-color) 6%, transparent),
+      transparent 72%
+    ),
+    var(--home-paper);
+  box-shadow: inset 0 1px 0 var(--home-rim);
+}
+
+.eco-tool::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(
+    100deg,
+    var(--tool-color),
+    color-mix(in oklab, var(--tool-color) 50%, var(--home-paper))
+  );
+  opacity: 0.76;
+  content: '';
 }
 
 .eco-tool-title,
@@ -1691,16 +1903,15 @@ For commercial licensing, please contact support@quantumnous.com
 .home-step-card h3 {
   margin: 0;
   color: var(--home-ink);
-  font-size: clamp(19px, 1.5vw, 22px);
-  font-weight: 600;
-  line-height: 1.35;
+  font: 400 clamp(21px, 1.7vw, 25px)/1.3 var(--home-serif);
   letter-spacing: -0.02em;
 }
 
 .eco-tool-title {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  font-size: 30px;
 }
 
 .eco-tool-icon {
@@ -1720,15 +1931,31 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .eco-badge {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
   margin-top: auto;
-  color: var(--home-muted);
-  font-size: 13px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in oklab, var(--tool-color) 16%, var(--home-line));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--tool-color) 5%, var(--home-paper));
+  color: var(--home-ink-soft);
+  font-size: 12px;
   font-weight: 500;
+}
+
+.eco-badge::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--tool-color);
+  border-radius: 50%;
+  content: '';
 }
 
 .proof-spread {
   align-items: start;
-  margin-top: 64px;
+  margin-top: clamp(72px, 8vw, 112px);
 }
 
 .proof-head h2 {
@@ -1748,17 +1975,29 @@ For commercial licensing, please contact support@quantumnous.com
 
 .proof-row {
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr);
+  grid-template-columns: 68px minmax(0, 1fr);
   align-items: center;
   gap: 22px;
-  padding-block: 16px;
+  padding-block: 22px;
   border-bottom: 1px solid var(--home-line);
 }
 
 .row-num {
-  color: var(--home-brand-blue);
-  font: italic 400 48px/1 var(--home-serif);
+  color: color-mix(in oklab, var(--tool-color) 75%, var(--home-ink));
+  font: italic 400 clamp(48px, 4.4vw, 64px)/0.95 var(--home-serif);
   font-variant-numeric: tabular-nums;
+}
+
+.row-content h3 {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.row-content h3::after {
+  flex: 1;
+  border-top: 1px dotted var(--home-line-strong);
+  content: '';
 }
 
 .row-content {
@@ -1789,7 +2028,8 @@ For commercial licensing, please contact support@quantumnous.com
 .home-steps-flow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding-block: 16px;
+  padding-block: 38px;
+  border-block: 1px solid var(--home-hairline);
 }
 
 .home-step-card {
@@ -1813,6 +2053,7 @@ For commercial licensing, please contact support@quantumnous.com
   border: 1px solid var(--step-line);
   border-radius: 14px;
   background: var(--step-soft);
+  box-shadow: var(--home-bevel);
   color: var(--step-tone);
 }
 
@@ -1837,9 +2078,15 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .home-cta-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  box-shadow:
+    var(--home-shadow),
+    inset 0 1px 0 var(--home-rim);
   margin-top: clamp(64px, 7vw, 96px);
   scroll-margin-top: 96px;
-  padding: clamp(48px, 6vw, 88px) 24px;
+  padding: clamp(48px, 5vw, 80px) 24px;
   border: 1px solid var(--home-line);
   border-radius: 20px;
   background:
@@ -1855,6 +2102,23 @@ For commercial licensing, please contact support@quantumnous.com
     ),
     var(--home-paper);
   text-align: center;
+}
+
+.home-cta-panel::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('../assets/home-streams.svg') center / 100% 65% no-repeat;
+  mask-image: linear-gradient(
+    90deg,
+    black,
+    transparent 34%,
+    transparent 66%,
+    black
+  );
+  pointer-events: none;
+  content: '';
+  opacity: 0.5;
 }
 
 .home-cta-panel h3 {
@@ -1994,7 +2258,24 @@ For commercial licensing, please contact support@quantumnous.com
   padding: 18px 20px;
   border: 1px solid var(--home-line);
   border-radius: 16px;
-  background: var(--home-paper);
+  background:
+    radial-gradient(
+      ellipse 150px 100% at 0% 50%,
+      var(--home-sky-soft),
+      transparent
+    ),
+    var(--home-paper);
+  box-shadow: var(--home-bevel);
+}
+
+.home-footer-product-card--turbo {
+  background:
+    radial-gradient(
+      ellipse 150px 100% at 0% 50%,
+      var(--home-peach-soft),
+      transparent
+    ),
+    var(--home-paper);
 }
 
 .home-footer-product-copy > span {
@@ -2737,6 +3018,11 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @media (max-width: 960px) {
+  .home-motion-toggle {
+    top: 84px;
+    bottom: auto;
+  }
+
   .home-stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding-block: 16px;
@@ -2815,7 +3101,7 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .ai-cove-landing-header .public-header-nav {
-    height: 64px !important;
+    height: 66px !important;
   }
 
   .ai-cove-landing-header .public-header-brand > div {
@@ -2824,7 +3110,13 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .ai-cove-landing-header .public-header-brand > span {
-    font-size: 28px;
+    font-size: 23px;
+  }
+
+  .ai-cove-landing-header .public-header-brand small {
+    max-width: 135px;
+    white-space: normal;
+    letter-spacing: 0.05em;
   }
 
   .ai-cove-home .wrap,
@@ -2833,41 +3125,48 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .home-hero {
-    padding-block: 100px 40px;
+    padding-block: 102px 36px;
+  }
+
+  .home-hero:not(:has(.home-hero-floating-field canvas))::before {
+    top: 33%;
+    opacity: 0.5;
   }
 
   .home-hero-floating-field {
-    --clear: 31vw;
     display: block;
-    top: max(310px, 36%);
-    width: min(980px, 242vw);
-    height: 390px;
-    opacity: 0.34;
+    top: 33%;
+    height: clamp(270px, 66% - 194px, 390px);
+    opacity: 0.58;
     pointer-events: none;
   }
 
   .home-motion-toggle {
-    inset: 72px 8px auto auto;
+    inset: 76px 12px auto auto;
     border-color: transparent;
+    background: transparent;
   }
 
   .home-eyebrow {
-    max-width: calc(100% - 88px);
-    gap: 10px;
-    font-size: 13px;
-    letter-spacing: 0.05em;
+    gap: 12px;
+    font-size: 11px;
   }
 
   .home-eyebrow::before,
   .home-eyebrow::after {
-    width: 20px;
+    width: 30px;
   }
 
   .home-hero-title {
-    font-size: clamp(34px, 10.8vw, 60px);
-    line-height: 1.22;
-    letter-spacing: -0.025em;
+    margin-top: 16px;
+    font-size: clamp(38px, 12.6vw, 64px);
+    letter-spacing: -0.035em;
+    line-height: 1.08;
     overflow-wrap: anywhere;
+  }
+
+  .home-hero-title:is(:lang(vi), :lang(ja)) {
+    font-size: min(10.3vw, 58px);
   }
 
   .home-hero-sub {
@@ -2882,27 +3181,23 @@ For commercial licensing, please contact support@quantumnous.com
   .home-actions {
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
-    margin-top: 26px;
+    gap: 10px;
+    margin-top: 22px;
   }
 
   .home-extension-apps {
     gap: 12px;
-    margin-top: 32px;
+    margin-top: 24px;
   }
 
   .home-extension-app-actions {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;
   }
 
   .home-extension-app-button {
-    gap: 8px;
-    padding-inline-end: 14px;
-  }
-
-  .home-extension-app-copy {
-    padding-block: 12px;
+    gap: 10px;
+    padding-inline-end: 16px;
   }
 
   .home-examples {
@@ -2966,6 +3261,11 @@ For commercial licensing, please contact support@quantumnous.com
     font-size: clamp(30px, 8vw, 36px);
   }
 
+  .home-features .ecosystem-head h2 {
+    font-size: clamp(34px, 9.7vw, 46px);
+    line-height: 1.18;
+  }
+
   .ecosystem-grid {
     grid-template-columns: minmax(0, 1fr);
     border-radius: 16px;
@@ -2977,7 +3277,12 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .proof-spread {
+    margin-top: 64px;
     gap: 24px;
+  }
+
+  .row-content h3::after {
+    display: none;
   }
 
   .proof-row {
@@ -3032,6 +3337,12 @@ For commercial licensing, please contact support@quantumnous.com
   .home-cta-panel {
     padding: 40px 18px;
     border-radius: 16px;
+  }
+
+  .home-cta-panel::before {
+    background-size: 140% 40%;
+    background-position: center 84%;
+    opacity: 0.28;
   }
 
   .home-cta-panel p {
@@ -3098,8 +3409,22 @@ For commercial licensing, please contact support@quantumnous.com
     padding-block: 94px 28px;
   }
 
+  .home-hero-sub {
+    font-size: 15px;
+    line-height: 1.55;
+    margin-top: 16px;
+  }
+
   .home-hero-sub-muted {
     font-size: 14px;
+  }
+
+  .home-hero-sub-muted > span:lang(zh) {
+    letter-spacing: -0.012em;
+  }
+
+  .home-extension-app-copy {
+    padding-block: 8px;
   }
 
   .home-extension-app-icon {

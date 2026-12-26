@@ -103,6 +103,7 @@ export function PublicHeader(props: PublicHeaderProps) {
   const user = auth.user
   const isAuthenticated = !!user
   const displaySiteName = customSiteName || systemName
+  const isHomeHeader = props.className?.includes('ai-cove-landing-header')
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
   const showCompactUtilities = isAtLeastSmall && !isDesktopNavigation
   const languageSwitcher = showLanguageSwitcher ? <LanguageSwitcher /> : null
@@ -318,6 +319,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                   {!loading && !customLogo && (
                     <HeaderLogo
                       src={systemLogo}
+                      alt={isHomeHeader ? '' : undefined}
                       loading={loading}
                       logoLoaded={logoLoaded}
                       className='size-full rounded-lg object-contain'
@@ -328,12 +330,11 @@ export function PublicHeader(props: PublicHeaderProps) {
                   className='max-w-48 truncate text-sm font-semibold tracking-tight'
                   title={displaySiteName}
                 >
+                  {isHomeHeader && <small>{t('Unified API Gateway')}</small>}
                   {displaySiteName}
                 </span>
               </Link>
-              {!props.className?.includes('ai-cove-landing-header') && (
-                <SystemUpdateAction presentation='version' />
-              )}
+              {!isHomeHeader && <SystemUpdateAction presentation='version' />}
             </div>
 
             {/* Desktop nav */}

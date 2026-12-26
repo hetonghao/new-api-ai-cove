@@ -19,17 +19,19 @@ For commercial licensing, please contact support@quantumnous.com
 import { FloatingLines } from '@/components/backgrounds/floating-lines'
 
 const HERO_ENABLED_WAVES: Array<'top' | 'middle' | 'bottom'> = ['middle']
-const HERO_LINE_GRADIENT = ['#078fcc', '#38accd', '#e59e61', '#eb701b']
+const HERO_LINE_GRADIENT = ['#129bd7', '#57afd9', '#9eacbd', '#b7ab99']
 
 export function HeroFloatingLines() {
   return (
     <FloatingLines
-      animationSpeed={0.55}
+      animationSpeed={0.85}
+      bendRadius={8}
+      bendStrength={-0.55}
       className='home-hero-floating-field'
       enabledWaves={HERO_ENABLED_WAVES}
-      interactive={false}
-      lineCount={7}
-      lineDistance={18}
+      interactive
+      lineCount={5}
+      lineDistance={23}
       linesGradient={HERO_LINE_GRADIENT}
       mixBlendMode='normal'
       parallax={false}

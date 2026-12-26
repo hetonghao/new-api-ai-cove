@@ -47,23 +47,26 @@ export function Hero(props: HeroProps) {
     <section className='home-hero' data-enter aria-labelledby='home-hero-title'>
       {!reducedMotion && props.animateBackground && <HeroFloatingLines />}
       <div className='wrap home-hero-copy landing-animate-fade-up'>
-        <div className='home-eyebrow'>{t('Unified API Gateway')}</div>
+        <div className='home-eyebrow'>AI Cove</div>
         <h1 id='home-hero-title' className='home-hero-title'>
           <Trans
-            i18nKey='One API for multiple AI models'
+            i18nKey='One API endpoint for frontier AI models'
             components={{
               line: <span className='home-title-line' />,
-              api: <em className='home-title-api' />,
-              models: <span className='home-title-accent' />,
+              api: <span className='home-title-api' />,
+              models: <em className='home-title-line home-title-accent' />,
             }}
           />
         </h1>
         <p className='home-hero-sub'>
           <span className='home-hero-sub-lead'>
-            {t('Use one key to call GPT, Claude, and Gemini.')}
+            {t('Built for AI applications, global developers, and teams')}
           </span>
           <span className='home-hero-sub-muted'>
-            {t('Pay as you go and track usage and costs in the dashboard.')}
+            <span>{t('Use one key to call GPT, Claude, and Gemini.')}</span>{' '}
+            <span>
+              {t('Pay as you go and track usage and costs in the dashboard.')}
+            </span>
           </span>
         </p>
         <div className='home-actions'>

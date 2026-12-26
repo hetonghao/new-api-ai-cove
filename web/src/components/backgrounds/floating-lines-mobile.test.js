@@ -13,7 +13,7 @@ function read(path) {
 }
 
 function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function mediaBlock(css, query) {
@@ -36,9 +36,7 @@ function mediaBlock(css, query) {
 }
 
 function ruleBlock(css, selector) {
-  const match = new RegExp(`(^|\\n)${escapeRegExp(selector)}\\s*\\{`).exec(
-    css
-  )
+  const match = new RegExp(`(^|\\n)${escapeRegExp(selector)}\\s*\\{`).exec(css)
   assert.notEqual(match, null, `missing rule ${selector}`)
 
   const open = css.indexOf('{', match.index)
@@ -58,15 +56,20 @@ function ruleBlock(css, selector) {
 
 test('desktop home extends the floating lines across wide viewports', () => {
   const desktopRule = ruleBlock(read(cssPath), '.home-hero-floating-field')
-  const wideDesktopCss = mediaBlock(read(cssPath), '(min-width: 1800px)')
+  const width = desktopRule.match(/width:\s*([\d.]+)%/)
+  const height = desktopRule.match(/height:\s*max\(([\d.]+)px,\s*([\d.]+)vw\)/)
+  const rotation = desktopRule.match(/rotate\((-?[\d.]+)deg\)/)
+  assert.ok(width && height && rotation)
+  const angle = (Math.abs(Number(rotation[1])) * Math.PI) / 180
 
-  assert.match(desktopRule, /width:\s*min\(2220px,\s*190vw\)/)
-  assert.match(desktopRule, /height:\s*clamp\(420px,\s*46vw,\s*680px\)/)
-  assert.match(desktopRule, /rotate\(-5deg\)/)
-  assert.match(
-    wideDesktopCss,
-    /\.home-hero-floating-field\s*\{[^}]*width:\s*min\(calc\(100vw \+ 128px\),\s*2720px\)[^}]*height:\s*min\(980px,\s*max\(760px,\s*38vw\)\)/s
-  )
+  for (const viewport of [681, 1024, 1440, 1920, 2560, 3440]) {
+    const w = (viewport * Number(width[1])) / 100
+    const h = Math.max(Number(height[1]), (viewport * Number(height[2])) / 100)
+    // The two inward corners of the rotated canvas must clear the viewport.
+    const span = w * Math.cos(angle) - h * Math.sin(angle)
+    assert.ok(span >= viewport, `clipped wave edges at ${viewport}px`)
+    assert.ok(h >= viewport * 0.4, `clipped wave crests at ${viewport}px`)
+  }
 })
 
 test('mobile home keeps the hero floating lines visible', () => {
