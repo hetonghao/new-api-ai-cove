@@ -17,56 +17,53 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Download } from 'lucide-react'
+import { ArrowRight, Download, Pause, Play } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+import { useMediaQuery } from '@/hooks/use-media-query'
 
 import {
   getDesktopDownloadTarget,
   getTurboDesktopDownloadTarget,
 } from '../../lib/desktop-download'
 import { HeroFloatingLines } from '../hero-floating-lines'
-import { HeroTerminalDemo } from '../hero-terminal-demo'
 
 interface HeroProps {
-  className?: string
-  isAuthenticated?: boolean
+  isAuthenticated: boolean
+  animateBackground: boolean
+  onAnimationChange: (enabled: boolean) => void
 }
 
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
-  const [oneApiSitePrefix, oneApiSiteSuffix] = t('One API site').split('API')
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const desktopDownload = getDesktopDownloadTarget()
   const turboDownload = getTurboDesktopDownloadTarget()
   const desktopPlatformLabel =
     desktopDownload.platform === 'windows' ? 'Windows' : 'macOS'
 
   return (
-    <section className='home-shell home-hero' aria-labelledby='home-hero-title'>
-      <HeroFloatingLines />
-      <div className='home-hero-copy landing-animate-fade-up'>
-        <div className='home-eyebrow'>AI Cove</div>
+    <section className='home-hero' data-enter aria-labelledby='home-hero-title'>
+      {!reducedMotion && props.animateBackground && <HeroFloatingLines />}
+      <div className='wrap home-hero-copy landing-animate-fade-up'>
+        <div className='home-eyebrow'>{t('Unified API Gateway')}</div>
         <h1 id='home-hero-title' className='home-hero-title'>
-          <span className='home-title-line'>
-            {oneApiSitePrefix}
-            <span className='home-title-api'>{t('API')}</span>
-            {oneApiSiteSuffix}
-          </span>
-          <span className='home-title-line'>{t('connects all')}</span>
-          <span className='home-title-line home-title-accent'>
-            {t('frontier AI models')}
-          </span>
+          <Trans
+            i18nKey='One API for multiple AI models'
+            components={{
+              line: <span className='home-title-line' />,
+              api: <em className='home-title-api' />,
+              models: <span className='home-title-accent' />,
+            }}
+          />
         </h1>
         <p className='home-hero-sub'>
           <span className='home-hero-sub-lead'>
-            {t('Built for AI applications, global developers, and teams')}
+            {t('Use one key to call GPT, Claude, and Gemini.')}
           </span>
           <span className='home-hero-sub-muted'>
-            <Trans
-              i18nKey='Fast direct access, no account-ban risk, non-expiring balance, and better value. Low-latency access to ChatGPT, Claude, Gemini, and other frontier models.'
-              components={{
-                nowrap: <span className='home-cjk-nowrap' />,
-              }}
-            />
+            {t('Pay as you go and track usage and costs in the dashboard.')}
           </span>
         </p>
         <div className='home-actions'>
@@ -109,13 +106,15 @@ export function Hero(props: HeroProps) {
                   alt=''
                   className='home-desktop-download-icon'
                   src='/desgin-logo.png'
+                  width={44}
+                  height={44}
                 />
               </span>
               <span className='home-extension-app-copy'>
-                <strong>AI Cove Design</strong>
-                <span>
-                  {t('Create AI images on canvas')} · {desktopPlatformLabel}
-                </span>
+                <strong>
+                  AI Cove Design <small>{desktopPlatformLabel}</small>
+                </strong>
+                <span>{t('Create AI images on canvas')}</span>
               </span>
               <Download aria-hidden='true' className='home-btn-arrow' />
             </a>
@@ -132,26 +131,39 @@ export function Hero(props: HeroProps) {
                   alt=''
                   className='home-desktop-download-icon'
                   src='/turbo-icon.png'
+                  width={44}
+                  height={44}
                 />
               </span>
               <span className='home-extension-app-copy'>
-                <strong>AI Cove Turbo</strong>
-                <span>
-                  {t('OpenAI model acceleration engine')} ·{' '}
-                  {desktopPlatformLabel}
-                </span>
+                <strong>
+                  AI Cove Turbo <small>{desktopPlatformLabel}</small>
+                </strong>
+                <span>{t('OpenAI model acceleration engine')}</span>
               </span>
               <Download aria-hidden='true' className='home-btn-arrow' />
             </a>
           </div>
         </div>
       </div>
-      <div
-        className='landing-animate-fade-up'
-        style={{ animationDelay: '180ms' }}
-      >
-        <HeroTerminalDemo />
-      </div>
+      {!reducedMotion && (
+        <Button
+          type='button'
+          variant='ghost'
+          size='icon'
+          className='home-motion-toggle'
+          title={t('Background animation')}
+          aria-label={t('Background animation')}
+          aria-pressed={props.animateBackground}
+          onClick={() => props.onAnimationChange(!props.animateBackground)}
+        >
+          {props.animateBackground ? (
+            <Pause aria-hidden />
+          ) : (
+            <Play aria-hidden />
+          )}
+        </Button>
+      )}
     </section>
   )
 }

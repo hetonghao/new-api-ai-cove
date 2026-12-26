@@ -16,10 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { lazy, Suspense, useCallback, useEffect, useRef } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
+import { SkipToMain } from '@/components/skip-to-main'
+import { useTheme } from '@/context/theme-provider'
+import { isLikelyHtml } from '@/lib/content-format'
+import { useAuthStore } from '@/stores/auth-store'
+
 import {
   CTA,
   Features,
@@ -28,9 +33,7 @@ import {
   HowItWorks,
   Stats,
 } from './components'
-import { useTheme } from '@/context/theme-provider'
-import { isLikelyHtml } from '@/lib/content-format'
-import { useAuthStore } from '@/stores/auth-store'
+import { HeroTerminalDemo } from './components/hero-terminal-demo'
 import { useHomePageContent } from './hooks'
 
 const RichContent = lazy(() =>
@@ -42,6 +45,7 @@ const RichContent = lazy(() =>
 export function Home() {
   const { i18n, t } = useTranslation()
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [animateBackground, setAnimateBackground] = useState(true)
   const { resolvedTheme } = useTheme()
   const { auth } = useAuthStore()
   const isAuthenticated = !!auth.user
@@ -147,18 +151,44 @@ export function Home() {
   }
 
   return (
-    <PublicLayout
-      showMainContainer={false}
-      headerProps={{ className: 'ai-cove-landing-header', siteName: 'AI Cove' }}
-    >
-      <main className='ai-cove-home'>
-        <Hero isAuthenticated={isAuthenticated} />
-        <Stats />
-        <Features />
-        <HowItWorks />
-        <CTA isAuthenticated={isAuthenticated} />
-      </main>
-      <HomeFooter />
-    </PublicLayout>
+    <>
+      <div className='home-skip'>
+        <SkipToMain />
+      </div>
+      <PublicLayout
+        showMainContainer={false}
+        headerProps={{
+          className: 'ai-cove-landing-header',
+          siteName: 'AI Cove',
+        }}
+      >
+        <main id='content' tabIndex={-1} className='ai-cove-home'>
+          <Hero
+            isAuthenticated={isAuthenticated}
+            animateBackground={animateBackground}
+            onAnimationChange={setAnimateBackground}
+          />
+          <section
+            className='home-examples'
+            aria-label={t('Request & Response')}
+          >
+            <div className='wrap'>
+              <HeroTerminalDemo />
+            </div>
+            <Stats />
+          </section>
+          <Features />
+          <section
+            id='how-it-works'
+            className='home-section home-shell home-guide'
+            aria-labelledby='how-title'
+          >
+            <HowItWorks />
+            <CTA isAuthenticated={isAuthenticated} />
+          </section>
+        </main>
+        <HomeFooter animateBackground={animateBackground} />
+      </PublicLayout>
+    </>
   )
 }

@@ -87,7 +87,7 @@ void main() {
 
 const COLOR_TOKENS = [
   '--home-turbo-orange',
-  '--home-turbo-violet',
+  '--home-turbo-blue',
   '--home-turbo-cyan',
 ] as const
 
@@ -102,7 +102,7 @@ function parseColor(value: string): readonly [number, number, number] {
   ]
 }
 
-export function HomeFooterStrands(): ReactElement {
+export function HomeFooterStrands(props: { paused?: boolean }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -201,7 +201,9 @@ export function HomeFooterStrands(): ReactElement {
       stop()
       if (!sized || document.hidden) return
       draw()
-      if (!reducedMotion.matches) frame = window.requestAnimationFrame(animate)
+      if (!props.paused && !reducedMotion.matches) {
+        frame = window.requestAnimationFrame(animate)
+      }
     }
     const resize = (): void => {
       const bounds = canvas.getBoundingClientRect()
@@ -231,7 +233,7 @@ export function HomeFooterStrands(): ReactElement {
       gl.deleteBuffer(buffer)
       gl.deleteProgram(program)
     }
-  }, [])
+  }, [props.paused])
 
   return (
     <canvas

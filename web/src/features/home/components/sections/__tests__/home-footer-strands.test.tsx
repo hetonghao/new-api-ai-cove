@@ -196,6 +196,24 @@ describe('home footer Strands lifecycle', () => {
     assert.equal(counters().deletedPrograms, 1)
   })
 
+  test('pausing the homepage background leaves a still footer until resumed', () => {
+    const counters = installFakeWebGl()
+    let scheduledFrames = 0
+    Object.defineProperty(domWindow, 'requestAnimationFrame', {
+      configurable: true,
+      value: () => ++scheduledFrames,
+    })
+    setDocumentHidden(false)
+    setReducedMotion(false)
+
+    const view = render(<HomeFooterStrands paused />)
+    assert.equal(counters().draws, 1)
+    assert.equal(scheduledFrames, 0)
+
+    view.rerender(<HomeFooterStrands paused={false} />)
+    assert.equal(scheduledFrames, 1)
+  })
+
   test('stops while hidden and resumes when the page becomes visible', () => {
     const counters = installFakeWebGl()
     let scheduledFrames = 0

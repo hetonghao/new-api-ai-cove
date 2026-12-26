@@ -47,6 +47,10 @@ function ProductCard(props: ProductCardProps): ReactElement {
         src={isTurbo ? '/turbo-icon.png' : '/desgin-logo.png'}
         alt=''
         className='home-footer-product-logo'
+        width={44}
+        height={44}
+        loading='lazy'
+        decoding='async'
         aria-hidden='true'
       />
       <div className='home-footer-product-copy'>
@@ -86,7 +90,9 @@ function ProductCard(props: ProductCardProps): ReactElement {
   )
 }
 
-export function HomeFooter(): ReactElement {
+export function HomeFooter(props: {
+  animateBackground?: boolean
+}): ReactElement {
   const { t } = useTranslation()
   const { logo } = useSystemConfig()
   const currentYear = new Date().getFullYear()
@@ -99,7 +105,14 @@ export function HomeFooter(): ReactElement {
         <div className='home-footer-main'>
           <div className='home-footer-platform'>
             <Link to='/' className='home-footer-brand'>
-              <img src={displayLogo} alt={displayName} />
+              <img
+                src={displayLogo}
+                alt=''
+                width={44}
+                height={44}
+                loading='lazy'
+                decoding='async'
+              />
               <span>
                 <small>{t('Unified API Gateway')}</small>
                 <strong>{displayName}</strong>
@@ -108,7 +121,7 @@ export function HomeFooter(): ReactElement {
             <p>{t(AI_COVE_DESCRIPTION)}</p>
           </div>
           <div className='home-footer-connection' aria-hidden='true'>
-            <HomeFooterStrands />
+            <HomeFooterStrands paused={props.animateBackground === false} />
           </div>
           <div className='home-footer-product-stack'>
             <ProductCard product='design' />

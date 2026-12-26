@@ -70,10 +70,7 @@ test('Chinese homepage copy renders a localized three-step story', () => {
     ],
     '本地助手、CLI、编程代理统一接入。'
   )
-  assert.equal(
-    zh['Four reasons developers ship faster on AI Cove.'],
-    'AI Cove 加速开发者交付的四个理由。'
-  )
+  assert.equal(zh['From development to production'], '从本地开发到应用上线')
 
   assert.match(features, /t\('Stable access'\)/)
   assert.match(
@@ -82,19 +79,17 @@ test('Chinese homepage copy renders a localized three-step story', () => {
   )
   assert.equal(zh['Step {{number}}'].replace('{{number}}', '01'), '步骤 01')
 
-  const ctaKey =
-    'Sign up and create a key, check pricing, enter the Base URL: get your first 200 OK in three steps.'
+  const ctaKey = 'Compare model prices, then sign up to create an API key.'
   assert.match(
     cta,
     new RegExp(ctaKey.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   )
   assert.equal(en[ctaKey], ctaKey)
-  assert.equal(zh[ctaKey], '注册后建 Key、查价、填 URL，三步完成首次调用')
+  assert.equal(zh[ctaKey], '查看模型价格，注册后创建 API 密钥。')
 })
 
 test('Chinese homepage uses concise copy for narrow sections', () => {
-  assert.equal(zh['Ready to strengthen'], '让 AI 应用')
-  assert.equal(zh['your AI application?'], '更进一步')
+  assert.equal(zh['Make your first API call'], '发起第一次 API 调用')
   assert.equal(
     zh[
       'One compatible endpoint keeps local assistants, official CLIs, and coding agents aligned.'
@@ -111,58 +106,51 @@ test('Chinese homepage uses concise copy for narrow sections', () => {
     zh[
       'Anthropic official CLI with Extended Thinking support for code work that needs deeper reasoning.'
     ],
-    'Anthropic 官方 CLI，原生支持 Extended Thinking，适合复杂编码。'
+    '在命令行里处理复杂的编程任务，支持扩展思考。'
   )
   assert.equal(
     zh[
       'OpenAI coding agent for larger refactors, bug fixes, and tests across real repositories.'
     ],
-    'OpenAI 编程代理，可重构、修 Bug、写测试，长任务稳定。'
+    '让 Codex 在你的项目里重构代码、修复问题、编写测试。'
   )
   assert.equal(
     zh[
       'Google open-source terminal agent for coding, debugging, and workflow automation from the command line.'
     ],
-    'Google 开源终端 AI 代理，可用 Gemini 编码、调试并自动化流程。'
+    '在终端里用 Gemini 编写代码、调试和自动执行任务。'
   )
   assert.equal(
-    zh[
-      'Connect through OpenAI, Claude, Gemini, and other compatible API routes'
-    ],
-    'OpenAI、Claude、Gemini 等兼容 API'
+    zh['Set the Base URL and API key, then choose a model.'],
+    '填入 Base URL 和 API 密钥，再选择模型。'
   )
 
-  assert.match(cta, /t\('Ready to strengthen'\)/)
+  assert.match(cta, /t\('Make your first API call'\)/)
   assert.match(
     features,
     /t\(\s*'One compatible endpoint keeps local assistants/
   )
   assert.match(features, /t\(\s*'Open-source local AI assistant/)
-  assert.match(howItWorks, /t\(\s*'Connect through OpenAI, Claude, Gemini/)
+  assert.match(howItWorks, /t\(\s*'Set the Base URL and API key/)
 })
 
-test('Chinese homepage protects semantic phrases from awkward wrapping', () => {
-  const valueKey =
-    'Fast direct access, no account-ban risk, non-expiring balance, and better value. Low-latency access to ChatGPT, Claude, Gemini, and other frontier models.'
-
-  assert.equal(zh['frontier AI models'], '顶尖\u2004AI 模型')
+test('the localized headline keeps the API name and model phrase intact', () => {
+  const key = 'One API for multiple AI models'
+  assert.ok(hero.includes(`i18nKey='${key}'`))
+  for (const locale of ['en', 'zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi']) {
+    const title = readLocale(locale)[key]
+    assert.match(
+      title,
+      /^<line>[^<]*<api>API<\/api>[^<]*<\/line><line>[^<]*<models>[^<]+<\/models>[^<]*<\/line>$/,
+      locale
+    )
+  }
+  assert.equal(zh[key].replaceAll(/<[^>]*>/g, ''), '一个 API连接主流 AI 模型')
+  assert.doesNotMatch(hero, /no account-ban risk/)
   assert.equal(zh['Better value'], '高性价比')
-  assert.match(en[valueKey], /<nowrap>better value<\/nowrap>/)
-  assert.match(zh[valueKey], /<nowrap>高性价比<\/nowrap>/)
-  assert.match(
-    zh[valueKey],
-    /<nowrap>ChatGPT、Claude、Gemini 等顶尖模型<\/nowrap>。/
-  )
-  assert.doesNotMatch(zh[valueKey], /等<nowrap>顶尖模型<\/nowrap>/)
-  assert.doesNotMatch(hero, /home-title-accent home-cjk-nowrap/)
-  assert.match(hero, /nowrap:\s*<span className='home-cjk-nowrap'\s*\/>/)
   assert.match(authLayout, /label:\s*'Better value'/)
   assert.match(authLayout, /\{t\(label\)\}/)
   assert.match(styles, /\.home-cjk-nowrap\s*\{\s*white-space:\s*nowrap;/)
-  assert.doesNotMatch(
-    hero,
-    /\{oneApiSitePrefix\}\s*\{' '\}\s*<span className='home-title-api'>/
-  )
 })
 
 test('homepage ecosystem uses the login icons in the requested order', () => {
@@ -189,45 +177,26 @@ test('homepage ecosystem uses the login icons in the requested order', () => {
   assert.match(features, /title: 'Claude Code',[\s\S]*?icon: ClaudeCodeIcon/)
   assert.match(features, /title: 'OpenClaw',[\s\S]*?icon: OpenClawIcon/)
   assert.match(features, /title: 'Gemini CLI',[\s\S]*?icon: GeminiIcon/)
-  assert.match(features, /<h4 className='eco-tool-title'>/)
+  assert.match(features, /<h3 className='eco-tool-title'>/)
   assert.doesNotMatch(features, /className='eco-symbol'/)
   assert.doesNotMatch(styles, /\.eco-symbol/)
 })
 
 test('Chinese proof copy keeps visible text while protecting semantic units', () => {
-  const headingKey =
-    'Unlock your coding throughput and let frontier AI write with you'
   const compatibilityKey =
-    'Preserve common model behaviors across Chat, Responses, Claude, Gemini, and image workflows.'
+    'Use the request formats of Chat, Responses, Claude, and Gemini.'
   const availabilityKey =
-    'Health checks, fallback order, and grouped channels keep critical requests moving.'
+    'Requests can switch to a backup channel when the primary is unavailable.'
   const integrationKey =
     'Change the Base URL, keep your client code, and route through OpenAI-compatible APIs.'
 
-  assert.equal(
-    zh[headingKey],
-    '释放你的编\u2060程\u2060潜\u2060能，让\u2060顶\u2060尖\u00a0AI 为\u2060你\u2060写\u2060代\u2060码'
-  )
-  assert.equal(
-    visibleCopy(zh[headingKey]),
-    '释放你的编程潜能，让顶尖 AI 为你写代码'
-  )
+  assert.ok(features.includes(compatibilityKey))
+  assert.ok(features.includes(availabilityKey))
   assert.equal(
     zh[compatibilityKey],
-    '一次接入即兼容官方 API 行为，保\u2060留\u2060主\u2060流\u2060模\u2060型\u2060常\u2060用\u2060能\u2060力。'
+    '沿用 Chat、Responses、Claude 和 Gemini 各自的请求格式。'
   )
-  assert.equal(
-    visibleCopy(zh[compatibilityKey]),
-    '一次接入即兼容官方 API 行为，保留主流模型常用能力。'
-  )
-  assert.equal(
-    zh[availabilityKey],
-    '分布式架构设计与自动故障转移，关\u2060键\u2060时\u2060刻依\u2060然\u2060可\u2060用。'
-  )
-  assert.equal(
-    visibleCopy(zh[availabilityKey]),
-    '分布式架构设计与自动故障转移，关键时刻依然可用。'
-  )
+  assert.equal(zh[availabilityKey], '主渠道不可用时，可切换到备用渠道。')
   assert.equal(
     zh[integrationKey],
     '只需修改 API 地址即可使用，无\u2060需\u2060重\u2060写\u2060现\u2060有\u2060业\u2060务\u2060逻\u2060辑。'
