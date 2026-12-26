@@ -275,13 +275,13 @@ function hexToVec3(hex: string): Vector3 {
   let b = 255
 
   if (value.length === 3) {
-    r = parseInt(value[0] + value[0], 16)
-    g = parseInt(value[1] + value[1], 16)
-    b = parseInt(value[2] + value[2], 16)
+    r = Number.parseInt(value[0] + value[0], 16)
+    g = Number.parseInt(value[1] + value[1], 16)
+    b = Number.parseInt(value[2] + value[2], 16)
   } else if (value.length === 6) {
-    r = parseInt(value.slice(0, 2), 16)
-    g = parseInt(value.slice(2, 4), 16)
-    b = parseInt(value.slice(4, 6), 16)
+    r = Number.parseInt(value.slice(0, 2), 16)
+    g = Number.parseInt(value.slice(2, 4), 16)
+    b = Number.parseInt(value.slice(4, 6), 16)
   }
 
   return new Vector3(r / 255, g / 255, b / 255)
@@ -317,7 +317,10 @@ function getAdaptivePixelRatio(
   height: number,
   maxPixelRatio: number
 ): number {
-  const preferredPixelRatio = Math.min(window.devicePixelRatio || 1, maxPixelRatio)
+  const preferredPixelRatio = Math.min(
+    window.devicePixelRatio || 1,
+    maxPixelRatio
+  )
   const area = width * height
 
   if (area >= HUGE_CANVAS_AREA) {
@@ -388,6 +391,15 @@ export function FloatingLines({
     if (!container) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('webgl2', {
+      alpha: true,
+      antialias: false,
+      premultipliedAlpha: true,
+      powerPreference: 'high-performance',
+    })
+    if (!context) return
+
     let active = true
     let elapsedTime = 0
     let inViewport = true
@@ -398,12 +410,7 @@ export function FloatingLines({
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
     camera.position.z = 1
 
-    const renderer = new WebGLRenderer({
-      alpha: true,
-      antialias: false,
-      premultipliedAlpha: true,
-      powerPreference: 'high-performance',
-    })
+    const renderer = new WebGLRenderer({ canvas, context })
     renderer.setClearAlpha(0)
     renderer.domElement.style.width = '100%'
     renderer.domElement.style.height = '100%'
@@ -653,6 +660,7 @@ export function FloatingLines({
     lineCount,
     lineDistance,
     linesGradient,
+    maxPixelRatio,
     middleEnabled,
     middleLineCount,
     middleLineDistance,
