@@ -34,6 +34,9 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Vitest defaults to localhost:3000, the live development API. Keep
+    // relative requests from picking up its status, pricing or auth responses.
+    environmentOptions: { jsdom: { url: 'http://localhost:0/' } },
     exclude: [...configDefaults.exclude, ...nodeTestFiles],
     server: {
       deps: { inline: [/@lobehub\//, /antd-style/] },
