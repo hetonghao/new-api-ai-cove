@@ -410,6 +410,7 @@ func TestProcessHeaderOverride_PassthroughSkipsAcceptEncoding(t *testing.T) {
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Request.Header.Set("X-Trace-Id", "trace-123")
 	ctx.Request.Header.Set("Accept-Encoding", "gzip")
+	ctx.Request.Header.Set("X-AI-Cove-Agent", "0")
 
 	info := &relaycommon.RelayInfo{
 		IsChannelTest: false,
@@ -424,6 +425,7 @@ func TestProcessHeaderOverride_PassthroughSkipsAcceptEncoding(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "trace-123", headers["x-trace-id"])
 
+	require.NotContains(t, headers, "x-ai-cove-agent")
 	_, hasAcceptEncoding := headers["accept-encoding"]
 	require.False(t, hasAcceptEncoding)
 }

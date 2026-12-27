@@ -88,6 +88,7 @@ func TestTaskPluginLogVisibilityIsRoleSeparated(t *testing.T) {
 func TestLegacyLogOtherVisibilityIsRoleSeparated(t *testing.T) {
 	other := common.MapToJsonStr(map[string]any{
 		"request_path":  "/v1/chat/completions",
+		"client_agent":  "codex",
 		"channel_id":    202,
 		"channel_name":  "legacy-secret-channel",
 		"channel_type":  1,
@@ -119,6 +120,7 @@ func TestLegacyLogOtherVisibilityIsRoleSeparated(t *testing.T) {
 		parsed, err := common.StrToMap(logs[0].Other)
 		require.NoError(t, err)
 		assert.Equal(t, "/v1/chat/completions", parsed["request_path"])
+		assert.Equal(t, "codex", parsed["client_agent"])
 		for _, key := range []string{
 			"channel_id",
 			"channel_name",

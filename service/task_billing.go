@@ -230,6 +230,9 @@ func appendTaskLogInfo(task *model.Task, other *model.LogOther) {
 	}
 	if task.PrivateData.Execution != nil {
 		execution := task.PrivateData.Execution
+		if execution.ClientAgent != "" {
+			other.SetPublic("client_agent", execution.ClientAgent)
+		}
 		if execution.ClientSource != "" {
 			other.SetPublic("client_source", execution.ClientSource)
 			if execution.ClientVersion != "" {

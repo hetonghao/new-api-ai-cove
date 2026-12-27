@@ -155,6 +155,9 @@ func AppendRelayTransportLogInfo(ctx *gin.Context, other *model.LogOther) {
 	if ctx == nil || other == nil {
 		return
 	}
+	if agent := common.RequestClientAgent(ctx.Request); agent != "" {
+		other.SetPublic("client_agent", agent)
+	}
 	if source := requestClientSource(ctx); source != "" {
 		other.SetPublic("client_source", source)
 		if source == "turbo" {

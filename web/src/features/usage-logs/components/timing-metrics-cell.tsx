@@ -35,8 +35,8 @@ import { formatUseTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { getFirstResponseTimeColor, getResponseTimeColor } from '../lib/format'
-import { ImagineSourceMarker } from './imagine-source-marker'
 import type { LogOtherData } from '../types'
+import { ImagineSourceMarker } from './imagine-source-marker'
 
 /**
  * Softened fills for the full-height timing bar. The bar sits directly beside
@@ -158,10 +158,36 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   )
 }
 
+const clientAgents = new Map<
+  string,
+  { name: string; icon: string; invert?: boolean }
+>([
+  ['codex', { name: 'Codex', icon: 'codex.svg', invert: true }],
+  ['claude', { name: 'Claude Code', icon: 'claude.svg' }],
+  ['claude-desktop', { name: 'Claude Desktop', icon: 'claude.svg' }],
+  ['pi', { name: 'Pi', icon: 'pi.svg' }],
+  ['opencode', { name: 'OpenCode', icon: 'opencode.svg', invert: true }],
+  ['mcode', { name: 'MiniMax Code', icon: 'mcode.svg' }],
+  ['dsh', { name: 'DeepSeek Harness', icon: 'dsh.svg' }],
+  ['agy', { name: 'Antigravity', icon: 'agy.svg' }],
+  ['grokbuild', { name: 'Grok Build', icon: 'grokbuild.svg', invert: true }],
+  ['openclaw', { name: 'OpenClaw', icon: 'openclaw.svg' }],
+  ['hermes', { name: 'Hermes', icon: 'hermes.png' }],
+  ['kimi', { name: 'Kimi Code', icon: 'kimi.svg', invert: true }],
+  ['omp', { name: 'Oh My Pi', icon: 'omp.svg' }],
+  ['workbuddy', { name: 'WorkBuddy', icon: 'workbuddy.svg' }],
+  ['zcode', { name: 'ZCode', icon: 'zcode.png' }],
+  ['gemini', { name: 'Gemini CLI', icon: 'gemini.svg' }],
+  ['copilot', { name: 'Copilot CLI', icon: 'copilot.svg', invert: true }],
+  ['codebuddy', { name: 'CodeBuddy CLI', icon: 'codebuddy.svg', invert: true }],
+  ['qoder', { name: 'Qoder CLI', icon: 'qoder.svg', invert: true }],
+])
+
 interface StreamTpsCellProps {
   isStream: boolean
   isWebSocket?: boolean
   isTurbo?: boolean
+  clientAgent?: string
   isTurboWarmup?: boolean
   turboVersion?: string
   turboImagesCompressed?: number
@@ -189,18 +215,26 @@ export function StreamTpsCell(props: StreamTpsCellProps) {
   if (props.isTask) {
     streamLabel = props.isSyncTask ? t('Sync') : t('Async')
   }
-  const turboVersionLabel = props.turboVersion
-    ? `${t('Version')} ${props.turboVersion}`
-    : null
+  const agent = clientAgents.get(props.clientAgent ?? '')
+  let sourceLabel = t('From Turbo')
+  if (agent) {
+    sourceLabel = props.isTurbo
+      ? `${sourceLabel} · ${agent.name}`
+      : t('From {{agent}}', { agent: agent.name })
+  }
+  const turboVersionLabel =
+    props.isTurbo && props.turboVersion
+      ? `${t('Version')} ${props.turboVersion}`
+      : null
   const count = props.turboImagesCompressed ?? 0
-  const hasImages = Number.isSafeInteger(count) && count > 0
+  const hasImages = props.isTurbo && Number.isSafeInteger(count) && count > 0
   const compressionLabel = [
-    props.turboZstd ? t('zstd compression') : null,
+    props.isTurbo && props.turboZstd ? t('zstd compression') : null,
     hasImages ? t('Attached images compressed: {{count}}', { count }) : null,
   ]
     .filter(Boolean)
     .join(' · ')
-  const turboAriaLabel = [t('From Turbo'), turboVersionLabel, compressionLabel]
+  const sourceAriaLabel = [sourceLabel, turboVersionLabel, compressionLabel]
     .filter(Boolean)
     .join(' / ')
   const webSocketMarker = props.isWebSocket ? (
@@ -221,36 +255,56 @@ export function StreamTpsCell(props: StreamTpsCellProps) {
       </Tooltip>
     </TooltipProvider>
   ) : null
-  const turboMarker = props.isTurbo ? (
-    <TooltipProvider delay={150}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type='button'
-              className={cn(
-                'text-success hover:bg-success/15 focus-visible:ring-success/50 inline-flex h-4 shrink-0 cursor-default items-center justify-center rounded-full transition-transform duration-200 hover:scale-110 focus-visible:ring-2 focus-visible:outline-none',
-                hasImages ? 'gap-px ps-0.5 pe-0.75' : 'w-4'
+  const sourceMarker =
+    props.isTurbo || agent ? (
+      <TooltipProvider delay={150}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type='button'
+                className={cn(
+                  'inline-flex h-4 shrink-0 cursor-default items-center justify-center rounded-full transition-transform duration-200 hover:scale-110 focus-visible:ring-2 focus-visible:outline-none',
+                  props.isTurbo
+                    ? 'text-success hover:bg-success/15 focus-visible:ring-success/50'
+                    : 'hover:bg-muted focus-visible:ring-ring/50',
+                  hasImages || (agent && props.isTurbo)
+                    ? 'gap-px ps-0.5 pe-0.75'
+                    : 'w-4'
+                )}
+                aria-label={sourceAriaLabel}
+              >
+                {agent && (
+                  <img
+                    src={`/static/agents/${agent.icon}`}
+                    alt=''
+                    className={cn(
+                      'size-3 object-contain',
+                      agent.invert && 'dark:invert dark:hue-rotate-180'
+                    )}
+                  />
+                )}
+                {props.isTurbo && (
+                  <Zap className='fill-success/20 size-3' aria-hidden='true' />
+                )}
+                {hasImages && (
+                  <ImageIcon className='size-3' aria-hidden='true' />
+                )}
+              </button>
+            }
+          />
+          <TooltipContent>
+            <div className='space-y-0.5 text-xs'>
+              <p>{sourceLabel}</p>
+              {turboVersionLabel && (
+                <p className='font-mono'>{turboVersionLabel}</p>
               )}
-              aria-label={turboAriaLabel}
-            >
-              <Zap className='fill-success/20 size-3' aria-hidden='true' />
-              {hasImages && <ImageIcon className='size-3' aria-hidden='true' />}
-            </button>
-          }
-        />
-        <TooltipContent>
-          <div className='space-y-0.5 text-xs'>
-            <p>{t('From Turbo')}</p>
-            {turboVersionLabel && (
-              <p className='font-mono'>{turboVersionLabel}</p>
-            )}
-            {compressionLabel && <p>{compressionLabel}</p>}
-          </div>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  ) : null
+              {compressionLabel && <p>{compressionLabel}</p>}
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    ) : null
 
   return (
     <div
@@ -268,7 +322,7 @@ export function StreamTpsCell(props: StreamTpsCellProps) {
       >
         {streamLabel}
         {webSocketMarker}
-        {turboMarker}
+        {sourceMarker}
         {props.isImagine && <ImagineSourceMarker />}
         {showStreamError && (
           <TooltipProvider>

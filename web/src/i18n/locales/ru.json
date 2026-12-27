@@ -8609,6 +8609,7 @@
     "zstd compression": "Сжатие zstd",
     "Images were compressed by Turbo. See the Turbo client log for details.": "Изображения сжаты в Turbo. Подробности — в журнале клиента Turbo.",
     "From Turbo": "Из Turbo",
+    "From {{agent}}": "Из {{agent}}",
     "Circuit pause (seconds)": "Пауза выключателя (секунды)",
     "Choose registered models in priority order. Only the first eligible model becomes the default.": "Выберите зарегистрированные модели в порядке приоритета. Только первая подходящая модель становится моделью по умолчанию.",
     "Annotation note": "Примечание к аннотации",

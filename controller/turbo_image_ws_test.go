@@ -16,7 +16,10 @@ import (
 // One actual private connection carries all three states, through a pinned channel and its public usage logs.
 func TestTurboImageCompressionPrivateTurns(t *testing.T) {
 	received := make(chan string, 3)
-	fixture := newResponsesWSBillingFixture(t, true, "tier(\"request\", fixed(0.002))", func(ws *websocket.Conn, _ *http.Request) {
+	fixture := newResponsesWSBillingFixture(t, true, "tier(\"request\", fixed(0.002))", func(ws *websocket.Conn, req *http.Request) {
+		if req.Header.Get("X-AI-Cove-Agent") != "" {
+			t.Error("upstream received the private agent header")
+		}
 		for i := 1; i <= 3; i++ {
 			_, data, err := ws.ReadMessage()
 			if err != nil {
@@ -80,6 +83,7 @@ func TestTurboImageCompressionPrivateTurns(t *testing.T) {
 		return model.LOG_DB.Where("token_id = ? AND type = ?", fixture.token.Id, model.LogTypeConsume).Order("id asc").Find(&logs).Error == nil && len(logs) == 3
 	}, time.Second*5, time.Millisecond*20)
 	for i, row := range logs {
+		require.Equal(t, "codex", gjson.Get(row.Other, "client_agent").Str)
 		require.Equal(t, turns[i].wire, gjson.Get(row.Other, "turbo_zstd").Bool())
 		want := int64(0)
 		if i == 0 {

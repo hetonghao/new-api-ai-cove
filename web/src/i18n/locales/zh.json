@@ -8609,6 +8609,7 @@
     "zstd compression": "zstd压缩",
     "Images were compressed by Turbo. See the Turbo client log for details.": "图片已由 Turbo 处理压缩，详情请看 Turbo 客户端记录。",
     "From Turbo": "来自 Turbo",
+    "From {{agent}}": "来自 {{agent}}",
     "Circuit pause (seconds)": "熔断暂停（秒）",
     "Choose registered models in priority order. Only the first eligible model becomes the default.": "按优先级选择已登记模型。只有第一个符合条件的模型会成为默认模型。",
     "Annotation note": "标注备注",

@@ -8609,6 +8609,7 @@
     "zstd compression": "Nén zstd",
     "Images were compressed by Turbo. See the Turbo client log for details.": "Turbo đã nén ảnh. Xem nhật ký ứng dụng Turbo để biết chi tiết.",
     "From Turbo": "Từ Turbo",
+    "From {{agent}}": "Từ {{agent}}",
     "Circuit pause (seconds)": "Thời gian tạm dừng (giây)",
     "Choose registered models in priority order. Only the first eligible model becomes the default.": "Chọn các mô hình đã đăng ký theo thứ tự ưu tiên. Chỉ mô hình đủ điều kiện đầu tiên trở thành mặc định.",
     "Annotation note": "Ghi chú chú thích",

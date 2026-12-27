@@ -18,6 +18,7 @@ func TaskExecutionSnapshotFromContext(ctx *gin.Context) *model.TaskExecutionSnap
 	snapshot := &model.TaskExecutionSnapshot{
 		RequestID:    ctx.GetString(common.RequestIdKey),
 		ClientSource: requestClientSource(ctx),
+		ClientAgent:  common.RequestClientAgent(ctx.Request),
 	}
 	if snapshot.ClientSource != "" {
 		snapshot.ClientVersion = strings.TrimSpace(ctx.GetHeader("X-AI-Cove-Client-Version"))
@@ -49,7 +50,7 @@ func TaskExecutionSnapshotFromContext(ctx *gin.Context) *model.TaskExecutionSnap
 		}
 	}
 
-	if snapshot.RequestID == "" && snapshot.RequestPath == "" && snapshot.ClientSource == "" && snapshot.TaskPlugin == nil {
+	if snapshot.RequestID == "" && snapshot.RequestPath == "" && snapshot.ClientSource == "" && snapshot.ClientAgent == "" && snapshot.TaskPlugin == nil {
 		return nil
 	}
 	return snapshot

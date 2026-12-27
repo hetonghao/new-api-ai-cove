@@ -88,6 +88,7 @@ var passthroughSkipHeaderNamesLower = map[string]struct{}{
 
 	"cookie":                     {},
 	"x-ai-cove-image-processing": {},
+	"x-ai-cove-agent":            {},
 
 	// Additional headers that should not be forwarded by name-matching passthrough rules.
 	"host":            {},

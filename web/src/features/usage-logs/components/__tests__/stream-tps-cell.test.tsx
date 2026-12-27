@@ -62,6 +62,7 @@ await i18n.use(initReactI18next).init({
         Stream: '流',
         'WebSocket acceleration channel': 'WebSocket 加速通道',
         'From Turbo': '来自 Turbo',
+        'From {{agent}}': '来自 {{agent}}',
         'Turbo warm-up request': 'Turbo-预热请求',
         Version: '版本',
         'zstd compression': 'zstd压缩',
@@ -143,6 +144,52 @@ function createUsageLog(
 
 after(() => {
   domWindow.close()
+})
+
+test('接管和直连按真实来源显示中文客户端名称，Turbo 保留版本和压缩结果', async () => {
+  for (const [isTurbo, label] of [
+    [true, '来自 Turbo · Codex / 版本 mac/2.4.2 / zstd压缩 · 附图已压缩 27 张'],
+    [false, '来自 Codex'],
+  ] as const) {
+    const cell = await renderCell({
+      isStream: true,
+      isTurbo,
+      clientAgent: 'codex',
+      turboVersion: 'mac/2.4.2',
+      turboZstd: true,
+      turboImagesCompressed: 27,
+    })
+    assert.equal(
+      cell.container.querySelector('button')?.getAttribute('aria-label'),
+      label
+    )
+    await act(async () => cell.root.unmount())
+    cell.container.remove()
+  }
+})
+
+test('未知客户端不产生图片请求，只有 Turbo 日志保留原有闪电标记', async () => {
+  for (const clientAgent of [
+    'unknown',
+    'constructor',
+    '__proto__',
+    '../codex.svg',
+  ]) {
+    for (const isTurbo of [false, true]) {
+      const cell = await renderCell({ isStream: true, isTurbo, clientAgent })
+      assert.equal(cell.container.querySelector('img'), null)
+      assert.equal(
+        Boolean(cell.container.querySelector('.lucide-zap')),
+        isTurbo
+      )
+      assert.equal(
+        cell.container.querySelector('button')?.getAttribute('aria-label'),
+        isTurbo ? '来自 Turbo' : undefined
+      )
+      await act(async () => cell.root.unmount())
+      cell.container.remove()
+    }
+  }
 })
 
 test('Turbo 的压缩行按本轮结果显示，不把开关或旧日志当成压缩证据', async () => {

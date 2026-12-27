@@ -93,6 +93,74 @@ function Fixture(props: {
   )
 }
 
+it.each([false, true])(
+  'groups the agent before Turbo and preserves all transfer details (desktop=%s)',
+  async (desktop) => {
+    const user = userEvent.setup()
+    renderLogs({
+      desktop,
+      logs: [
+        {
+          ...log,
+          other: JSON.stringify({
+            client_agent: 'codex',
+            client_source: 'turbo',
+            client_version: 'mac/2.4.2',
+            turbo_zstd: true,
+            turbo_images_compressed: 27,
+          }),
+        },
+      ],
+    })
+    const marker = screen.getByRole('button', { name: /^From Turbo · Codex/ })
+    expect(marker.firstElementChild).toHaveAttribute(
+      'src',
+      '/static/agents/codex.svg'
+    )
+    expect(marker.children[1]).toHaveClass('lucide-zap')
+    expect(marker.children[2]).toHaveClass('lucide-image')
+    await user.hover(marker)
+    const firstLine = await screen.findByText('From Turbo · Codex')
+    expect(firstLine.parentElement?.firstElementChild).toBe(firstLine)
+    expect(screen.getByText('Version mac/2.4.2')).toBeVisible()
+    expect(
+      screen.getByText(/zstd compression · Attached images compressed/)
+    ).toBeVisible()
+  }
+)
+
+it.each([false, true])(
+  'shows only the agent for direct traffic even with unrelated metadata (desktop=%s)',
+  async (desktop) => {
+    const user = userEvent.setup()
+    renderLogs({
+      desktop,
+      logs: [
+        {
+          ...log,
+          other: JSON.stringify({
+            client_agent: 'codex',
+            client_version: 'mac/2.4.2',
+            turbo_zstd: true,
+            turbo_images_compressed: 27,
+          }),
+        },
+      ],
+    })
+    const marker = screen.getByRole('button', { name: 'From Codex' })
+    expect(marker.children).toHaveLength(1)
+    expect(marker.firstElementChild).toHaveAttribute(
+      'src',
+      '/static/agents/codex.svg'
+    )
+    await user.hover(marker)
+    expect(await screen.findByText('From Codex')).toBeVisible()
+    expect(
+      screen.queryByText(/mac\/2.4.2|zstd compression/)
+    ).not.toBeInTheDocument()
+  }
+)
+
 const imagineLabel = 'From AI Cove Imagine skill'
 
 it.each([false, true])(

@@ -226,6 +226,7 @@ func newResponsesWSBillingFixture(t *testing.T, turbo bool, expression string, h
 	if turbo {
 		dialer.Subprotocols = []string{responsesWebSocketPrivateSubprotocol}
 		headers.Set("X-AI-Cove-Client", "turbo")
+		headers.Set("X-AI-Cove-Agent", "0")
 	}
 	client, _, err := dialer.Dial("ws"+strings.TrimPrefix(gateway.URL, "http")+"/v1/responses", headers)
 	require.NoError(t, err)
