@@ -32,10 +32,38 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestContainerReleaseReadiness(t *testing.T) {
+	directory := t.TempDir()
+	db, _ := openTaskDialectDatabase(t, &model.Option{})
+	previousDB, previousCache, enabled := model.DB, common.RDB, common.RedisEnabled
+	cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	model.DB, common.RDB, common.RedisEnabled = db, cache, true
+	t.Cleanup(func() {
+		model.DB, common.RDB, common.RedisEnabled = previousDB, previousCache, enabled
+		_ = cache.Close()
+	})
+	check := func(expected string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(directory, "new-api-probe"), []byte("request"), 0o600))
+		publishReleaseReadiness(directory)
+		result, err := os.ReadFile(filepath.Join(directory, "new-api-readiness"))
+		require.NoError(t, err)
+		assert.Equal(t, expected, string(result))
+	}
+	check("ready\n")
+	model.DB = nil
+	check("unavailable\n")
+	model.DB = db
+	require.NoError(t, cache.Close())
+	check("unavailable\n")
+}
 
 func TestReleaseStreamActivitySnapshot(t *testing.T) {
 	var activity streamActivity

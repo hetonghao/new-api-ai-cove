@@ -267,35 +267,54 @@ func TestResponsesWebSocket_doesNotReplayAfterClientAppend(t *testing.T) {
 	require.Equal(t, int32(0), backup.connections.Load())
 }
 
-func TestResponsesWebSocket_doesNotRetryCapacityDuringDrain(t *testing.T) {
-	db := setupResponsesWebSocketHandlerTest(t)
-	primaryReady := make(chan struct{})
-	releaseCapacity := make(chan struct{})
-	primary := newResponsesWebSocketTestUpstream(t, func(conn *websocket.Conn) {
-		_, _, err := conn.ReadMessage()
-		assert.NoError(t, err, "read primary response.create")
-		close(primaryReady)
-		<-releaseCapacity
-		_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(responsesWebSocketCapacityCloseCode, responsesWebSocketCapacityCloseReason), time.Now().Add(time.Second))
-	})
-	backup := newResponsesWebSocketTestUpstream(t, func(conn *websocket.Conn) {
-		_, _, _ = conn.ReadMessage()
-	})
-	insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 417, baseURL: primary.server.URL, priority: 100})
-	insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 418, baseURL: backup.server.URL, priority: 0})
-	client := dialResponsesWebSocketTestClient(t)
+func TestResponsesWebSocketCapacityDuringDrain(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		resume bool
+	}{{"draining", false}, {"resumed", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupResponsesWebSocketHandlerTest(t)
+			primaryReady := make(chan struct{})
+			releaseCapacity := make(chan struct{})
+			primary := newResponsesWebSocketTestUpstream(t, func(conn *websocket.Conn) {
+				_, _, err := conn.ReadMessage()
+				assert.NoError(t, err, "read primary response.create")
+				close(primaryReady)
+				<-releaseCapacity
+				_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(responsesWebSocketCapacityCloseCode, responsesWebSocketCapacityCloseReason), time.Now().Add(time.Second))
+			})
+			backup := newResponsesWebSocketTestUpstream(t, func(conn *websocket.Conn) {
+				if _, _, err := conn.ReadMessage(); err == nil {
+					assert.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`)))
+				}
+			})
+			insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 417, baseURL: primary.server.URL, priority: 100})
+			insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 418, baseURL: backup.server.URL, priority: 0})
+			client := dialResponsesWebSocketTestClient(t)
 
-	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"gpt-4o-mini","input":[]}`)))
-	select {
-	case <-primaryReady:
-	case <-time.After(5 * time.Second):
-		require.FailNow(t, "timeout waiting for primary response.create")
+			require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"gpt-4o-mini","input":[]}`)))
+			select {
+			case <-primaryReady:
+			case <-time.After(5 * time.Second):
+				require.FailNow(t, "timeout waiting for primary response.create")
+			}
+			BeginResponsesWebSocketDrain()
+			if tc.resume {
+				blocked := dialResponsesWebSocketTestClient(t)
+				require.Equal(t, websocket.CloseServiceRestart, readResponsesWebSocketTestClose(t, blocked).Code)
+				ResumeResponsesWebSockets()
+			}
+			close(releaseCapacity)
+			if tc.resume {
+				require.Equal(t, "response.completed", gjson.GetBytes(readResponsesWebSocketTestEvent(t, client), "type").Str)
+				assert.EqualValues(t, 1, backup.connections.Load())
+				return
+			}
+			closeErr := readResponsesWebSocketTestClose(t, client)
+			require.Equal(t, websocket.CloseServiceRestart, closeErr.Code)
+			require.Equal(t, int32(0), backup.connections.Load())
+		})
 	}
-	BeginResponsesWebSocketDrain()
-	close(releaseCapacity)
-	closeErr := readResponsesWebSocketTestClose(t, client)
-	require.Equal(t, websocket.CloseServiceRestart, closeErr.Code)
-	require.Equal(t, int32(0), backup.connections.Load())
 }
 
 func TestResponsesWebSocket_retries_unknown_capacity_sideband_before_output(t *testing.T) {

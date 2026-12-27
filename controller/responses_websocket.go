@@ -64,9 +64,8 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 
 	drainState := responsesWebSocketDrain.Load()
 	drainCh := drainState.notify
-	draining := drainState.draining.Load()
 	drainReason := responsesWebSocketDrainReason
-	if draining {
+	if drainState.draining.Load() {
 		_ = writeResponsesWebSocketClose(clientConn, websocket.CloseServiceRestart, drainReason)
 		return nil
 	}
@@ -86,7 +85,6 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 		if current := responsesWebSocketDrain.Load(); current != drainState && !channelDraining {
 			drainState = current
 			drainCh = current.notify
-			draining = current.draining.Load()
 		}
 		// End a completed turn before waiting for the next message. A retry
 		// that replaces active keeps the original start time.
@@ -100,20 +98,19 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 				continue
 			}
 			drainCh = nil
-			draining = true
 			if active == nil {
 				_ = writeResponsesWebSocketClose(clientConn, websocket.CloseServiceRestart, drainReason)
 				return nil
 			}
 		case reason := <-channelDrain.notify:
 			channelDraining = true
-			draining = true
 			drainReason = reason
 			if active == nil {
 				_ = writeResponsesWebSocketClose(clientConn, websocket.CloseServiceRestart, drainReason)
 				return nil
 			}
 		case frame, ok := <-clientFrames:
+			draining := channelDraining || responsesWebSocketDrain.Load().draining.Load()
 			if !ok {
 				cleanupReason = responsesWebSocketCleanupClientDisconnected
 				return nil
@@ -157,7 +154,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 				_ = writeResponsesWebSocketClose(clientConn, websocket.CloseInvalidFramePayloadData, apiErr.Error())
 				return apiErr
 			}
-			if drainState.shouldRejectNewResponse(active, eventType) {
+			if responsesWebSocketDrain.Load().shouldRejectNewResponse(active, eventType) {
 				_ = writeResponsesWebSocketClose(clientConn, websocket.CloseServiceRestart, drainReason)
 				return nil
 			}
@@ -298,6 +295,8 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 			}
 
 		case frame, ok := <-upstreamFrames:
+			// Admission may change while this goroutine is waiting in select.
+			draining := channelDraining || responsesWebSocketDrain.Load().draining.Load()
 			if !ok {
 				cleanupReason = responsesWebSocketCleanupUpstreamDisconnected
 				return errors.New("upstream websocket closed")
@@ -593,7 +592,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 					return err
 				}
 			}
-			if terminalActive && draining && (channelDraining || drainState == responsesWebSocketDrain.Load()) {
+			if terminalActive && (channelDraining || responsesWebSocketDrain.Load().draining.Load()) {
 				_ = writeResponsesWebSocketClose(clientConn, websocket.CloseServiceRestart, drainReason)
 				return nil
 			}

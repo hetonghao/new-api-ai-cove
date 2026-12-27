@@ -276,13 +276,13 @@ func main() {
 		if sig == syscall.SIGUSR1 {
 			controller.BeginResponsesWebSocketDrain()
 			publishWebSocketAdmission("draining")
-			common.SysLog("received SIGUSR1, draining Responses WebSocket sessions")
+			common.SysLog(common.LogText("received SIGUSR1, draining Responses WebSocket sessions"))
 			continue
 		}
 		if sig == syscall.SIGUSR2 {
 			controller.ResumeResponsesWebSockets()
 			publishWebSocketAdmission("ready")
-			common.SysLog("received SIGUSR2, accepting Responses WebSocket sessions")
+			common.SysLog(common.LogText("received SIGUSR2, accepting Responses WebSocket sessions"))
 			continue
 		}
 		break
@@ -309,7 +309,7 @@ func main() {
 func publishWebSocketAdmission(state string) {
 	if os.Getenv("NEW_API_STREAM_ACTIVITY") == "1" {
 		if err := os.WriteFile("/dev/shm/new-api-websocket", []byte(state+"\n"), 0o600); err != nil {
-			common.SysError("cannot acknowledge Responses WebSocket admission: " + err.Error())
+			common.SysError(common.LogText("cannot acknowledge Responses WebSocket admission: %v", err))
 		}
 	}
 }

@@ -148,7 +148,7 @@ func TestResponsesWebSocketResumeAfterCancelledRelease(t *testing.T) {
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
-		t.Fatal("upstream did not receive the in-flight request")
+		require.FailNow(t, "upstream did not receive the in-flight request")
 	}
 	BeginResponsesWebSocketDrain()
 	rejected := dialResponsesWebSocketTestClient(t)

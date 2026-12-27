@@ -1,11 +1,15 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 )
 
 // One entry per logical stream, including its pre-output retries. Keep no
@@ -59,11 +63,31 @@ func (a *streamActivity) writeSnapshot(path string, now time.Time) error {
 	return os.Rename(f.Name(), path)
 }
 
-// PublishRelayStreamActivity is a container-only, best-effort diagnostic.
-// A missing or stale snapshot is treated as unknown by the release supervisor.
+// The node guard requests a one-shot check from inside the container. Use the
+// app's actual connections, without an HTTP endpoint, credentials or inference.
+func publishReleaseReadiness(directory string) {
+	if os.Remove(filepath.Join(directory, "new-api-probe")) != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	result := "unavailable\n"
+	if model.DB != nil && common.RedisEnabled && common.RDB != nil {
+		db, err := model.DB.DB()
+		if err == nil && db.PingContext(ctx) == nil && common.RDB.Ping(ctx).Err() == nil {
+			result = "ready\n"
+		}
+	}
+	_ = os.WriteFile(filepath.Join(directory, "new-api-readiness"), []byte(result), 0o600)
+}
+
+// PublishRelayStreamActivity keeps the aggregate private to this container.
 func PublishRelayStreamActivity() {
 	for {
 		_ = relayStreams.writeSnapshot("/dev/shm/new-api-streams", time.Now())
-		time.Sleep(5 * time.Second)
+		for range 10 {
+			publishReleaseReadiness("/dev/shm")
+			time.Sleep(500 * time.Millisecond)
+		}
 	}
 }
