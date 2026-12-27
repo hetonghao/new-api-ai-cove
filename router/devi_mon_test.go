@@ -41,7 +41,7 @@ func TestDeviMonSettlementsRequireRootAndKeepSummaryIndependentOfPaging(t *testi
 		session, err := service.CreateLoginSession(u.Id, "password", "127.0.0.1", "monitor-test")
 		require.NoError(t, err)
 		if role == common.RoleAdminUser {
-			for _, endpoint := range []string{"summary", "history"} {
+			for _, endpoint := range []string{"summary", "history", "account-weekly"} {
 				require.Equal(t, http.StatusUnauthorized, request(endpoint, "").Code)
 				require.Equal(t, http.StatusForbidden, request(endpoint, session.AccessToken).Code)
 			}
@@ -66,6 +66,11 @@ func TestDeviMonSettlementsRequireRootAndKeepSummaryIndependentOfPaging(t *testi
 	require.Nil(t, before.RevenueUSD)
 	require.Equal(t, []string{"no_history"}, before.Issues)
 	require.Equal(t, http.StatusBadRequest, request("summary?window=forever", root).Code)
+	require.Equal(t, http.StatusBadRequest, request("account-weekly?window=forever", root).Code)
+	require.Equal(t, http.StatusBadRequest, request("account-weekly?window=custom", root).Code)
+	weeklyRes := request("account-weekly?window=24h", root)
+	require.Equal(t, http.StatusOK, weeklyRes.Code, weeklyRes.Body.String())
+	require.NotContains(t, weeklyRes.Body.String(), "observations")
 	require.Equal(t, http.StatusBadRequest, request("history?p=-1", root).Code)
 	for _, params := range []string{
 		"window=custom", "window=custom&start_timestamp=1", "window=custom&end_timestamp=5",

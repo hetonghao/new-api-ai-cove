@@ -364,3 +364,33 @@ export type DeviMonSettlementWindow =
   | '24h'
   | '7d'
   | { readonly start_timestamp: number; readonly end_timestamp: number }
+
+export const deviMonAccountWeeklyPointSchema = z.object({
+  used_percent: z.number().nullable(),
+  window_end: z.number().int().optional(),
+  disabled: z.boolean().nullable().optional(),
+})
+export type DeviMonAccountWeeklyPoint = z.infer<
+  typeof deviMonAccountWeeklyPointSchema
+>
+
+export const deviMonAccountWeeklySeriesSchema = z.object({
+  key: z.string(),
+  email: z.string().optional(),
+  remark: z.string().optional(),
+  label: z.string(),
+  plan_type: z.string().optional(),
+  current: z.boolean(),
+  points: z.record(z.string(), deviMonAccountWeeklyPointSchema),
+})
+export type DeviMonAccountWeeklySeries = z.infer<
+  typeof deviMonAccountWeeklySeriesSchema
+>
+
+export const deviMonAccountWeeklyHistorySchema = z.object({
+  collections: z.array(z.number().int()),
+  accounts: z.array(deviMonAccountWeeklySeriesSchema),
+})
+export type DeviMonAccountWeeklyHistory = z.infer<
+  typeof deviMonAccountWeeklyHistorySchema
+>

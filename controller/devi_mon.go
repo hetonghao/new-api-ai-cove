@@ -75,6 +75,25 @@ func GetDeviMonSettlementHistory(c *gin.Context) {
 	common.ApiSuccess(c, page)
 }
 
+func GetDeviMonAccountWeeklyHistory(c *gin.Context) {
+	var window service.DeviMonSettlementWindow
+	if err := c.ShouldBindQuery(&window); err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	history, err := service.GetDeviMonAccountWeeklyHistory(c.Request.Context(), window, time.Now())
+	if errors.Is(err, service.ErrDeviMonSettlementWindow) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("failed to load Devin account weekly history: %v", err))
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to query statistics"))
+		return
+	}
+	common.ApiSuccess(c, history)
+}
+
 // A manual request only queues work. Closing the page cannot cancel the job.
 func RunDeviMonCollection(c *gin.Context) {
 	if service.DeviMonKey() == "" {

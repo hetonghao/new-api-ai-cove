@@ -39,24 +39,78 @@ import { DEFAULT_DEVIN_SORT } from '../sort'
 
 vi.mock('recharts', () => ({
   CartesianGrid: () => null,
-  Line: () => null,
+  Bar: ({
+    dataKey,
+    fill,
+    stackId,
+  }: {
+    dataKey?: string | number
+    fill?: string
+    stackId?: string | number
+  }) => (
+    <div
+      data-testid='account-weekly-bar-series'
+      data-key={String(dataKey)}
+      data-fill={fill}
+      data-stack={String(stackId)}
+    />
+  ),
+  BarChart: ({
+    children,
+    data,
+  }: {
+    children?: React.ReactNode
+    data?: readonly Record<string, unknown>[]
+  }) => (
+    <div data-testid='account-weekly-stacked-chart'>
+      {children}
+      <pre data-testid='account-weekly-rows'>{JSON.stringify(data)}</pre>
+    </div>
+  ),
+  Line: ({
+    dataKey,
+    stroke,
+    strokeDasharray,
+  }: {
+    dataKey?: string | number
+    stroke?: string
+    strokeDasharray?: string
+  }) => (
+    <div
+      data-testid='weekly-line-series'
+      data-key={String(dataKey)}
+      data-stroke={stroke}
+      data-dash={strokeDasharray ?? ''}
+    />
+  ),
   // The chart data is rendered as text so a test can read the plotted points.
   LineChart: ({
     children,
     data,
   }: {
     children?: React.ReactNode
-    data?: readonly { endAt: number; price: number | null }[]
-  }) => (
-    <div data-testid='trend-chart'>
-      {children}
-      <ul data-testid='trend-points'>
-        {(data ?? []).map((point) => (
-          <li key={point.endAt}>{`${point.endAt}:${point.price ?? 'null'}`}</li>
-        ))}
-      </ul>
-    </div>
-  ),
+    data?: readonly Record<string, unknown>[]
+  }) => {
+    const isPriceTrend = (data ?? []).some((point) => 'price' in point)
+    return (
+      <div
+        data-testid={isPriceTrend ? 'trend-chart' : 'account-weekly-line-chart'}
+      >
+        {children}
+        {isPriceTrend ? (
+          <ul data-testid='trend-points'>
+            {(data ?? []).map((point) => (
+              <li key={String(point.endAt)}>
+                {`${String(point.endAt)}:${point.price == null ? 'null' : String(point.price)}`}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <pre data-testid='account-weekly-rows'>{JSON.stringify(data)}</pre>
+        )}
+      </div>
+    )
+  },
   // A shaded span marks the intervals that carry no sample at all.
   ReferenceArea: ({ x1, x2 }: { x1?: number; x2?: number }) => (
     <div data-testid='trend-gap' data-from={x1} data-to={x2} />
@@ -198,8 +252,41 @@ type Server = {
   readonly items?: readonly Record<string, unknown>[]
   readonly pages?: readonly (readonly Record<string, unknown>[])[]
   readonly total?: number
+  readonly accountWeekly?: Record<string, unknown>
   readonly reads?: string[]
   readonly requests?: { url: string; params: unknown }[]
+}
+
+function accountWeekly() {
+  return {
+    collections: [WINDOW_END - 7_200, WINDOW_END - 3_600, WINDOW_END],
+    accounts: [
+      {
+        key: 'account-a',
+        email: 'alpha@example.test',
+        label: 'alpha@example.test',
+        plan_type: 'pro',
+        current: true,
+        points: {
+          [WINDOW_END - 7_200]: { used_percent: 12.5 },
+          [WINDOW_END - 3_600]: { used_percent: 24 },
+          [WINDOW_END]: { used_percent: 31.5 },
+        },
+      },
+      {
+        key: 'account-b',
+        email: 'beta@example.test',
+        label: 'beta@example.test',
+        plan_type: 'prolite',
+        current: true,
+        points: {
+          [WINDOW_END - 7_200]: { used_percent: 40 },
+          [WINDOW_END - 3_600]: { used_percent: 45 },
+          [WINDOW_END]: { used_percent: 55 },
+        },
+      },
+    ],
+  }
 }
 
 function serve(server: Server = {}) {
@@ -221,6 +308,8 @@ function serve(server: Server = {}) {
           ? (pages[requestedPage - 1] ?? [])
           : (server.items ?? [settlement()]),
       }
+    } else if (url.endsWith('/settlements/account-weekly')) {
+      data = server.accountWeekly ?? accountWeekly()
     } else {
       data = {
         snapshot: null,
@@ -461,6 +550,38 @@ describe('settlement history panel', () => {
       screen.getByText('No collection interval in this window.')
     ).toBeVisible()
     expect(screen.queryByTestId('trend-chart')).toBeNull()
+  })
+
+  it('loads per-account weekly history for the window without tying it to record paging', async () => {
+    const requests: { url: string; params: unknown }[] = []
+    serve({ requests, total: 21, pages: twoPagesOfRecords() })
+    renderPanel()
+    const user = userEvent.setup()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Per-account weekly limit' })
+    ).toBeVisible()
+    expect(await screen.findByTestId('account-weekly-line-chart')).toBeVisible()
+    const weeklyUrl = '/api/devin-monitor/settlements/account-weekly'
+    expect(requests).toContainEqual({
+      url: weeklyUrl,
+      params: { window: '24h' },
+    })
+    const before = requests.filter(
+      (request) => request.url === weeklyUrl
+    ).length
+    await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+    await screen.findByText('2 / 2')
+    expect(
+      requests.filter((request) => request.url === weeklyUrl)
+    ).toHaveLength(before)
+    await user.click(screen.getByRole('button', { name: 'Last 7 days' }))
+    await waitFor(() =>
+      expect(requests).toContainEqual({
+        url: weeklyUrl,
+        params: { window: '7d' },
+      })
+    )
   })
 
   it('requests the 7-day window on demand and pages through older records', async () => {

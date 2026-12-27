@@ -38,6 +38,7 @@ import {
   getDeviMonSettlementSummary,
 } from '../api'
 import type { DeviMonSettlement, DeviMonSettlementWindow } from '../types'
+import { DeviMonAccountWeeklyTrend } from './devi-mon-account-weekly-trend'
 import { formatIntervalRange } from './devi-mon-settlement-format'
 import { DeviMonSettlementMetrics } from './devi-mon-settlement-metrics'
 import { DeviMonSettlementTable } from './devi-mon-settlement-table'
@@ -179,6 +180,8 @@ export function DeviMonSettlementHistoryPanel(props: {
             basis={summary.data?.weekly_basis ?? ''}
           />
         )}
+
+        <DeviMonAccountWeeklyTrend window={window} />
 
         <section className='min-w-0 space-y-2'>
           <h3 className='text-sm font-medium'>{t('Per-interval records')}</h3>

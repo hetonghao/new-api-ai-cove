@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "这轮周额度重置后，下轮耗尽时才会自动用卡。",
     "Collection interval (minutes)": "采集间隔（分钟）",
     "One API endpoint for frontier AI models": "<line>一个 <api>API</api> 站点</line><line>连接所有</line><models>顶尖 AI 模型</models>",
@@ -215,9 +218,6 @@
     "Wallet balance (USD)": "钱包余额（美元）",
     "Weekly window": "周度窗口",
     "{{percent}} used": "已用 {{percent}}",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "_copy": "_复制",
     "，": "，",
     ", and": "，和",
@@ -9142,6 +9142,21 @@
     "Per weekly point (24h)": "近 24 小时每百分点",
     "Weekly capacity": "周限可承接",
     "Capacity per remaining point": "当前每百分点可承接",
-    "Credit capacity": "Credit 可承接"
+    "Credit capacity": "Credit 可承接",
+    "Per-account weekly limit": "各账号周限趋势",
+    "Weekly allowance used by each account at every collection.": "每个账号在每次采集时已使用的周限百分比（0–100%）。",
+    "Weekly trend chart mode": "周限趋势图类型",
+    "Line chart": "线图",
+    "Stacked chart": "堆叠图",
+    "Failed to load per-account weekly history": "无法读取各账号周限历史",
+    "No account weekly readings in this window.": "本时间窗口内没有账号周限读数。",
+    "Historical collections only include weekly percentages when accounts returned a verified weekly reading.": "历史采集只有在账号返回经过校验的周限读数时才会包含该百分比。",
+    "{{selected}} / {{total}} accounts": "已选 {{selected}} / 共 {{total}} 个账号",
+    "Accounts in the weekly trend": "趋势图中包含的账号",
+    "Select at least one account to draw the weekly trend.": "请至少选择一个账号以绘制周限趋势。",
+    "Collected at {{at}}": "采集于 {{at}}",
+    "Y-axis is the share of weekly allowance each account has used (0–100%), not tier-weighted points. Gaps mean no verified reading.": "纵轴为各账号已使用的周限百分比（0–100%），非按套餐加权的等效点数；断点表示该次无有效读数。",
+    "Each bar stacks the selected accounts’ used weekly percentages. The bar height is their sum in percentage points and can exceed 100; missing readings are not plotted as zero.": "每根柱按所选账号堆叠其已用周限百分比；柱高为合计百分点，可超过 100，缺失的读数不记为 0。",
+    "{{value}} percentage points": "{{value}} 百分点"
   }
 }

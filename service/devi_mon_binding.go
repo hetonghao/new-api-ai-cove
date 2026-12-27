@@ -210,10 +210,11 @@ func deviMonDevinFromAccount(account DeviMonAccount) DeviMonDevin {
 func deviMonAccountFromSession(row model.DeviMonChatGPTAccount) DeviMonAccount {
 	_, resetKey := deviMonCodexIdentity(deviMonChatGPTFile(row))
 	return DeviMonAccount{
-		Email:    row.Email,
-		Channel:  model.DeviMonChannelChatGPT,
-		ResetKey: resetKey,
-		Cards:    []DeviMonCard{},
+		Email:      row.Email,
+		Channel:    model.DeviMonChannelChatGPT,
+		ResetKey:   resetKey,
+		HistoryKey: resetKey,
+		Cards:      []DeviMonCard{},
 	}
 }
 

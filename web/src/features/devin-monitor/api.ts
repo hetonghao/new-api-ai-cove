@@ -33,6 +33,7 @@ import {
   deviMonChannelKeySchema,
   type DeviMonOpenAIAccount,
   deviMonSettingsSchema,
+  deviMonAccountWeeklyHistorySchema,
   deviMonSettlementPageSchema,
   deviMonSettlementSummarySchema,
   deviMonStateSchema,
@@ -339,6 +340,25 @@ export async function getDeviMonSettlementSummary(
     disableDuplicate: true,
   })
   return deviMonData(response.data, deviMonSettlementSummarySchema)
+}
+
+export const deviMonAccountWeeklyHistoryKey = (
+  window: DeviMonSettlementWindow
+) => ['devin-monitor', 'settlements', 'account-weekly', window] as const
+
+export async function getDeviMonAccountWeeklyHistory(
+  window: DeviMonSettlementWindow,
+  signal?: AbortSignal
+) {
+  const response = await api.get<unknown>(
+    `${BASE_PATH}/settlements/account-weekly`,
+    {
+      params: settlementWindowParams(window),
+      signal,
+      disableDuplicate: true,
+    }
+  )
+  return deviMonData(response.data, deviMonAccountWeeklyHistorySchema)
 }
 
 export async function getDeviMonSettlementHistory(

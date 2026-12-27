@@ -57,24 +57,27 @@ type DeviMonAccount struct {
 	// DevinEmail is the Devin account this row belongs to. It differs from
 	// Email only when a stored session was bound to a rebound account, and it
 	// is empty when the row has no Devin account at all.
-	DevinEmail           string                        `json:"devin_email"`
-	UsedPercent          *float64                      `json:"used_percent"`
-	ResetAt              *int64                        `json:"reset_at"`
-	PlanType             string                        `json:"plan_type"`
-	CreditBalance        string                        `json:"credit_balance"`
-	Unlimited            bool                          `json:"unlimited"`
-	Cards                []DeviMonCard                 `json:"cards"`
-	RenewAt              string                        `json:"renew_at"`
-	RenewSource          string                        `json:"renew_source"`
-	RenewStart           string                        `json:"renew_start,omitempty"`
-	APIBalance           *DeviMonAPIBalance            `json:"api_balance,omitempty"`
-	DevinDisabled        *bool                         `json:"devin_disabled"`
-	DevinRequests        *DeviMonRequests              `json:"devin_requests,omitempty"`
-	DevinQuota           *DeviMonDevinQuota            `json:"devin_quota,omitempty"`
-	DevinRouting         *DeviMonRouting               `json:"devin_routing,omitempty"`
-	Channel              string                        `json:"channel"`
-	Error                string                        `json:"error"`
-	ResetKey             string                        `json:"reset_key,omitempty"`
+	DevinEmail    string             `json:"devin_email"`
+	UsedPercent   *float64           `json:"used_percent"`
+	ResetAt       *int64             `json:"reset_at"`
+	PlanType      string             `json:"plan_type"`
+	CreditBalance string             `json:"credit_balance"`
+	Unlimited     bool               `json:"unlimited"`
+	Cards         []DeviMonCard      `json:"cards"`
+	RenewAt       string             `json:"renew_at"`
+	RenewSource   string             `json:"renew_source"`
+	RenewStart    string             `json:"renew_start,omitempty"`
+	APIBalance    *DeviMonAPIBalance `json:"api_balance,omitempty"`
+	DevinDisabled *bool              `json:"devin_disabled"`
+	DevinRequests *DeviMonRequests   `json:"devin_requests,omitempty"`
+	DevinQuota    *DeviMonDevinQuota `json:"devin_quota,omitempty"`
+	DevinRouting  *DeviMonRouting    `json:"devin_routing,omitempty"`
+	Channel       string             `json:"channel"`
+	Error         string             `json:"error"`
+	ResetKey      string             `json:"reset_key,omitempty"`
+	// HistoryKey keeps the account's settlement identity when ResetKey is
+	// cleared for an account without a Devin twin, so history can name it.
+	HistoryKey           string                        `json:"history_key,omitempty"`
 	ExhaustionAction     model.DeviMonExhaustionAction `json:"exhaustion_action,omitempty"`
 	AutoReset            bool                          `json:"auto_reset,omitempty"`
 	AutoEnableAfterReset bool                          `json:"auto_enable_after_reset"`
@@ -570,6 +573,7 @@ func readDeviMonCodexAccount(ctx context.Context, key string, file map[string]an
 	accountID, accountKey := deviMonCodexIdentity(file)
 	account := DeviMonAccount{
 		Email:        email,
+		HistoryKey:   accountKey,
 		ResetKey:     accountKey,
 		ObservedAtUS: time.Now().UnixMicro(),
 		Channel:      deviMonFileChannel(file),
