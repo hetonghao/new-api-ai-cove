@@ -57,6 +57,15 @@ func BeginResponsesWebSocketDrain() {
 	}
 }
 
+// ResumeResponsesWebSockets reopens admission after a cancelled rollout. Only
+// rotate a draining generation, so repeated signals never orphan listeners.
+func ResumeResponsesWebSockets() {
+	state := responsesWebSocketDrain.Load()
+	if state.draining.Load() {
+		responsesWebSocketDrain.CompareAndSwap(state, newResponsesWebSocketDrainState())
+	}
+}
+
 // responsesWebSocketChannelDrain follows the pinned upstream channel in
 // wsmanager so a disabled or deleted channel drains the session.
 type responsesWebSocketChannelDrain struct {

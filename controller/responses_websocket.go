@@ -75,11 +75,19 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 	// release does: the active response finishes, then the client gets 1012 so
 	// Turbo reconnects transparently instead of surfacing a hard failure.
 	channelDrain := newResponsesWebSocketChannelDrain()
+	channelDraining := false
 	defer channelDrain.bind(nil)
 
 	clientFrames := startResponsesWebSocketReader(clientConn, sessionCtx.Done(), clientCodec, observability, false)
 
 	for {
+		// A cancelled deploy can reopen a busy session. A disabled channel
+		// still closes after its last response, independent of the deploy.
+		if current := responsesWebSocketDrain.Load(); current != drainState && !channelDraining {
+			drainState = current
+			drainCh = current.notify
+			draining = current.draining.Load()
+		}
 		// End a completed turn before waiting for the next message. A retry
 		// that replaces active keeps the original start time.
 		if active == nil && endStream != nil {
@@ -88,6 +96,9 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 		}
 		select {
 		case <-drainCh:
+			if !channelDraining && drainState != responsesWebSocketDrain.Load() {
+				continue
+			}
 			drainCh = nil
 			draining = true
 			if active == nil {
@@ -95,6 +106,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 				return nil
 			}
 		case reason := <-channelDrain.notify:
+			channelDraining = true
 			draining = true
 			drainReason = reason
 			if active == nil {
@@ -581,7 +593,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 					return err
 				}
 			}
-			if terminalActive && draining {
+			if terminalActive && draining && (channelDraining || drainState == responsesWebSocketDrain.Load()) {
 				_ = writeResponsesWebSocketClose(clientConn, websocket.CloseServiceRestart, drainReason)
 				return nil
 			}

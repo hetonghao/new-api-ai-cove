@@ -267,14 +267,22 @@ func main() {
 	common.LogStartupSuccess(startTime, host, port)
 
 	quit := make(chan os.Signal, 2)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2)
 	defer signal.Stop(quit)
+	publishWebSocketAdmission("ready")
 	var sig os.Signal
 	for {
 		sig = <-quit
 		if sig == syscall.SIGUSR1 {
 			controller.BeginResponsesWebSocketDrain()
+			publishWebSocketAdmission("draining")
 			common.SysLog("received SIGUSR1, draining Responses WebSocket sessions")
+			continue
+		}
+		if sig == syscall.SIGUSR2 {
+			controller.ResumeResponsesWebSockets()
+			publishWebSocketAdmission("ready")
+			common.SysLog("received SIGUSR2, accepting Responses WebSocket sessions")
 			continue
 		}
 		break
@@ -295,6 +303,15 @@ func main() {
 		model.SaveQuotaDataCache()
 	}
 	common.SysLog(common.LogText("server exited"))
+}
+
+// Container-only acknowledgement. No release control is exposed over HTTP.
+func publishWebSocketAdmission(state string) {
+	if os.Getenv("NEW_API_STREAM_ACTIVITY") == "1" {
+		if err := os.WriteFile("/dev/shm/new-api-websocket", []byte(state+"\n"), 0o600); err != nil {
+			common.SysError("cannot acknowledge Responses WebSocket admission: " + err.Error())
+		}
+	}
 }
 
 func InjectUmamiAnalytics() {

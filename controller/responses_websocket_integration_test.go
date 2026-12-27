@@ -117,6 +117,61 @@ func TestResponsesWebSocket_drains_active_session_after_terminal_frame(t *testin
 	}, time.Second, 10*time.Millisecond)
 }
 
+func TestResponsesWebSocketResumeAfterCancelledRelease(t *testing.T) {
+	db := setupResponsesWebSocketHandlerTest(t)
+	resume := make(chan struct{})
+	started := make(chan struct{}, 3)
+	upstream := newResponsesWebSocketTestUpstream(t, func(conn *websocket.Conn) {
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+			if !assert.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.created","response":{"id":"resp-resume"}}`))) {
+				return
+			}
+			started <- struct{}{}
+			select {
+			case <-resume:
+			case <-t.Context().Done():
+				return
+			}
+			if !assert.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`))) {
+				return
+			}
+		}
+	})
+	insertResponsesWebSocketTestChannel(t, db, responsesWebSocketTestChannel{id: 301, baseURL: upstream.server.URL})
+	create := []byte(`{"type":"response.create","model":"gpt-4o-mini","input":[]}`)
+	active := dialResponsesWebSocketTestClient(t)
+	defer closeResponsesWebSocketTestClient(active)
+	require.NoError(t, active.WriteMessage(websocket.TextMessage, create))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("upstream did not receive the in-flight request")
+	}
+	BeginResponsesWebSocketDrain()
+	rejected := dialResponsesWebSocketTestClient(t)
+	require.Equal(t, websocket.CloseServiceRestart, readResponsesWebSocketTestClose(t, rejected).Code)
+	ResumeResponsesWebSockets()
+	ResumeResponsesWebSockets()
+	close(resume)
+	require.Equal(t, "response.created", gjson.GetBytes(readResponsesWebSocketTestEvent(t, active), "type").Str)
+	require.Equal(t, "response.completed", gjson.GetBytes(readResponsesWebSocketTestEvent(t, active), "type").Str)
+	fresh := dialResponsesWebSocketTestClient(t)
+	defer closeResponsesWebSocketTestClient(fresh)
+	for _, client := range []*websocket.Conn{active, fresh} {
+		require.NoError(t, client.WriteMessage(websocket.TextMessage, create))
+		require.Equal(t, "response.created", gjson.GetBytes(readResponsesWebSocketTestEvent(t, client), "type").Str)
+		require.Equal(t, "response.completed", gjson.GetBytes(readResponsesWebSocketTestEvent(t, client), "type").Str)
+	}
+	assert.EqualValues(t, 2, upstream.connections.Load())
+	BeginResponsesWebSocketDrain()
+	for _, client := range []*websocket.Conn{active, fresh} {
+		require.Equal(t, websocket.CloseServiceRestart, readResponsesWebSocketTestClose(t, client).Code)
+	}
+}
+
 func TestResponsesWebSocket_channel_disable_drains_active_session_after_terminal_frame(t *testing.T) {
 	db := setupResponsesWebSocketHandlerTest(t)
 	requestReceived := make(chan struct{})
