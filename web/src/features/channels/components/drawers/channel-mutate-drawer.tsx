@@ -514,6 +514,7 @@ export function ChannelMutateDrawer({
   } | null>(null)
 
   const isEditing = Boolean(currentRow)
+  const merged = Boolean(currentRow?.key_parent_id)
   const requestedSide = isEditing ? 'left' : 'right'
   const [drawerSide, setDrawerSide] = useState<'left' | 'right'>(requestedSide)
   // The parent clears currentRow as soon as closing starts. Keep the last
@@ -1157,6 +1158,11 @@ export function ChannelMutateDrawer({
         return
       }
       const defaults = transformChannelToFormDefaults(channelData.data)
+      if (merged) {
+        defaults.name =
+          channelData.data.multi_key_name ?? currentRow?.name ?? defaults.name
+        defaults.proxy = ''
+      }
       form.reset(defaults)
       resetModelMappingSync(defaults.model_mapping, defaults.models)
       loadedForm.current = {
@@ -1188,7 +1194,16 @@ export function ChannelMutateDrawer({
       initialModelMappingRef.current = ''
       initialStatusCodeMappingRef.current = ''
     }
-  }, [isEditing, channelId, channelData, form, open, resetModelMappingSync])
+  }, [
+    isEditing,
+    channelId,
+    channelData,
+    form,
+    open,
+    resetModelMappingSync,
+    merged,
+    currentRow?.name,
+  ])
 
   // Handle type change - set default values for specific types
   useEffect(() => {
@@ -2362,49 +2377,53 @@ export function ChannelMutateDrawer({
         icon={<Route className='h-3.5 w-3.5' />}
         iconTone='info'
       />
-      <div className='grid gap-4 sm:grid-cols-2'>
-        <FormField
-          control={form.control}
-          name='priority'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Priority')}</FormLabel>
-              <FormControl>
-                <Input
-                  type='number'
-                  placeholder='0'
-                  {...field}
-                  onChange={(e) => field.onChange(Number(e.target.value))}
-                />
-              </FormControl>
-              <FormDescription>
-                {t(FIELD_DESCRIPTIONS.PRIORITY)}
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+      {!merged && (
+        <div className='grid gap-4 sm:grid-cols-2'>
+          <FormField
+            control={form.control}
+            name='priority'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Priority')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='number'
+                    placeholder='0'
+                    {...field}
+                    onChange={(e) => field.onChange(Number(e.target.value))}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(FIELD_DESCRIPTIONS.PRIORITY)}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
-        <FormField
-          control={form.control}
-          name='weight'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Weight')}</FormLabel>
-              <FormControl>
-                <Input
-                  type='number'
-                  placeholder='0'
-                  {...field}
-                  onChange={(e) => field.onChange(Number(e.target.value))}
-                />
-              </FormControl>
-              <FormDescription>{t(FIELD_DESCRIPTIONS.WEIGHT)}</FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
+          <FormField
+            control={form.control}
+            name='weight'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Weight')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='number'
+                    placeholder='0'
+                    {...field}
+                    onChange={(e) => field.onChange(Number(e.target.value))}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(FIELD_DESCRIPTIONS.WEIGHT)}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+      )}
 
       <FormField
         control={form.control}
@@ -2426,26 +2445,28 @@ export function ChannelMutateDrawer({
         )}
       />
 
-      <FormField
-        control={form.control}
-        name='auto_ban'
-        render={({ field }) => (
-          <FormItem className='flex items-center justify-between'>
-            <div className='space-y-0.5'>
-              <FormLabel>{t('Auto Ban')}</FormLabel>
-              <FormDescription>
-                {t(FIELD_DESCRIPTIONS.AUTO_BAN)}
-              </FormDescription>
-            </div>
-            <FormControl>
-              <Switch
-                checked={field.value === 1}
-                onCheckedChange={(checked) => field.onChange(checked ? 1 : 0)}
-              />
-            </FormControl>
-          </FormItem>
-        )}
-      />
+      {!merged && (
+        <FormField
+          control={form.control}
+          name='auto_ban'
+          render={({ field }) => (
+            <FormItem className='flex items-center justify-between'>
+              <div className='space-y-0.5'>
+                <FormLabel>{t('Auto Ban')}</FormLabel>
+                <FormDescription>
+                  {t(FIELD_DESCRIPTIONS.AUTO_BAN)}
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Switch
+                  checked={field.value === 1}
+                  onCheckedChange={(checked) => field.onChange(checked ? 1 : 0)}
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      )}
 
       <FormField
         control={form.control}
@@ -4575,7 +4596,20 @@ export function ChannelMutateDrawer({
               />
             )}
 
-            <ChannelAuthSection>
+            <ChannelAuthSection
+              manageKeys={
+                merged ? (
+                  <Button
+                    variant='outline'
+                    type='button'
+                    disabled={!canOperateChannel}
+                    onClick={() => setManageKeysOpen(true)}
+                  >
+                    {t('Manage Keys')}
+                  </Button>
+                ) : undefined
+              }
+            >
               {!isEditing && (
                 <FormField
                   control={form.control}
@@ -5128,14 +5162,14 @@ export function ChannelMutateDrawer({
                 className='space-y-4 disabled:opacity-60'
               >
                 {taskPollingFields}
-                {proxyFields}
+                {!merged && proxyFields}
                 {httpProtocolFields}
                 {httpShardsFields}
                 {tlsInsecureSkipVerifyFields}
               </fieldset>
             </div>
             {upstreamModelDetectionFields}
-            {notesFields}
+            {!merged && notesFields}
           </>
         }
       />

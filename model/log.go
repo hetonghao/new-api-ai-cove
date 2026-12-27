@@ -356,6 +356,7 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 }
 
 type RecordConsumeLogParams struct {
+	ChannelTest         bool              `json:"-"`
 	CPASettlementFailed bool              `json:"-"`
 	ChannelId           int               `json:"channel_id"`
 	PromptTokens        int               `json:"prompt_tokens"`
@@ -375,6 +376,11 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	// Request plugin report hooks read what the request settled, whether or
 	// not consume logs are kept.
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &params)
+	if !params.ChannelTest && params.ChannelId > 0 && common.GetContextKeyBool(c, constant.ContextKeyChannelIsMultiKey) && common.GetContextKeyInt(c, constant.ContextKeyChannelId) == params.ChannelId {
+		if err := recordKeyUsage(params.ChannelId, common.GetContextKeyString(c, constant.ContextKeyChannelKey), params.Quota); err != nil {
+			logger.LogError(c, common.LogText("failed to record key usage for channel %d: %v", params.ChannelId, err))
+		}
+	}
 	if !common.LogConsumeEnabled {
 		return
 	}

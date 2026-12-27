@@ -16,49 +16,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Row } from '@tanstack/react-table'
-import {
-  MoreHorizontal,
-  Boxes,
-  Pencil,
-  PlugZap,
-  Gauge,
-  DollarSign,
-  Download,
-  Copy,
-  Power,
-  PowerOff,
-  Key,
-  Trash2,
-  RefreshCw,
-  Loader2,
-} from 'lucide-react'
+import { Boxes, DollarSign, Download, Copy, Key, RefreshCw } from 'lucide-react'
 import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { Button } from '@/components/ui/button'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import {
   ADMIN_PERMISSION_ACTIONS,
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { manageMultiKeys } from '../api'
 import {
   useChannelBalanceQueryable,
   useChannelModelFetchable,
@@ -73,6 +51,7 @@ import {
 } from '../lib'
 import type { Channel } from '../types'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
+import { ChannelRowControls } from './channel-row-controls'
 import { useChannels } from './channels-provider'
 
 interface DataTableRowActionsProps {
@@ -94,6 +73,12 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
 
   const isEnabled = isChannelEnabled(channel)
   const isMultiKey = isMultiKeyChannel(channel)
+  const merged = Boolean(channel.key_parent_id)
+  const canOperate = hasPermission(
+    currentUser,
+    ADMIN_PERMISSION_RESOURCES.CHANNEL,
+    ADMIN_PERMISSION_ACTIONS.OPERATE
+  )
   const canEditSensitive = hasPermission(
     currentUser,
     ADMIN_PERMISSION_RESOURCES.CHANNEL,
@@ -110,8 +95,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
     setOpen('test-channel')
   }
 
-  const handleDirectTest = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation()
+  const handleDirectTest = async () => {
     setIsTesting(true)
     try {
       await handleTestChannel(channel.id, { channelName: channel.name }, () => {
@@ -143,14 +127,19 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   }
 
   const handleManageKeys = () => {
-    setCurrentRow(channel)
+    setCurrentRow(
+      merged
+        ? {
+            ...channel,
+            id: channel.key_parent_id ?? channel.id,
+            name: channel.multi_key_name || channel.name,
+          }
+        : channel
+    )
     setOpen('multi-key-manage')
   }
 
-  const handleToggleStatus = async (
-    e?: React.MouseEvent<HTMLButtonElement>
-  ) => {
-    e?.stopPropagation()
+  const handleToggleStatus = async () => {
     setIsTogglingStatus(true)
     try {
       await handleToggleChannelStatus(channel.id, channel.status, queryClient)
@@ -159,220 +148,119 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
     }
   }
 
-  let statusIcon = <Power className='size-4' />
-  if (isTogglingStatus) {
-    statusIcon = <Loader2 className='size-4 animate-spin' />
-  } else if (isEnabled) {
-    statusIcon = <PowerOff className='size-4' />
+  const toggleKeys = useMutation({
+    retry: false,
+    mutationFn: async () =>
+      requireServerSuccess(
+        await manageMultiKeys({
+          channel_id: channel.id,
+          action: isEnabled ? 'pause_keys' : 'resume_keys',
+        })
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: channelsQueryKeys.lists(),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['upstream-subscriptions'],
+      })
+      void queryClient.invalidateQueries({ queryKey: ['coding-plan-schedule'] })
+    },
+  })
+  const child = merged && !isMultiKey
+  const onToggle = () => {
+    if (merged && isMultiKey) toggleKeys.mutate()
+    else void handleToggleStatus()
   }
-
   return (
-    <div className='-ml-1.5 flex items-center gap-1'>
-      {layout !== 'card' && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant='ghost'
-                size='icon-sm'
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handleEdit()
-                }}
-                aria-label={t('Edit')}
-              />
-            }
-          >
-            <Pencil className='size-4' />
-          </TooltipTrigger>
-          <TooltipContent>{t('Edit')}</TooltipContent>
-        </Tooltip>
-      )}
+    <>
+      <ChannelRowControls
+        card={layout === 'card'}
+        enabled={isEnabled}
+        onEdit={
+          (!merged || canEditSensitive) && !child ? handleEdit : undefined
+        }
+        onQuickTest={handleDirectTest}
+        testing={isTesting}
+        onTest={handleTest}
+        onToggle={onToggle}
+        toggling={isTogglingStatus || toggleKeys.isPending}
+        onDelete={merged ? undefined : () => setDeleteConfirmOpen(true)}
+        canDelete={canEditSensitive}
+      >
+        {!merged && (
+          <>
+            {/* Query Balance */}
+            {balanceQueryable && (
+              <DropdownMenuItem onClick={handleQueryBalance}>
+                {t('Query Balance')}
+                <DropdownMenuShortcut>
+                  <DollarSign size={16} />
+                </DropdownMenuShortcut>
+              </DropdownMenuItem>
+            )}
 
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              onClick={handleDirectTest}
-              disabled={isTesting}
-              aria-label={t('Test Connection')}
-            />
-          }
-        >
-          {isTesting ? (
-            <Loader2 className='size-4 animate-spin' />
-          ) : (
-            <Gauge className='size-4' />
-          )}
-        </TooltipTrigger>
-        <TooltipContent>{t('Test Connection')}</TooltipContent>
-      </Tooltip>
-
-      {layout === 'card' && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant='ghost'
-                size='icon-sm'
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handleTest()
-                }}
-                aria-label={t('Test Channel Connection')}
-              />
-            }
-          >
-            <PlugZap className='size-4' />
-          </TooltipTrigger>
-          <TooltipContent>{t('Test Channel Connection')}</TooltipContent>
-        </Tooltip>
-      )}
-
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              onClick={handleToggleStatus}
-              disabled={isTogglingStatus}
-              aria-label={isEnabled ? t('Disable') : t('Enable')}
-              className={
-                isEnabled
-                  ? 'text-destructive hover:text-destructive'
-                  : 'text-success hover:text-success'
-              }
-            />
-          }
-        >
-          {statusIcon}
-        </TooltipTrigger>
-        <TooltipContent>
-          {isEnabled ? t('Disable') : t('Enable')}
-        </TooltipContent>
-      </Tooltip>
-
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant='ghost'
-              className='data-popup-open:bg-muted flex h-8 w-8 p-0'
-            />
-          }
-        >
-          <MoreHorizontal className='h-4 w-4' />
-          <span className='sr-only'>{t('Open menu')}</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align='end' className='w-48'>
-          {layout === 'card' && (
-            <DropdownMenuItem onClick={handleEdit}>
-              {t('Edit')}
+            {/* Fetch Models */}
+            <DropdownMenuItem onClick={handleFetchModels}>
+              {t('Fetch Models')}
               <DropdownMenuShortcut>
-                <Pencil size={16} />
+                <Download size={16} />
               </DropdownMenuShortcut>
             </DropdownMenuItem>
-          )}
 
-          {/* Test Connection */}
-          <DropdownMenuItem onClick={handleTest}>
-            {t('Test Connection')}
-            <DropdownMenuShortcut>
-              <PlugZap size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
+            {/* Detect Upstream Updates (only for fetchable channel types) */}
+            {modelFetchable && (
+              <DropdownMenuItem
+                onClick={() => upstream.detectChannelUpdates(channel)}
+              >
+                {t('Upstream Updates')}
+                <DropdownMenuShortcut>
+                  <RefreshCw size={16} />
+                </DropdownMenuShortcut>
+              </DropdownMenuItem>
+            )}
 
-          {/* Query Balance */}
-          {balanceQueryable && (
-            <DropdownMenuItem onClick={handleQueryBalance}>
-              {t('Query Balance')}
-              <DropdownMenuShortcut>
-                <DollarSign size={16} />
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          )}
+            {/* Ollama Models (only for Ollama channels) */}
+            {channel.type === 4 && (
+              <DropdownMenuItem onClick={handleManageOllamaModels}>
+                {t('Manage Ollama Models')}
+                <DropdownMenuShortcut>
+                  <Boxes size={16} />
+                </DropdownMenuShortcut>
+              </DropdownMenuItem>
+            )}
 
-          {/* Fetch Models */}
-          <DropdownMenuItem onClick={handleFetchModels}>
-            {t('Fetch Models')}
-            <DropdownMenuShortcut>
-              <Download size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
+            <DropdownMenuSeparator />
 
-          {/* Detect Upstream Updates (only for fetchable channel types) */}
-          {modelFetchable && (
+            {/* Copy Channel */}
             <DropdownMenuItem
-              onClick={() => upstream.detectChannelUpdates(channel)}
+              disabled={!canEditSensitive}
+              onClick={canEditSensitive ? handleCopy : undefined}
             >
-              {t('Upstream Updates')}
+              {t('Copy Channel')}
               <DropdownMenuShortcut>
-                <RefreshCw size={16} />
+                <Copy size={16} />
               </DropdownMenuShortcut>
             </DropdownMenuItem>
-          )}
-
-          {/* Ollama Models (only for Ollama channels) */}
-          {channel.type === 4 && (
-            <DropdownMenuItem onClick={handleManageOllamaModels}>
-              {t('Manage Ollama Models')}
-              <DropdownMenuShortcut>
-                <Boxes size={16} />
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          )}
-
-          <DropdownMenuSeparator />
-
-          {/* Copy Channel */}
+            {!canEditSensitive && (
+              <DropdownMenuItem disabled className='text-xs normal-case'>
+                {t('No permission to perform this action')}
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
+        {(isMultiKey || merged) && (
           <DropdownMenuItem
-            disabled={!canEditSensitive}
-            onClick={canEditSensitive ? handleCopy : undefined}
+            disabled={!canOperate}
+            onClick={canOperate ? handleManageKeys : undefined}
           >
-            {t('Copy Channel')}
+            {t('Manage Keys')}
             <DropdownMenuShortcut>
-              <Copy size={16} />
+              <Key size={16} />
             </DropdownMenuShortcut>
           </DropdownMenuItem>
-          {!canEditSensitive && (
-            <DropdownMenuItem disabled className='text-xs normal-case'>
-              {t('No permission to perform this action')}
-            </DropdownMenuItem>
-          )}
-
-          {/* Manage Keys (only for multi-key channels) */}
-          {isMultiKey && (
-            <DropdownMenuItem onClick={handleManageKeys}>
-              {t('Manage Keys')}
-              <DropdownMenuShortcut>
-                <Key size={16} />
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          )}
-
-          <DropdownMenuSeparator />
-
-          {/* Delete */}
-          <DropdownMenuItem
-            disabled={!canEditSensitive}
-            onSelect={(e) => {
-              e.preventDefault()
-              if (!canEditSensitive) return
-              setDeleteConfirmOpen(true)
-            }}
-            className='text-destructive focus:text-destructive'
-          >
-            {t('Delete')}
-            <DropdownMenuShortcut>
-              <Trash2 size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
+        )}
+      </ChannelRowControls>
       <ConfirmDialog
         open={deleteConfirmOpen}
         onOpenChange={setDeleteConfirmOpen}
@@ -389,6 +277,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           setDeleteConfirmOpen(false)
         }}
       />
-    </div>
+    </>
   )
 }

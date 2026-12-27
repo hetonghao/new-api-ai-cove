@@ -82,6 +82,9 @@ function ChannelCardComponent({
   // only the informative states (e.g. auto-disabled, unknown) and tag rows.
   const showStatusBadge =
     isTagRow ||
+    Boolean(
+      row.original.key_parent_id && row.original.channel_info?.is_multi_key
+    ) ||
     (row.original.status !== CHANNEL_STATUS.ENABLED &&
       row.original.status !== CHANNEL_STATUS.MANUAL_DISABLED)
 

@@ -56,6 +56,14 @@ export const channelKeyPolicySchema = z.object({
 
 export type ChannelKeyPolicy = z.infer<typeof channelKeyPolicySchema>
 
+export const storedChannelKeySchema = channelKeyPolicySchema.extend({
+  name: z.string().trim().min(1).max(128),
+  priority: z.number().int().min(-999).max(10000),
+  weight: z.number().int().min(0).max(10000),
+  proxy: z.string().trim().refine(isOptionalProxyURL).optional(),
+  key: z.string().trim().max(65536).optional(),
+})
+
 const SUPPORTED_PROXY_PROTOCOLS = new Set([
   'http:',
   'https:',
@@ -63,7 +71,7 @@ const SUPPORTED_PROXY_PROTOCOLS = new Set([
   'socks5h:',
 ])
 
-function isOptionalProxyURL(value: string | undefined): boolean {
+export function isOptionalProxyURL(value: string | undefined): boolean {
   const trimmedValue = value?.trim() || ''
   if (!trimmedValue) return true
 

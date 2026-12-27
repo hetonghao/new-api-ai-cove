@@ -92,12 +92,15 @@ import {
 } from '../../lib'
 import type {
   Channel,
+  ChannelTestKey,
   GetChannelsResponse,
   SearchChannelsResponse,
 } from '../../types'
 import { useChannels } from '../channels-provider'
 
 type ChannelTestDialogProps = {
+  targetKey?: ChannelTestKey
+  targetName?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -325,6 +328,8 @@ function getTestTableColumnClass(columnId: string) {
 export function ChannelTestDialog({
   open,
   onOpenChange,
+  targetKey,
+  targetName,
 }: ChannelTestDialogProps) {
   const { currentRow } = useChannels()
 
@@ -338,6 +343,8 @@ export function ChannelTestDialog({
       open={open}
       onOpenChange={onOpenChange}
       currentRow={currentRow}
+      targetKey={targetKey}
+      targetName={targetName}
     />
   )
 }
@@ -346,6 +353,8 @@ function ChannelTestDialogContent({
   open,
   onOpenChange,
   currentRow,
+  targetKey,
+  targetName,
 }: ChannelTestDialogContentProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -529,7 +538,7 @@ function ChannelTestDialogContent({
 
   const updateChannelTestCache = useCallback(
     (patch?: ChannelTestCachePatch) => {
-      if (!patch) return
+      if (!patch || targetKey) return
 
       queryClient.setQueriesData<ChannelListCache>(
         { queryKey: channelsQueryKeys.lists() },
@@ -561,7 +570,7 @@ function ChannelTestDialogContent({
         }
       )
     },
-    [currentChannelId, queryClient]
+    [currentChannelId, queryClient, targetKey]
   )
 
   const refreshChannelLists = useCallback(
@@ -591,7 +600,8 @@ function ChannelTestDialogContent({
         await handleTestChannel(
           currentRow.id,
           {
-            channelName: currentRow.name,
+            channelName: targetName ?? currentRow.name,
+            targetKey,
             testModel: model,
             endpointType: endpointType === 'auto' ? undefined : endpointType,
             stream: effectiveStreamTest || undefined,
@@ -631,6 +641,8 @@ function ChannelTestDialogContent({
     },
     [
       currentRow,
+      targetKey,
+      targetName,
       endpointType,
       effectiveStreamTest,
       markModelTesting,
@@ -1009,7 +1021,9 @@ function ChannelTestDialogContent({
         title={
           <span className='inline-flex max-w-full min-w-0 items-center gap-1.5'>
             <span className='shrink-0'>{t('Test Channel Connection')}:</span>
-            <span className='min-w-0 truncate'>{currentRow.name}</span>
+            <span className='min-w-0 truncate'>
+              {targetName ?? currentRow.name}
+            </span>
           </span>
         }
         contentClassName='max-h-[min(90dvh,var(--dialog-available-height))] overflow-y-auto sm:max-w-4xl'
@@ -1098,18 +1112,20 @@ function ChannelTestDialogContent({
                           })}
                         </Button>
                       )}
-                      {failedModels.length > 0 && (
-                        <Button
-                          variant='outline'
-                          size='sm'
-                          onClick={() => setIsDeleteFailedDialogOpen(true)}
-                        >
-                          <Trash2 data-icon='inline-start' />
-                          {t('Delete failed models ({{count}})', {
-                            count: failedModels.length,
-                          })}
-                        </Button>
-                      )}
+                      {!targetKey &&
+                        !currentRow.key_parent_id &&
+                        failedModels.length > 0 && (
+                          <Button
+                            variant='outline'
+                            size='sm'
+                            onClick={() => setIsDeleteFailedDialogOpen(true)}
+                          >
+                            <Trash2 data-icon='inline-start' />
+                            {t('Delete failed models ({{count}})', {
+                              count: failedModels.length,
+                            })}
+                          </Button>
+                        )}
                     </>
                   )}
                 </div>

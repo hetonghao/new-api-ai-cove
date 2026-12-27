@@ -40,6 +40,7 @@ import type {
   ChannelBalanceResponse,
   ChannelOpsResponse,
   ChannelTestResponse,
+  ChannelTestKey,
   CopyChannelParams,
   CopyChannelResponse,
   FetchModelsResponse,
@@ -260,10 +261,11 @@ export async function createChannel(
  */
 export async function updateChannel(
   id: number,
-  data: Partial<Channel>
+  data: Partial<Channel>,
+  keyView = false
 ): Promise<{ success: boolean; message?: string; data?: Channel }> {
   const res = await api.put(
-    '/api/channel/',
+    keyView ? '/api/channel/?key_view=true' : '/api/channel/',
     { id, ...data },
     channelActionConfig()
   )
@@ -343,8 +345,17 @@ export async function batchSetChannelTag(
  */
 export async function testChannel(
   id: number,
-  params?: { model?: string; endpoint_type?: string; stream?: boolean }
+  params?: { model?: string; endpoint_type?: string; stream?: boolean },
+  targetKey?: ChannelTestKey
 ): Promise<ChannelTestResponse> {
+  if (targetKey) {
+    const result = await api.post<ChannelTestResponse>(
+      '/api/channel/multi_key/manage',
+      { channel_id: id, action: 'test_key', ...params, ...targetKey },
+      channelActionConfig()
+    )
+    return result.data
+  }
   const res = await api.get(
     `/api/channel/test/${id}`,
     channelActionConfig({ params })

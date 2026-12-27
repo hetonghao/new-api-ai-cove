@@ -66,6 +66,8 @@ export type ChannelBalanceResult = z.infer<typeof channelBalanceResultSchema>
 export type ChannelBalanceDetail = z.infer<typeof channelBalanceDetailSchema>
 
 export const channelSchema = z.object({
+  key_parent_id: z.number().optional(),
+  multi_key_name: z.string().optional(),
   id: z.number(),
   type: z.number(),
   key: z.string(),
@@ -237,6 +239,8 @@ export interface ChannelOpsResponse {
   }
 }
 
+export type ChannelTestKey = { key_index: number; key_ref: string }
+
 export interface ChannelTestResponse {
   success: boolean
   message?: string
@@ -276,6 +280,11 @@ export interface CopyChannelResponse {
 // ============================================================================
 
 export interface KeyStatus {
+  channel_id?: number
+  has_proxy?: boolean
+  used_quota?: number
+  test_time?: number
+  response_time?: number
   renewal_multiplier?: number
   balance_exhausted?: boolean
   key_ref?: string
@@ -296,6 +305,7 @@ export type MultiKeyConfirmAction = {
     | 'enable-all'
     | 'disable-all'
     | 'delete-disabled'
+    | 'split'
   keyIndex?: number
 }
 
@@ -332,6 +342,7 @@ export type ChannelSortBy =
 export type ChannelSortOrder = 'asc' | 'desc'
 
 export interface GetChannelsParams {
+  key_view?: boolean
   p?: number
   page_size?: number
   status?: string // 'enabled', 'disabled', or empty for all
@@ -344,6 +355,7 @@ export interface GetChannelsParams {
 }
 
 export interface SearchChannelsParams {
+  key_view?: boolean
   keyword?: string
   group?: string
   model?: string
@@ -370,6 +382,12 @@ export interface MultiKeyManageParams {
   channel_id: number
   action:
     | 'get_key_status'
+    | 'test_key'
+    | 'add_key'
+    | 'merge_keys'
+    | 'pause_keys'
+    | 'resume_keys'
+    | 'split_keys'
     | 'update_key_retries'
     | 'update_key_policy'
     | 'update_key_field'
@@ -381,6 +399,10 @@ export interface MultiKeyManageParams {
     | 'delete_key'
     | 'delete_disabled_keys'
   key_index?: number
+  channel_ids?: number[]
+  key?: string
+  name?: string
+  proxy?: string
   key_ref?: string
   policy?: ChannelKeyPolicy
   multi_key_retries?: number

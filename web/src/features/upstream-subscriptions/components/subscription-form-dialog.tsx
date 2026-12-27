@@ -64,6 +64,8 @@ import { SubscriptionLoginPanel } from './subscription-login-panel'
 import { SubscriptionPlatform } from './subscription-platform'
 
 type SubscriptionFormDialogProps = {
+  readonly initialChannelId?: number
+  readonly initialPlatform?: UpstreamSubscription['platform']
   readonly open: boolean
   readonly subscription: UpstreamSubscription | null
   readonly onOpenChange: (open: boolean) => void
@@ -135,17 +137,26 @@ export function SubscriptionFormDialog(props: SubscriptionFormDialogProps) {
     form.reset({
       name: props.subscription?.name ?? '',
       account: props.subscription?.account ?? '',
-      channel_id: props.subscription?.channel_id ?? 0,
-      platform: props.subscription?.platform ?? 'opencode',
+      channel_id: props.subscription?.channel_id ?? props.initialChannelId ?? 0,
+      platform:
+        props.subscription?.platform ?? props.initialPlatform ?? 'opencode',
       credential: '',
       refresh_interval_minutes:
         props.subscription?.refresh_interval_minutes ?? 10,
       auto_refresh_disabled: props.subscription?.auto_refresh_disabled ?? false,
     })
     setManual(false)
-    setBindingChannel(!!props.subscription?.channel_id)
+    setBindingChannel(
+      Boolean(props.subscription?.channel_id ?? props.initialChannelId)
+    )
     setChallenge(null)
-  }, [props.open, props.subscription, form])
+  }, [
+    props.open,
+    props.subscription,
+    props.initialChannelId,
+    props.initialPlatform,
+    form,
+  ])
 
   function completeLogin() {
     setChallenge(null)

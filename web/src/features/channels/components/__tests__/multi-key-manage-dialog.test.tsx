@@ -381,7 +381,9 @@ test('after a key is deleted, Escape closes Manage Keys and not the dialog that 
     name: /Multi-Key Management/,
   })
   const row = await within(manage).findByRole('row', { name: /^#2\s/ })
-  await user.click(within(row).getByRole('button', { name: 'Delete' }))
+  expect(within(row).queryByRole('button', { name: 'Delete' })).toBeNull()
+  await user.click(within(row).getByRole('button', { name: 'Open menu' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
   await user.click(await screen.findByRole('button', { name: 'Continue' }))
 
   await waitFor(() =>
@@ -463,4 +465,378 @@ test('a plugin channel shows each key its own balance', async () => {
   expect(within(third).getAllByRole('cell')[balanceColumn]).toHaveTextContent(
     /^-$/
   )
+})
+
+test('each OpenAI key shows its own response and only a known allowance gets a remaining progress bar', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const account = {
+    channel_id: 7,
+    channel_name: 'OpenAI',
+    index: 0,
+    key_ref: 'linked',
+    name: 'Primary',
+    disabled: false,
+    bound_email: 'test@example.com',
+    limit_usd: 100,
+    remaining_usd: 70,
+    spent_usd: 30,
+  }
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: [account] },
+  })
+  vi.spyOn(api, 'post').mockResolvedValue(
+    keyStatusResponse([
+      {
+        index: 0,
+        key_ref: 'linked',
+        status: 1,
+        response_time: 320,
+        used_quota: 100,
+        policy: {
+          name: 'Primary',
+          weight: 1,
+          priority: 0,
+          skip_auto_disable: false,
+        },
+      },
+      {
+        index: 1,
+        key_ref: 'plain',
+        status: 1,
+        used_quota: 500000,
+        response_time: 0,
+      },
+    ])
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({ ...multiKeyChannel, type: 1 })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const row = await screen.findByRole('row', { name: /Primary/ })
+  expect(within(row).getByText('320ms')).toBeVisible()
+  expect(within(row).getByText('Used')).toHaveClass('md:hidden')
+  expect(within(row).getByText('Response')).toHaveClass('md:hidden')
+  const progress = await within(row).findByRole('progressbar')
+  expect(progress).toHaveAttribute('aria-valuenow', '70')
+  expect(progress).toHaveAttribute('aria-valuetext', '70% remaining')
+  expect(within(row).getByText('$30.00 / $100.00')).toBeVisible()
+  const second = screen.getByRole('row', { name: /^#2/ })
+  expect(within(second).getByText('Not tested')).toBeVisible()
+  expect(within(second).queryByRole('progressbar')).toBeNull()
+  expect(second).not.toHaveTextContent(/remaining/i)
+  expect(screen.getByRole('columnheader', { name: 'Used' })).toBeVisible()
+})
+
+test('testing a single key sends its current reference and refreshes the response time on that row', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const item = { index: 1, key_ref: 'target', status: 1 }
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(keyStatusResponse([item]))
+    .mockResolvedValueOnce({
+      data: { success: true, data: { response_time: 480 } },
+    })
+    .mockResolvedValue(keyStatusResponse([{ ...item, response_time: 480 }]))
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({ ...multiKeyChannel, type: 1 })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  await user.click(
+    await screen.findByRole('button', { name: /Test Connection.*#2/ })
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    { action: 'test_key', channel_id: 7, key_ref: 'target', key_index: 1 },
+    expect.anything()
+  )
+  expect(await screen.findByText('480ms')).toBeVisible()
+})
+
+test('adding one key reuses the channel settings and clears credentials after success', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const first = { index: 0, key_ref: 'existing', status: 1 }
+  const next = {
+    index: 1,
+    key_ref: 'new',
+    status: 1,
+    policy: {
+      name: 'Backup',
+      priority: 0,
+      weight: 1,
+      skip_auto_disable: false,
+    },
+  }
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(keyStatusResponse([first]))
+    .mockResolvedValueOnce({ data: { success: true } })
+    .mockResolvedValue(keyStatusResponse([first, next]))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({ ...multiKeyChannel, type: 1 })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Add key' }))
+  const modal = await screen.findByRole('dialog', { name: 'Add key' })
+  const submit = within(modal).getByRole('button', { name: 'Add' })
+  expect(submit).toBeDisabled()
+  await user.type(within(modal).getByLabelText('Name'), 'Backup')
+  await user.type(within(modal).getByLabelText('API Key'), 'synthetic-key')
+  await user.click(submit)
+  expect(await screen.findByText('Backup')).toBeVisible()
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    { channel_id: 7, action: 'add_key', name: 'Backup', key: 'synthetic-key' },
+    expect.anything()
+  )
+  await user.click(screen.getByRole('button', { name: 'Add key' }))
+  expect(screen.getByLabelText('API Key')).toHaveValue('')
+})
+
+test('merged keys keep the original subscription target and show the Coding Plan automatic weight', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const policy = {
+    name: 'First',
+    priority: 22,
+    weight: 0,
+    skip_auto_disable: false,
+  }
+  const first = { index: 0, key_ref: 'one', channel_id: 7, policy, status: 1 }
+  const second = {
+    ...first,
+    index: 1,
+    key_ref: 'two',
+    channel_id: 83,
+    policy: { ...policy, name: 'Second' },
+    status: 2,
+  }
+  const sub = {
+    id: 9,
+    name: 'First',
+    channel_id: 7,
+    platform: 'opendesign',
+    account: 'account@example.test',
+    global_weight: {
+      value: 13,
+      enabled: true,
+      reason: 'automatic',
+      supplement: false,
+    },
+    last_success_at: 1,
+    last_attempt_at: 1,
+    next_refresh_at: 0,
+    error_code: '',
+    stale: false,
+    quota: null,
+  }
+  vi.spyOn(api, 'post').mockResolvedValue(keyStatusResponse([first, second]))
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: String(url).endsWith('/channels')
+        ? [{ id: 83, name: 'Second', priority: 22, weight: 0 }]
+        : [sub],
+    },
+  }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({
+            ...multiKeyChannel,
+            type: 58,
+            key_parent_id: 7,
+          })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText(/Automatic weight.*13/)).toBeVisible()
+  const accountCell = screen.getByRole('cell', { name: /account@example.test/ })
+  expect(within(accountCell).getByText('account@example.test')).toBeVisible()
+  expect(within(accountCell).queryByText(/Automatic weight/)).toBeNull()
+  expect(screen.queryByText('OpenDesign Go')).toBeNull()
+  expect(screen.queryByText('Retries within this channel')).toBeNull()
+  const row = screen.getByRole('row', { name: /Second/ })
+  const user = userEvent.setup()
+  await user.click(
+    within(row).getByRole('button', { name: 'Create subscription' })
+  )
+  const form = screen.getByRole('dialog', { name: 'Create subscription' })
+  expect(await within(form).findByDisplayValue(/Second.*#83/)).toBeVisible()
+  expect(
+    within(form).getByRole('combobox', { name: 'Platform' })
+  ).toHaveTextContent('OpenDesign Go')
+})
+
+test('a merged key keeps its zero manual weight while changing its proxy', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const item = {
+    index: 0,
+    channel_id: 73,
+    key_ref: 'identity',
+    status: 1,
+    policy: {
+      name: 'Primary',
+      priority: 22,
+      weight: 0,
+      skip_auto_disable: false,
+    },
+  }
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(keyStatusResponse([item]))
+    .mockResolvedValueOnce({ data: { success: true } })
+    .mockResolvedValue(keyStatusResponse([item]))
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({
+            ...multiKeyChannel,
+            type: 58,
+            key_parent_id: 7,
+          })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  await user.type(
+    screen.getByLabelText('Proxy Address'),
+    'http://127.0.0.1:8765'
+  )
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    expect.objectContaining({
+      action: 'update_key_policy',
+      policy: item.policy,
+      key_ref: 'identity',
+      proxy: 'http://127.0.0.1:8765',
+    }),
+    expect.anything()
+  )
+})
+
+test('splitting asks for confirmation and keeps all the original channels', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce(
+      keyStatusResponse([{ index: 0, status: 1, channel_id: 7 }])
+    )
+    .mockResolvedValue({ data: { success: true } })
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({
+            ...multiKeyChannel,
+            type: 58,
+            key_parent_id: 7,
+          })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'More actions' }))
+  await user.click(
+    await screen.findByRole('menuitem', {
+      name: 'Split into individual channels',
+    })
+  )
+  const dialog = await screen.findByRole('alertdialog')
+  expect(post).toHaveBeenCalledTimes(1)
+  await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/channel/multi_key/manage',
+      { channel_id: 7, action: 'split_keys' },
+      expect.anything()
+    )
+  )
+})
+
+test('a blank Coding Plan account leaves only its platform icon and no fallback account name', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  vi.spyOn(api, 'post').mockResolvedValue(
+    keyStatusResponse([{ index: 0, channel_id: 7, key_ref: 'ref', status: 1 }])
+  )
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: [
+        {
+          id: 1,
+          name: 'Internal channel',
+          platform: 'opencode',
+          account: ' ',
+          channel_id: 7,
+          last_attempt_at: 0,
+          last_success_at: 0,
+          next_refresh_at: 0,
+          stale: false,
+          error_code: '',
+          quota: null,
+        },
+      ],
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({
+            ...multiKeyChannel,
+            type: 58,
+            key_parent_id: 7,
+          })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const button = await screen.findByRole('button', {
+    name: /Edit subscription/,
+  })
+  expect(button).toHaveAccessibleName('Edit subscription')
+  expect(button).not.toHaveTextContent('OpenCode Go')
+  expect(screen.queryByText('OpenCode Go')).toBeNull()
+  expect(screen.queryByText('Internal channel')).toBeNull()
 })

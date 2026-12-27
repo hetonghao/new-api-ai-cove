@@ -43,7 +43,11 @@ import {
   type ChannelBalanceTask,
 } from '../api'
 import { CHANNEL_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
-import type { ChannelTestResponse, CopyChannelParams } from '../types'
+import type {
+  ChannelTestKey,
+  ChannelTestResponse,
+  CopyChannelParams,
+} from '../types'
 
 // ============================================================================
 // Query Keys
@@ -277,6 +281,7 @@ export async function handleUpdateTagField(
 export async function handleTestChannel(
   id: number,
   options?: {
+    targetKey?: ChannelTestKey
     channelName?: string
     testModel?: string
     endpointType?: string
@@ -302,7 +307,9 @@ export async function handleTestChannel(
       : undefined
 
   try {
-    const response = await testChannel(id, payload)
+    const response = options?.targetKey
+      ? await testChannel(id, payload, options.targetKey)
+      : await testChannel(id, payload)
     const responseTime = getChannelTestResponseTime(response)
     const duration = formatChannelTestDuration(responseTime)
     const target = getChannelTestLabel(options)

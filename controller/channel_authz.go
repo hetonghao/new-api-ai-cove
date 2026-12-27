@@ -1,6 +1,23 @@
 package controller
 
-import "github.com/QuantumNous/new-api/model"
+import (
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/gin-gonic/gin"
+)
+
+// The multi-key endpoint allows operational reads and probes. A scoped
+// access token must also be granted the write permission for secret edits.
+func canWriteChannelCredentials(c *gin.Context) bool {
+	if !authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
+		return false
+	}
+	if _, hasGrant := c.Get("access_token_scopes"); hasGrant && !c.GetBool("access_token_legacy") {
+		return service.AccessTokenScopeGranted(c.GetStringSlice("access_token_scopes"), service.AccessTokenScopeOf(authz.ChannelSensitiveWrite))
+	}
+	return true
+}
 
 func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, requestData map[string]any) bool {
 	if _, ok := requestData["type"]; ok && channel.Type != origin.Type {
@@ -82,6 +99,8 @@ var channelOperationalFields = map[string]struct{}{
 // channelReadOnlyFields lists server-managed/accounting fields that the general
 // channel edit endpoint must ignore even if a client sends them.
 var channelReadOnlyFields = map[string]struct{}{
+	"key_parent_id":        {},
+	"multi_key_name":       {},
 	"created_time":         {},
 	"test_time":            {},
 	"response_time":        {},
@@ -92,6 +111,7 @@ var channelReadOnlyFields = map[string]struct{}{
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
+	channel.KeyParentID, channel.MultiKeyName = 0, ""
 	if _, ok := requestData["created_time"]; ok {
 		channel.CreatedTime = 0
 	}

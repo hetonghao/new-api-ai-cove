@@ -216,6 +216,8 @@ export function ChannelsTable() {
     }
   }
 
+  const [reorderEnabled, setReorderEnabled] = useState(false)
+  const keyView = !enableTagMode && !reorderEnabled
   // Fetch groups for filter
   const { data: groupsData } = useQuery({
     queryKey: ['groups'],
@@ -250,6 +252,7 @@ export function ChannelsTable() {
           ? Number(typeFilter[0])
           : undefined,
       tag_mode: enableTagMode,
+      key_view: keyView,
       id_sort: idSort,
       ...sortParams,
       p: pagination.pageIndex + 1,
@@ -274,6 +277,7 @@ export function ChannelsTable() {
                 ? Number(typeFilter[0])
                 : undefined,
             tag_mode: enableTagMode,
+            key_view: keyView,
             id_sort: idSort,
             ...sortParams,
             p: pagination.pageIndex + 1,
@@ -296,6 +300,7 @@ export function ChannelsTable() {
                 ? Number(typeFilter[0])
                 : undefined,
             tag_mode: enableTagMode,
+            key_view: keyView,
             id_sort: idSort,
             ...sortParams,
             p: pagination.pageIndex + 1,
@@ -329,7 +334,6 @@ export function ChannelsTable() {
   const sortField = (sorting[0]?.id ??
     (idSort ? 'id' : 'priority')) as ChannelSortBy
   const sortDesc = sorting[0]?.desc ?? true
-  const [reorderEnabled, setReorderEnabled] = useState(false)
   const canReorder =
     sortField === 'priority' &&
     !enableTagMode &&
@@ -424,7 +428,8 @@ export function ChannelsTable() {
     pagination,
     globalFilter,
     enableRowSelection: batchMode
-      ? (row: Row<Channel>) => !isTagAggregateRow(row.original)
+      ? (row: Row<Channel>) =>
+          !isTagAggregateRow(row.original) && !row.original.key_parent_id
       : false,
     onSortingChange: handleSortingChange,
     onColumnFiltersChange: handleColumnFiltersChange,

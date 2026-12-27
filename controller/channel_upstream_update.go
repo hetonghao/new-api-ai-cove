@@ -43,6 +43,7 @@ const (
 )
 
 var channelUpstreamModelUpdateSelectFields = []string{
+	"key_parent_id",
 	"id",
 	"name",
 	"type",
@@ -588,6 +589,12 @@ func updateChannelUpstreamModelSettings(channel *model.Channel, settings dto.Cha
 	if updateModels {
 		updates["models"] = channel.Models
 	}
+	if channel.KeyParentID > 0 {
+		if channel.KeyParentID != channel.Id {
+			return common.NewMessage("Edit shared settings on the multi-key channel")
+		}
+		return model.UpdateMultiKeyChannel(channel.Id, channel, updates)
+	}
 	return model.DB.Model(&model.Channel{}).Where("id = ?", channel.Id).Updates(updates).Error
 }
 
@@ -816,6 +823,7 @@ scanLoop:
 		var channels []*model.Channel
 		query := model.DB.
 			Select(channelUpstreamModelUpdateSelectFields).
+			Where("key_parent_id = 0 OR key_parent_id = id").
 			Where("status = ?", common.ChannelStatusEnabled).
 			Order("id asc").
 			Limit(channelUpstreamModelUpdateTaskBatchSize)
@@ -1114,6 +1122,7 @@ func findEnabledChannelsAfterID(lastID int, batchSize int) ([]*model.Channel, er
 	var channels []*model.Channel
 	query := model.DB.
 		Select(channelUpstreamModelUpdateSelectFields).
+		Where("key_parent_id = 0 OR key_parent_id = id").
 		Where("status = ?", common.ChannelStatusEnabled).
 		Order("id asc").
 		Limit(batchSize)

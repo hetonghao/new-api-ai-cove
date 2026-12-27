@@ -17,8 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueryClient } from '@tanstack/react-query'
-import { type Table } from '@tanstack/react-table'
-import { Power, PowerOff, Tag, Trash2 } from 'lucide-react'
+import type { Table } from '@tanstack/react-table'
+import { Key, Power, PowerOff, Tag, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -47,6 +47,7 @@ import {
   handleBatchSetTag,
 } from '../lib'
 import type { Channel } from '../types'
+import { MergeKeysDialog } from './dialogs/merge-keys-dialog'
 
 interface DataTableBulkActionsProps<TData> {
   table: Table<TData>
@@ -60,6 +61,7 @@ export function DataTableBulkActions<TData>({
   const [showTagDialog, setShowTagDialog] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [tagValue, setTagValue] = useState('')
+  const [merging, setMerging] = useState<Channel[] | null>(null)
   const currentUser = useAuthStore((s) => s.auth.user)
   const canEditSensitive = hasPermission(
     currentUser,
@@ -68,6 +70,21 @@ export function DataTableBulkActions<TData>({
   )
 
   const selectedRows = table.getFilteredSelectedRowModel().rows
+  const selected = selectedRows.map((row) => row.original as Channel)
+  const first = selected[0]
+  const canMerge =
+    canEditSensitive &&
+    selected.length >= 2 &&
+    first &&
+    (first.type === 58 || first.type === 1) &&
+    selected.every(
+      (row) =>
+        row.type === first.type &&
+        !row.channel_info?.is_multi_key &&
+        !row.key_parent_id &&
+        row.base_url?.replace(/\/+$/, '') ===
+          first.base_url?.replace(/\/+$/, '')
+    )
   const selectedIds = selectedRows.reduce<number[]>((ids, row) => {
     const id = (row.original as Channel).id
 
@@ -109,6 +126,24 @@ export function DataTableBulkActions<TData>({
   return (
     <>
       <BulkActionsToolbar table={table} entityName='channel'>
+        {canMerge && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant='outline'
+                  size='icon'
+                  onClick={() => setMerging(selected)}
+                  aria-label={t('Merge into multi-key channel')}
+                  title={t('Merge into multi-key channel')}
+                />
+              }
+            >
+              <Key />
+            </TooltipTrigger>
+            <TooltipContent>{t('Merge into multi-key channel')}</TooltipContent>
+          </Tooltip>
+        )}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -210,6 +245,16 @@ export function DataTableBulkActions<TData>({
           </TooltipContent>
         </Tooltip>
       </BulkActionsToolbar>
+      {merging && (
+        <MergeKeysDialog
+          channels={merging}
+          onClose={() => setMerging(null)}
+          onMerged={() => {
+            setMerging(null)
+            handleClearSelection()
+          }}
+        />
+      )}
 
       {/* Set Tag Dialog */}
       <Dialog

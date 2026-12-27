@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 type ChannelAuthSectionProps = {
   children: ReactNode
+  manageKeys?: ReactNode
 }
 
 export function ChannelAuthSection(props: ChannelAuthSectionProps) {
@@ -38,7 +39,7 @@ export function ChannelAuthSection(props: ChannelAuthSectionProps) {
           {t('Authentication')}
         </h4>
       </div>
-      {props.children}
+      {props.manageKeys ?? props.children}
     </div>
   )
 }

@@ -80,11 +80,9 @@ import {
 } from '../hooks/use-task-plugin-option'
 import {
   formatRelativeTime,
-  formatResponseTime,
   getBalanceVariant,
   getChannelTypeIcon,
   getChannelTypeLabel,
-  getResponseTimeConfig,
   isMultiKeyChannel,
   parseModelsList,
   parseGroupsList,
@@ -103,6 +101,7 @@ import {
 import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
 import { ChannelBalanceDetails } from './channel-balance-details'
+import { ChannelResponseBadge } from './channel-response-badge'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
 import { TaskPluginChannelBadge } from './channel-type-badge'
 import { useChannels } from './channels-provider'
@@ -202,6 +201,9 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
  * Priority cell component with inline editing
  */
 function PriorityCell({ channel }: { channel: Channel }) {
+  if (channel.key_parent_id && isMultiKeyChannel(channel)) {
+    return <span>{channel.priority ?? '–'}</span>
+  }
   if (isTagAggregateRow(channel)) {
     return <TagPriorityCell channel={channel} />
   }
@@ -291,6 +293,9 @@ function ChannelFieldCell({
  * Weight cell component with inline editing
  */
 function WeightCell({ channel }: { channel: Channel }) {
+  if (channel.key_parent_id && isMultiKeyChannel(channel)) {
+    return <span>{channel.weight ?? '–'}</span>
+  }
   if (isTagAggregateRow(channel)) {
     return <TagWeightCell channel={channel} />
   }
@@ -748,7 +753,7 @@ export function useChannelsColumns(
                 const isTagRow = isTagAggregateRow(row.original)
 
                 // Don't show checkbox for tag rows
-                if (isTagRow) {
+                if (isTagRow || row.original.key_parent_id) {
                   return null
                 }
 
@@ -1282,20 +1287,9 @@ export function useChannelsColumns(
         accessorKey: 'response_time',
         header: t('Response'),
         meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const responseTime = row.getValue('response_time') as number
-          const config = getResponseTimeConfig(responseTime)
-
-          return (
-            <StatusBadge
-              label={formatResponseTime(responseTime, t)}
-              variant={config.variant}
-              size='sm'
-              copyable={false}
-              className='-ml-1.5'
-            />
-          )
-        },
+        cell: ({ row }) => (
+          <ChannelResponseBadge milliseconds={row.original.response_time} />
+        ),
         size: 110,
       },
 

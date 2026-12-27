@@ -71,6 +71,8 @@ type DeviMonChannelKey struct {
 	BoundEmail   string   `json:"bound_email,omitempty"`
 	RenewAt      int64    `json:"renew_at,omitempty"`
 	RemainingUSD *float64 `json:"remaining_usd,omitempty"`
+	LimitUSD     *float64 `json:"limit_usd,omitempty"`
+	SpentUSD     *float64 `json:"spent_usd,omitempty"`
 	ObservedAtMS int64    `json:"observed_at_ms,omitempty"`
 }
 
@@ -156,6 +158,7 @@ func GetDeviMonChannelKeys(ctx context.Context, channelID int) ([]DeviMonChannel
 						item.RenewAt = renewal.Unix()
 					}
 					if balance := linkedAPIBalance(row, account.APIBalance); balance != nil {
+						item.LimitUSD, item.SpentUSD = &balance.LimitUSD, &balance.SpentUSD
 						item.RemainingUSD, item.ObservedAtMS = &balance.RemainingUSD, balance.ObservedAtMS
 					}
 				}

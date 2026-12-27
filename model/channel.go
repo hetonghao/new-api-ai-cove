@@ -26,6 +26,10 @@ import (
 )
 
 type Channel struct {
+	// Merged keys keep their own routing IDs. Only the management list folds
+	// them into the channel selected as the shared configuration source.
+	KeyParentID        int     `json:"key_parent_id,omitempty" gorm:"index;not null;default:0"`
+	MultiKeyName       string  `json:"multi_key_name,omitempty" gorm:"type:varchar(128)"`
 	Id                 int     `json:"id"`
 	Type               int     `json:"type" gorm:"default:0"`
 	Key                string  `json:"key" gorm:"not null"`
@@ -465,7 +469,13 @@ func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...Ch
 }
 
 func SearchChannels(keyword string, group string, model string, idSort bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
+	query := searchChannelQuery(keyword, group, model, false)
 	var channels []*Channel
+	err := resolveChannelSortOptions(idSort, sortOptions).Apply(query).Find(&channels).Error
+	return channels, err
+}
+
+func searchChannelQuery(keyword, group, model string, keyView bool) *gorm.DB {
 	modelsCol := "`models`"
 
 	// 如果是 PostgreSQL，使用双引号
@@ -479,22 +489,17 @@ func SearchChannels(keyword string, group string, model string, idSort bool, sor
 		baseURLCol = `"base_url"`
 	}
 
-	order := resolveChannelSortOptions(idSort, sortOptions)
-
 	// 构造基础查询
 	baseQuery := DB.Model(&Channel{}).Omit("key")
 
 	// 构造WHERE子句
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"
 	args := []any{common.String2Int(keyword), "%" + keyword + "%", keyword, "%" + keyword + "%", "%" + model + "%"}
-	baseQuery = ApplyChannelGroupFilter(baseQuery.Where(whereClause, args...), group)
-
-	// 执行查询
-	err := order.Apply(baseQuery).Find(&channels).Error
-	if err != nil {
-		return nil, err
+	if keyView {
+		whereClause = "(" + whereClause + " OR (multi_key_name LIKE ? AND " + modelsCol + " LIKE ?))"
+		args = append(args, "%"+keyword+"%", "%"+model+"%")
 	}
-	return channels, nil
+	return ApplyChannelGroupFilter(baseQuery.Where(whereClause, args...), group)
 }
 
 // GetChannelById loads a channel directly from the database, bypassing the
@@ -566,6 +571,17 @@ func BatchDeleteChannels(ids []int) (int64, error) {
 	}
 	var deletedCount int64
 	for _, chunk := range lo.Chunk(ids, 200) {
+		var targets []Channel
+		if err := lockForUpdate(tx).Select("id", "key_parent_id").Where("id IN ?", chunk).Order("id").Find(&targets).Error; err != nil {
+			tx.Rollback()
+			return 0, err
+		}
+		for _, ch := range targets {
+			if ch.KeyParentID != 0 {
+				tx.Rollback()
+				return 0, common.NewMessage("Split the multi-key channel before deleting individual channels")
+			}
+		}
 		result := tx.Where("id in (?)", chunk).Delete(&Channel{})
 		if result.Error != nil {
 			tx.Rollback()
@@ -638,7 +654,7 @@ func (channel *Channel) Insert() error {
 // UpdateChannelLocked, so an edit never writes back a key a refresh replaced
 // after the edit read it.
 func (channel *Channel) Update() error {
-	err := DB.Model(channel).Omit("key", "channel_info").Updates(channel).Error
+	err := DB.Model(channel).Omit("key", "channel_info", "key_parent_id", "multi_key_name").Updates(channel).Error
 	if err != nil {
 		return err
 	}
@@ -669,13 +685,7 @@ func (channel *Channel) UpdateBalance(balance float64) {
 }
 
 func (channel *Channel) Delete() error {
-	var err error
-	err = DB.Delete(channel).Error
-	if err != nil {
-		return err
-	}
-	defer BumpSyncTopic(SyncTopicChannels)
-	err = channel.DeleteAbilities()
+	_, err := BatchDeleteChannels([]int{channel.Id})
 	return err
 }
 
@@ -895,6 +905,9 @@ func UpdateChannelStatus(channelId int, usingKey string, status int, reason stri
 		if channelCache == nil {
 			return false
 		}
+		if channelCache.KeyParentID > 0 && status == common.ChannelStatusEnabled && channelCache.Status == common.ChannelStatusManuallyDisabled && reason == "" {
+			return false
+		}
 		// A request failure must not replace an admin's manual disable;
 		// otherwise automatic recovery could re-enable the channel later.
 		if status == common.ChannelStatusAutoDisabled && (channelCache.Status == common.ChannelStatusManuallyDisabled || !channelCache.canAutoDisableKey(usingKey)) {
@@ -927,6 +940,9 @@ func UpdateChannelStatus(channelId int, usingKey string, status int, reason stri
 	var persisted *Channel
 	written, err := writeChannelStatus(channelId, func(channel *Channel) (map[string]any, error) {
 		shouldUpdateAbilities = false
+		if channel.KeyParentID > 0 && status == common.ChannelStatusEnabled && channel.Status == common.ChannelStatusManuallyDisabled && reason == "" {
+			return nil, nil
+		}
 		if status == common.ChannelStatusEnabled && channel.Status == common.ChannelStatusSevereDisabled &&
 			reason != "manual operation" && reason != "manual batch operation" && reason != "manual severe review" {
 			return nil, nil
@@ -1033,6 +1049,15 @@ func DisableChannelByTag(tag string) error {
 }
 
 func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *string, group *string, priority *int64, weight *uint, paramOverride *string, headerOverride *string) error {
+	if modelMapping != nil || models != nil {
+		var count int64
+		if err := DB.Model(&Channel{}).Where("tag = ? AND key_parent_id > 0", tag).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return common.NewMessage("Edit shared settings on the multi-key channel")
+		}
+	}
 	updateData := Channel{}
 	shouldReCreateAbilities := false
 	updatedTag := tag
@@ -1105,12 +1130,12 @@ func updateChannelUsedQuota(id int, quota int) {
 }
 
 func DeleteChannelByStatus(status int64) (int64, error) {
-	result := DB.Where("status = ?", status).Delete(&Channel{})
+	result := DB.Where("status = ? AND key_parent_id = 0", status).Delete(&Channel{})
 	return result.RowsAffected, result.Error
 }
 
 func DeleteDisabledChannel() (int64, error) {
-	result := DB.Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).Delete(&Channel{})
+	result := DB.Where("(status = ? or status = ?) AND key_parent_id = 0", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).Delete(&Channel{})
 	if result.Error == nil {
 		BumpSyncTopic(SyncTopicChannels)
 	}

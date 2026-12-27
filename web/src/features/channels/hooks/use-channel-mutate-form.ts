@@ -94,12 +94,23 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
               }
             : payload
 
-        const response = await updateChannel(props.currentRow.id, {
-          ...payloadWithKeyMode,
-          ...(canEditSensitive && props.isMultiKeyChannel
-            ? { multi_key_mode: data.multi_key_type }
-            : {}),
-        })
+        if (props.currentRow.key_parent_id) {
+          delete payload.key
+          delete payload.priority
+          delete payload.weight
+          delete payload.auto_ban
+          delete payload.remark
+        }
+        const response = await updateChannel(
+          props.currentRow.id,
+          {
+            ...payloadWithKeyMode,
+            ...(canEditSensitive && props.isMultiKeyChannel
+              ? { multi_key_mode: data.multi_key_type }
+              : {}),
+          },
+          Boolean(props.currentRow.key_parent_id)
+        )
         if (!response.success) {
           throw createServerError(response, t(ERROR_MESSAGES.UPDATE_FAILED))
         }

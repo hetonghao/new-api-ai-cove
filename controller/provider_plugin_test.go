@@ -74,7 +74,7 @@ func (s *revokeServer) tokens() []string {
 func setupProviderPluginControllerTest(t *testing.T, pluginKey string) {
 	t.Helper()
 	setupTaskPluginBindChannelTest(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.AuthFlow{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.AuthFlow{}, &model.ChannelKeyMetric{}))
 	service.InitHttpClient()
 	_, err := jsplugin.DefaultRegistry.Register(strings.ReplaceAll(loginPluginSource, "%KEY%", pluginKey), jsplugin.Options{})
 	require.NoError(t, err)

@@ -225,6 +225,10 @@ func GetAllChannels(c *gin.Context) {
 	}
 
 	var total int64
+	if !enableTagMode && c.Query("key_view") == "true" {
+		listMultiKeyChannels(c, sortOptions, statusFilter, typeFilter)
+		return
+	}
 
 	if enableTagMode {
 		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
@@ -386,6 +390,14 @@ func SearchChannels(c *gin.Context) {
 	idSort, _ := strconv.ParseBool(c.Query("id_sort"))
 	sortOptions := model.NewChannelSortOptions(c.Query("sort_by"), c.Query("sort_order"), idSort)
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
+	if !enableTagMode && c.Query("key_view") == "true" {
+		typeFilter, err := strconv.Atoi(c.Query("type"))
+		if err != nil {
+			typeFilter = -1
+		}
+		listMultiKeyChannels(c, sortOptions, statusFilter, typeFilter)
+		return
+	}
 	channelData := make([]*model.Channel, 0)
 	if enableTagMode {
 		tags, err := model.SearchTags(keyword, group, modelKeyword, idSort)
@@ -845,6 +857,7 @@ func AddChannel(c *gin.Context) {
 	}
 
 	addChannelRequest.Channel.CreatedTime = common.GetTimestamp()
+	addChannelRequest.Channel.KeyParentID, addChannelRequest.Channel.MultiKeyName = 0, ""
 	keys := make([]string, 0)
 	inputIndices := make([]int, 0)
 	switch addChannelRequest.Mode {
@@ -1000,7 +1013,7 @@ func DeleteChannel(c *gin.Context) {
 func DeleteDisabledChannel(c *gin.Context) {
 	var ids []int
 	if err := model.DB.Model(&model.Channel{}).
-		Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).
+		Where("(status = ? or status = ?) AND key_parent_id = 0", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).
 		Pluck("id", &ids).Error; err != nil {
 		common.ApiError(c, err)
 		return
@@ -1110,7 +1123,7 @@ func EditTagChannels(c *gin.Context) {
 		return
 	}
 	if (channelTag.ParamOverride != nil || channelTag.HeaderOverride != nil) &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
+		!canWriteChannelCredentials(c) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
@@ -1269,9 +1282,31 @@ func UpdateChannel(c *gin.Context) {
 	channel.ChannelInfo = originChannel.ChannelInfo
 
 	if channelHasSensitiveChanges(&channel, originChannel, requestData) &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
+		!canWriteChannelCredentials(c) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
+	}
+	if c.Query("key_view") == "true" {
+		if originChannel.KeyParentID != originChannel.Id || !canWriteChannelCredentials(c) {
+			common.ApiErrorT(c, "Unauthorized, insufficient privileges")
+			return
+		}
+		if err := model.UpdateMultiKeyChannel(channel.Id, &channel.Channel, requestData); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		model.InitChannelCache()
+		recordManageAudit(c, "channel.update", map[string]any{"id": channel.Id, "changed_fields": []string{"shared_settings"}})
+		common.ApiSuccess(c, nil)
+		return
+	}
+	if originChannel.KeyParentID > 0 {
+		for field := range requestData {
+			if field != "id" && field != "weight" && field != "priority" {
+				common.ApiErrorT(c, "Edit shared settings on the multi-key channel")
+				return
+			}
+		}
 	}
 
 	// If the request explicitly specifies a new MultiKeyMode, apply it on top of the original info.
@@ -1841,6 +1876,7 @@ func CopyChannel(c *gin.Context) {
 	// clone channel
 	clone := *origin // shallow copy is sufficient as we will overwrite primitives
 	clone.Id = 0     // let DB auto-generate
+	clone.KeyParentID, clone.MultiKeyName = 0, ""
 	clone.CreatedTime = common.GetTimestamp()
 	clone.Name = origin.Name + suffix
 	clone.TestTime = 0
@@ -1875,6 +1911,13 @@ func CopyChannel(c *gin.Context) {
 
 // MultiKeyManageRequest represents the request for multi-key management operations
 type MultiKeyManageRequest struct {
+	Model         string                  `json:"model,omitempty"`
+	EndpointType  string                  `json:"endpoint_type,omitempty"`
+	Stream        bool                    `json:"stream,omitempty"`
+	Key           string                  `json:"key,omitempty"`
+	Proxy         *string                 `json:"proxy,omitempty"`
+	ChannelIDs    []int                   `json:"channel_ids,omitempty"`
+	Name          string                  `json:"name,omitempty"`
 	Priority      *int                    `json:"priority,omitempty"`
 	Weight        *int                    `json:"weight,omitempty"`
 	AutoKeyWeight *bool                   `json:"auto_key_weight,omitempty"`
@@ -1906,6 +1949,11 @@ type MultiKeyStatusResponse struct {
 }
 
 type KeyStatus struct {
+	HasProxy          bool                   `json:"has_proxy,omitempty"`
+	ChannelID         int                    `json:"channel_id,omitempty"`
+	UsedQuota         int64                  `json:"used_quota"`
+	ResponseTime      int                    `json:"response_time"`
+	TestTime          int64                  `json:"test_time"`
 	RenewalMultiplier int                    `json:"renewal_multiplier,omitempty"`
 	BalanceExhausted  bool                   `json:"balance_exhausted,omitempty"`
 	KeyRef            string                 `json:"key_ref"`
@@ -1977,12 +2025,17 @@ func (request MultiKeyManageRequest) updateSettings(stored *model.Channel) error
 // ManageMultiKeys handles multi-key management operations
 func ManageMultiKeys(c *gin.Context) {
 	request := MultiKeyManageRequest{}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 	err := c.ShouldBindJSON(&request)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 
+	if request.Action == "test_key" {
+		testSelectedChannelKey(c, request)
+		return
+	}
 	// Key status shares channel_info with the polling cursor and
 	// UpdateChannelStatus; read and write it under the same lock.
 	lock := model.GetChannelPollingLock(request.ChannelId)
@@ -1995,13 +2048,21 @@ func ManageMultiKeys(c *gin.Context) {
 		return
 	}
 
-	if !channel.ChannelInfo.IsMultiKey {
-		common.ApiErrorT(c, "This channel is not in multi-key mode")
+	if multiKeyActionRequiresSensitiveWrite(request.Action) &&
+		!canWriteChannelCredentials(c) {
+		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
-	if multiKeyActionRequiresSensitiveWrite(request.Action) &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
-		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
+	if request.Action == "add_key" {
+		appendChannelKey(c, channel, request)
+		return
+	}
+	if request.Action == "merge_keys" || channel.KeyParentID > 0 {
+		manageChannelKeys(c, channel, request)
+		return
+	}
+	if !channel.ChannelInfo.IsMultiKey {
+		common.ApiErrorT(c, "This channel is not in multi-key mode")
 		return
 	}
 
@@ -2032,22 +2093,14 @@ func ManageMultiKeys(c *gin.Context) {
 			autoKeyWeight = &channel.ChannelInfo.AutoKeyWeight
 		}
 		weights := channel.KeyWeights(keys, time.Now())
-
-		// Default pagination parameters
-		page := request.Page
-		pageSize := request.PageSize
-		if page <= 0 {
-			page = 1
+		metrics, err := model.ChannelKeyMetrics(channel.Id)
+		if err != nil {
+			common.ApiError(c, err)
+			return
 		}
-		if pageSize <= 0 {
-			pageSize = 50 // Default page size
-		}
-
-		// Statistics for all keys (unchanged by filtering)
-		var enabledCount, manualDisabledCount, autoDisabledCount int
 
 		// Build all key status data first
-		var allKeyStatusList []KeyStatus
+		allKeyStatusList := make([]KeyStatus, 0, len(keys))
 		for i, key := range keys {
 			status := 1 // default enabled
 			var disabledTime int64
@@ -2057,16 +2110,6 @@ func ManageMultiKeys(c *gin.Context) {
 				if s, exists := channel.ChannelInfo.MultiKeyStatusList[i]; exists {
 					status = s
 				}
-			}
-
-			// Count for statistics (all keys)
-			switch status {
-			case 1:
-				enabledCount++
-			case 2:
-				manualDisabledCount++
-			case 3:
-				autoDisabledCount++
 			}
 
 			if status != 1 {
@@ -2087,7 +2130,9 @@ func ManageMultiKeys(c *gin.Context) {
 			}
 
 			ref := channel.KeyRef(key)
+			metric := metrics[ref]
 			allKeyStatusList = append(allKeyStatusList, KeyStatus{
+				UsedQuota: metric.UsedQuota, ResponseTime: metric.ResponseTime, TestTime: metric.TestTime,
 				KeyRef:            ref,
 				RenewalMultiplier: weights[i].Multiplier,
 				BalanceExhausted:  weights[i].Exhausted,
@@ -2100,57 +2145,8 @@ func ManageMultiKeys(c *gin.Context) {
 			})
 		}
 
-		// Apply status filter if specified
-		var filteredKeyStatusList []KeyStatus
-		if request.Status != nil {
-			for _, keyStatus := range allKeyStatusList {
-				if keyStatus.Status == *request.Status {
-					filteredKeyStatusList = append(filteredKeyStatusList, keyStatus)
-				}
-			}
-		} else {
-			filteredKeyStatusList = allKeyStatusList
-		}
-
-		// Calculate pagination based on filtered results
-		filteredTotal := len(filteredKeyStatusList)
-		totalPages := (filteredTotal + pageSize - 1) / pageSize
-		if totalPages == 0 {
-			totalPages = 1
-		}
-		if page > totalPages {
-			page = totalPages
-		}
-
-		// Calculate range for current page
-		start := (page - 1) * pageSize
-		end := min(start+pageSize, filteredTotal)
-
-		// Get the page data
-		var pageKeyStatusList []KeyStatus
-		if start < filteredTotal {
-			pageKeyStatusList = filteredKeyStatusList[start:end]
-		}
-
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
-			"message": "",
-			"data": MultiKeyStatusResponse{
-				AutoKeyWeight:       autoKeyWeight,
-				Retries:             channel.ChannelInfo.MultiKeyRetries,
-				Mode:                channel.ChannelInfo.MultiKeyMode,
-				Keys:                pageKeyStatusList,
-				Total:               filteredTotal, // Total of filtered results
-				Page:                page,
-				PageSize:            pageSize,
-				TotalPages:          totalPages,
-				EnabledCount:        enabledCount,        // Overall statistics
-				ManualDisabledCount: manualDisabledCount, // Overall statistics
-				AutoDisabledCount:   autoDisabledCount,   // Overall statistics
-			},
-		})
+		writeKeyStatus(c, request, allKeyStatusList, MultiKeyStatusResponse{AutoKeyWeight: autoKeyWeight, Retries: channel.ChannelInfo.MultiKeyRetries, Mode: channel.ChannelInfo.MultiKeyMode})
 		return
-
 	case "disable_key":
 		if request.KeyIndex == nil {
 			common.ApiErrorT(c, "No key index specified to disable")
@@ -2388,7 +2384,7 @@ func ManageMultiKeys(c *gin.Context) {
 
 func multiKeyActionRequiresSensitiveWrite(action string) bool {
 	switch action {
-	case "delete_key", "delete_disabled_keys", "update_key_policy", "update_key_retries", "update_key_field", "update_auto_key_weight":
+	case "merge_keys", "split_keys", "add_key", "delete_key", "delete_disabled_keys", "update_key_policy", "update_key_retries", "update_key_field", "update_auto_key_weight":
 		return true
 	}
 	return false
