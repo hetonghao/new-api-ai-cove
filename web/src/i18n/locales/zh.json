@@ -9164,19 +9164,19 @@
     "Capacity per remaining point": "当前每百分点可承接",
     "Credit capacity": "Credit 可承接",
     "Per-account weekly limit": "各账号周限趋势",
-    "Weekly allowance used by each account at every collection.": "每个账号在每次采集时已使用的周限百分比（0–100%）。",
     "Weekly trend chart mode": "周限趋势图类型",
     "Line chart": "线图",
     "Stacked chart": "堆叠图",
     "Failed to load per-account weekly history": "无法读取各账号周限历史",
     "No account weekly readings in this window.": "本时间窗口内没有账号周限读数。",
     "Historical collections only include weekly percentages when accounts returned a verified weekly reading.": "历史采集只有在账号返回经过校验的周限读数时才会包含该百分比。",
-    "{{selected}} / {{total}} accounts": "已选 {{selected}} / 共 {{total}} 个账号",
     "Accounts in the weekly trend": "趋势图中包含的账号",
     "Select at least one account to draw the weekly trend.": "请至少选择一个账号以绘制周限趋势。",
-    "Collected at {{at}}": "采集于 {{at}}",
-    "Y-axis is the share of weekly allowance each account has used (0–100%), not tier-weighted points. Gaps mean no verified reading.": "纵轴为各账号已使用的周限百分比（0–100%），非按套餐加权的等效点数；断点表示该次无有效读数。",
-    "Each bar stacks the selected accounts’ used weekly percentages. The bar height is their sum in percentage points and can exceed 100; missing readings are not plotted as zero.": "每根柱按所选账号堆叠其已用周限百分比；柱高为合计百分点，可超过 100，缺失的读数不记为 0。",
-    "{{value}} percentage points": "{{value}} 百分点"
+    "{{value}} percentage points": "{{value}} 百分点",
+    "Remaining weekly allowance for each account at every collection (0–100%).": "每个账号在每次采集时的周限剩余百分比（0–100%）。",
+    "Y-axis is each account’s remaining weekly allowance (0–100%), matching the account row, not tier-weighted points. Gaps mean no verified reading.": "纵轴为各账号的周限剩余百分比（0–100%），与账号行显示的剩余额度一致，非按套餐加权的等效点数；断点表示该次无有效读数。",
+    "Each bar stacks the selected accounts’ remaining weekly percentages. The bar height is their sum in percentage points and can exceed 100; missing readings are not plotted as zero.": "每根柱按所选账号堆叠其周限剩余百分比；柱高为合计百分点，可超过 100，缺失的读数不记为 0。",
+    "Previous legend page": "上一页图例",
+    "Next legend page": "下一页图例"
   }
 }

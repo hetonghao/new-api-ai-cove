@@ -9164,19 +9164,19 @@
     "Capacity per remaining point": "目前每百分點可承接",
     "Credit capacity": "Credit 可承接",
     "Per-account weekly limit": "各帳號週限趨勢",
-    "Weekly allowance used by each account at every collection.": "每個帳號在每次採集時已使用的週限百分比（0–100%）。",
     "Weekly trend chart mode": "週限趨勢圖類型",
     "Line chart": "線圖",
     "Stacked chart": "堆疊圖",
     "Failed to load per-account weekly history": "無法讀取各帳號週限歷史",
     "No account weekly readings in this window.": "本時間窗口內沒有帳號週限讀數。",
     "Historical collections only include weekly percentages when accounts returned a verified weekly reading.": "歷史採集只有在帳號返回經過校驗的週限讀數時才會包含該百分比。",
-    "{{selected}} / {{total}} accounts": "已選 {{selected}} / 共 {{total}} 個帳號",
     "Accounts in the weekly trend": "趨勢圖中包含的帳號",
     "Select at least one account to draw the weekly trend.": "請至少選擇一個帳號以繪製週限趨勢。",
-    "Collected at {{at}}": "採集於 {{at}}",
-    "Y-axis is the share of weekly allowance each account has used (0–100%), not tier-weighted points. Gaps mean no verified reading.": "縱軸為各帳號已使用的週限百分比（0–100%），非按套餐加權的等效點數；斷點表示該次無有效讀數。",
-    "Each bar stacks the selected accounts’ used weekly percentages. The bar height is their sum in percentage points and can exceed 100; missing readings are not plotted as zero.": "每根柱按所選帳號堆疊其已用週限百分比；柱高為合計百分點，可超過 100，缺失的讀數不記為 0。",
-    "{{value}} percentage points": "{{value}} 百分點"
+    "{{value}} percentage points": "{{value}} 百分點",
+    "Remaining weekly allowance for each account at every collection (0–100%).": "每個帳號在每次採集時的週限剩餘百分比（0–100%）。",
+    "Y-axis is each account’s remaining weekly allowance (0–100%), matching the account row, not tier-weighted points. Gaps mean no verified reading.": "縱軸為各帳號的週限剩餘百分比（0–100%），與帳號列顯示的剩餘額度一致，非按方案加權的等效點數；斷點表示該次無有效讀數。",
+    "Each bar stacks the selected accounts’ remaining weekly percentages. The bar height is their sum in percentage points and can exceed 100; missing readings are not plotted as zero.": "每根柱按所選帳號堆疊其週限剩餘百分比；柱高為合計百分點，可超過 100，缺失的讀數不記為 0。",
+    "Previous legend page": "上一頁圖例",
+    "Next legend page": "下一頁圖例"
   }
 }

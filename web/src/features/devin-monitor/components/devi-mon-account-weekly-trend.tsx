@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useQuery } from '@tanstack/react-query'
-import { ChartLine, Layers } from 'lucide-react'
+import { ChartLine, ChevronDown, ChevronUp, Layers } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -49,6 +49,9 @@ import type {
 } from '../types'
 
 type ChartMode = 'line' | 'stacked'
+
+// Match the dashboard chart legend: two short rows per page, paged by arrows.
+const LEGEND_PAGE_SIZE = 6
 
 // A categorical palette with enough chroma to stay visible on both the light
 // and dark card surfaces, independent of the active theme preset (whose
@@ -90,6 +93,15 @@ function formatPoints(value: number, locale: string) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
     value
   )
+}
+
+// The account rows show the remaining share; the stored observation holds
+// the used percentage, so the chart converts it once here.
+function remainingPercent(used: number | null | undefined) {
+  if (used === null || used === undefined || !Number.isFinite(used)) {
+    return null
+  }
+  return Math.min(100, Math.max(0, 100 - used))
 }
 
 type WeeklyRow = {
@@ -143,7 +155,7 @@ function WeeklyChartTooltip(props: {
             <span className='flex min-w-0 items-center gap-1.5'>
               <span
                 aria-hidden='true'
-                className='size-2 shrink-0 rounded-full'
+                className='size-2 shrink-0 rounded-[2px]'
                 style={{ backgroundColor: props.colors.get(entry.key) }}
               />
               <span className='truncate'>
@@ -212,6 +224,7 @@ export function DeviMonAccountWeeklyTrend(props: {
   // Null means every account is shown; only explicit exclusions are stored so
   // accounts arriving with a later collection are visible by default.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  const [legendPage, setLegendPage] = useState(0)
   const windowToken =
     typeof props.window === 'string'
       ? props.window
@@ -228,6 +241,7 @@ export function DeviMonAccountWeeklyTrend(props: {
 
   useEffect(() => {
     setHidden(new Set())
+    setLegendPage(0)
   }, [windowToken])
 
   const accounts = useMemo(
@@ -271,11 +285,9 @@ export function DeviMonAccountWeeklyTrend(props: {
       collections.map((endAt): WeeklyRow => {
         const row: WeeklyRow = { endAt }
         for (const account of accounts) {
-          const value = account.points[String(endAt)]?.used_percent
-          row[account.key] =
-            value === null || value === undefined || !Number.isFinite(value)
-              ? null
-              : Math.min(100, Math.max(0, value))
+          row[account.key] = remainingPercent(
+            account.points[String(endAt)]?.used_percent
+          )
         }
         return row
       }),
@@ -303,8 +315,25 @@ export function DeviMonAccountWeeklyTrend(props: {
     minute: '2-digit',
   })
   const formatDate = (endAt: number) => date.format(endAt * 1000)
-  const allSelected =
-    activeKeys.length === accounts.length && accounts.length > 0
+  const pageCount = Math.max(1, Math.ceil(accounts.length / LEGEND_PAGE_SIZE))
+  const currentPage = Math.min(legendPage, pageCount - 1)
+  const legendAccounts = accounts.slice(
+    currentPage * LEGEND_PAGE_SIZE,
+    (currentPage + 1) * LEGEND_PAGE_SIZE
+  )
+
+  function toggleAccount(key: string) {
+    setHidden((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  function turnLegendPage(delta: number) {
+    setLegendPage((currentPage + delta + pageCount) % pageCount)
+  }
 
   let emptyState: ReactNode = null
   if (history.data && collections.length === 0) {
@@ -328,323 +357,331 @@ export function DeviMonAccountWeeklyTrend(props: {
     )
   }
 
-  function toggleAccount(key: string) {
-    setHidden((prev) => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  }
-
   return (
-    <figure className='bg-card min-w-0 space-y-3 rounded-xl border p-4'>
-      <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-2'>
+    <figure className='bg-card min-w-0 overflow-hidden rounded-xl border'>
+      <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-4 py-3'>
         <div className='min-w-0'>
           <h3 className='text-sm font-semibold'>
             {t('Per-account weekly limit')}
           </h3>
           <p className='text-muted-foreground mt-0.5 text-xs'>
-            {t('Weekly allowance used by each account at every collection.')}
+            {t(
+              'Remaining weekly allowance for each account at every collection (0–100%).'
+            )}
           </p>
         </div>
         <div
           role='group'
           aria-label={t('Weekly trend chart mode')}
-          className='flex flex-wrap items-center gap-1'
+          className='bg-muted/60 inline-flex shrink-0 items-center rounded-lg border p-0.5'
         >
-          <Button
-            size='sm'
-            variant={mode === 'line' ? 'secondary' : 'ghost'}
+          <button
+            type='button'
             aria-pressed={mode === 'line'}
             onClick={() => setMode('line')}
+            className={`focus-visible:ring-ring inline-flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+              mode === 'line'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
             <ChartLine aria-hidden='true' className='size-3.5' />
             {t('Line chart')}
-          </Button>
-          <Button
-            size='sm'
-            variant={mode === 'stacked' ? 'secondary' : 'ghost'}
+          </button>
+          <button
+            type='button'
             aria-pressed={mode === 'stacked'}
             onClick={() => setMode('stacked')}
+            className={`focus-visible:ring-ring inline-flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+              mode === 'stacked'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
             <Layers aria-hidden='true' className='size-3.5' />
             {t('Stacked chart')}
-          </Button>
+          </button>
         </div>
       </div>
 
-      {history.isPending && <Skeleton className='h-56 w-full' />}
-      {history.isError && (
-        <ErrorState
-          className='min-h-0 py-4'
-          description={t('Failed to load per-account weekly history')}
-          onRetry={() => void history.refetch()}
-        />
-      )}
-      {emptyState}
-      {history.data && collections.length > 0 && accounts.length > 0 && (
-        <>
-          <div className='space-y-2'>
-            <div className='flex flex-wrap items-center justify-between gap-2'>
-              <span className='text-muted-foreground text-xs tabular-nums'>
-                {t('{{selected}} / {{total}} accounts', {
-                  selected: activeKeys.length,
-                  total: accounts.length,
-                })}
-              </span>
-              <div className='flex items-center gap-1'>
-                <Button
-                  size='sm'
-                  variant='ghost'
-                  className='h-7 px-2 text-xs'
-                  disabled={allSelected}
-                  onClick={() => setHidden(new Set())}
-                >
-                  {t('Select all')}
-                </Button>
-                <Button
-                  size='sm'
-                  variant='ghost'
-                  className='h-7 px-2 text-xs'
-                  disabled={activeKeys.length === 0}
-                  onClick={() =>
-                    setHidden(new Set(accounts.map((account) => account.key)))
-                  }
-                >
-                  {t('Clear selection')}
-                </Button>
-              </div>
+      <div className='space-y-3 px-4 py-3'>
+        {history.isPending && <Skeleton className='h-60 w-full' />}
+        {history.isError && (
+          <ErrorState
+            className='min-h-0 py-4'
+            description={t('Failed to load per-account weekly history')}
+            onRetry={() => void history.refetch()}
+          />
+        )}
+        {emptyState}
+        {history.data &&
+          collections.length > 0 &&
+          accounts.length > 0 &&
+          (activeKeys.length === 0 ? (
+            <div className='bg-muted/40 flex flex-col items-center gap-2 rounded-lg px-4 py-10 text-center text-sm'>
+              <p className='text-muted-foreground'>
+                {t('Select at least one account to draw the weekly trend.')}
+              </p>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => setHidden(new Set())}
+              >
+                {t('Select all')}
+              </Button>
             </div>
-            <div
-              role='group'
-              aria-label={t('Accounts in the weekly trend')}
-              className='flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1'
-            >
-              {accounts.map((account) => {
-                const checked = !hidden.has(account.key)
-                const color = colorByKey.get(account.key) ?? SERIES_COLORS[0]
-                const plan = account.plan_type
-                return (
-                  <button
-                    key={account.key}
-                    type='button'
-                    aria-pressed={checked}
-                    onClick={() => toggleAccount(account.key)}
-                    title={plan ? `${account.label} · ${plan}` : account.label}
-                    className={`focus-visible:ring-ring inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none ${
-                      checked
-                        ? 'border-foreground/25 bg-muted/70 text-foreground'
-                        : 'border-border text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-                    }`}
-                  >
-                    <span
-                      aria-hidden='true'
-                      className={`size-2.5 shrink-0 rounded-full ${checked ? '' : 'opacity-30'}`}
-                      style={{ backgroundColor: color }}
-                    />
-                    <span className='max-w-56 truncate'>{account.label}</span>
-                    {!account.current && (
-                      <span className='text-muted-foreground text-[10px]'>
-                        ({t('Removed')})
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {activeKeys.length === 0 ? (
-            <p className='text-muted-foreground bg-muted/40 rounded-lg py-8 text-center text-sm'>
-              {t('Select at least one account to draw the weekly trend.')}
-            </p>
           ) : (
-            <div
-              className='h-56 w-full min-w-0'
-              data-testid='account-weekly-chart'
-            >
-              <ResponsiveContainer width='100%' height='100%'>
-                {mode === 'line' ? (
-                  <LineChart
-                    accessibilityLayer
-                    data={rows}
-                    margin={{ top: 12, right: 15, bottom: 0 }}
-                  >
-                    <CartesianGrid
-                      vertical={false}
-                      strokeDasharray='3 4'
-                      className='stroke-border'
-                    />
-                    <XAxis
-                      dataKey='endAt'
-                      type='number'
-                      domain={['dataMin', 'dataMax']}
-                      tickFormatter={(value: number) =>
-                        date.format(value * 1000)
-                      }
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      minTickGap={28}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis
-                      domain={[0, 100]}
-                      ticks={[0, 25, 50, 75, 100]}
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      width={42}
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(value: number) => `${value}%`}
-                    />
-                    {spans.map((span) => (
-                      <ReferenceArea
-                        key={`${span.from}-${span.to}`}
-                        x1={span.from}
-                        x2={span.to}
-                        fill='var(--muted-foreground)'
-                        fillOpacity={0.12}
-                        stroke='var(--muted-foreground)'
-                        strokeOpacity={0.35}
+            <>
+              <div
+                className='h-60 w-full min-w-0'
+                data-testid='account-weekly-chart'
+              >
+                <ResponsiveContainer width='100%' height='100%'>
+                  {mode === 'line' ? (
+                    <LineChart
+                      accessibilityLayer
+                      data={rows}
+                      margin={{ top: 12, right: 15, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        vertical={false}
                         strokeDasharray='3 4'
+                        className='stroke-border'
                       />
-                    ))}
-                    <Tooltip
-                      cursor={{ stroke: 'var(--border)', strokeWidth: 1 }}
-                      content={
-                        <WeeklyChartTooltip
-                          mode={mode}
-                          locale={locale}
-                          accounts={accountByKey}
-                          colors={colorByKey}
-                          formatDate={formatDate}
+                      <XAxis
+                        dataKey='endAt'
+                        type='number'
+                        domain={['dataMin', 'dataMax']}
+                        tickFormatter={(value: number) =>
+                          date.format(value * 1000)
+                        }
+                        tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                        minTickGap={28}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        ticks={[0, 25, 50, 75, 100]}
+                        tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                        width={42}
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={(value: number) => `${value}%`}
+                      />
+                      {spans.map((span) => (
+                        <ReferenceArea
+                          key={`${span.from}-${span.to}`}
+                          x1={span.from}
+                          x2={span.to}
+                          fill='var(--muted-foreground)'
+                          fillOpacity={0.12}
+                          stroke='var(--muted-foreground)'
+                          strokeOpacity={0.35}
+                          strokeDasharray='3 4'
                         />
-                      }
-                    />
-                    {activeKeys.map((key) => {
-                      const index = indexByKey.get(key) ?? 0
-                      const style = seriesStyle(index)
-                      const color = colorByKey.get(key) ?? SERIES_COLORS[0]
-                      return (
-                        <Line
+                      ))}
+                      <Tooltip
+                        cursor={{ stroke: 'var(--border)', strokeWidth: 1 }}
+                        content={
+                          <WeeklyChartTooltip
+                            mode={mode}
+                            locale={locale}
+                            accounts={accountByKey}
+                            colors={colorByKey}
+                            formatDate={formatDate}
+                          />
+                        }
+                      />
+                      {activeKeys.map((key) => {
+                        const index = indexByKey.get(key) ?? 0
+                        const style = seriesStyle(index)
+                        const color = colorByKey.get(key) ?? SERIES_COLORS[0]
+                        return (
+                          <Line
+                            key={key}
+                            type='linear'
+                            dataKey={key}
+                            name={accountByKey.get(key)?.label ?? key}
+                            stroke={color}
+                            strokeWidth={2}
+                            strokeDasharray={style.dash}
+                            connectNulls={false}
+                            dot={(dotProps) => {
+                              const { cx, cy, payload } = dotProps as {
+                                cx?: number
+                                cy?: number
+                                payload?: WeeklyRow
+                              }
+                              if (
+                                typeof cx !== 'number' ||
+                                typeof cy !== 'number' ||
+                                payload?.[key] === null ||
+                                payload?.[key] === undefined
+                              ) {
+                                return <g key={`empty-${key}`} />
+                              }
+                              return (
+                                <circle
+                                  key={`dot-${key}-${payload.endAt}`}
+                                  className='recharts-dot recharts-line-dot'
+                                  cx={cx}
+                                  cy={cy}
+                                  r={rows.length > 32 ? 1.75 : 2.5}
+                                  fill='var(--background)'
+                                  stroke={color}
+                                  strokeWidth={2}
+                                />
+                              )
+                            }}
+                            activeDot={{
+                              r: 4,
+                              fill: color,
+                              stroke: 'var(--background)',
+                              strokeWidth: 2,
+                            }}
+                            isAnimationActive={false}
+                          />
+                        )
+                      })}
+                    </LineChart>
+                  ) : (
+                    <BarChart
+                      accessibilityLayer
+                      data={rows}
+                      margin={{ top: 12, right: 15, bottom: 0 }}
+                      barCategoryGap='18%'
+                    >
+                      <CartesianGrid
+                        vertical={false}
+                        strokeDasharray='3 4'
+                        className='stroke-border'
+                      />
+                      <XAxis
+                        dataKey='endAt'
+                        type='category'
+                        tickFormatter={(value: number) =>
+                          date.format(value * 1000)
+                        }
+                        tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                        minTickGap={28}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        domain={[0, stackedMax]}
+                        tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                        width={42}
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={(value: number) =>
+                          formatPoints(value, locale)
+                        }
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'var(--muted)', fillOpacity: 0.5 }}
+                        content={
+                          <WeeklyChartTooltip
+                            mode={mode}
+                            locale={locale}
+                            accounts={accountByKey}
+                            colors={colorByKey}
+                            formatDate={formatDate}
+                          />
+                        }
+                      />
+                      {activeKeys.map((key) => (
+                        <Bar
                           key={key}
-                          type='linear'
                           dataKey={key}
                           name={accountByKey.get(key)?.label ?? key}
-                          stroke={color}
-                          strokeWidth={2}
-                          strokeDasharray={style.dash}
-                          connectNulls={false}
-                          dot={(dotProps) => {
-                            const { cx, cy, payload } = dotProps as {
-                              cx?: number
-                              cy?: number
-                              payload?: WeeklyRow
-                            }
-                            if (
-                              typeof cx !== 'number' ||
-                              typeof cy !== 'number' ||
-                              payload?.[key] === null ||
-                              payload?.[key] === undefined
-                            ) {
-                              return <g key={`empty-${key}`} />
-                            }
-                            return (
-                              <circle
-                                key={`dot-${key}-${payload.endAt}`}
-                                className='recharts-dot recharts-line-dot'
-                                cx={cx}
-                                cy={cy}
-                                r={rows.length > 32 ? 1.75 : 2.5}
-                                fill='var(--background)'
-                                stroke={color}
-                                strokeWidth={2}
-                              />
-                            )
-                          }}
-                          activeDot={{
-                            r: 4,
-                            fill: color,
-                            stroke: 'var(--background)',
-                            strokeWidth: 2,
-                          }}
+                          stackId='weekly-remaining'
+                          fill={colorByKey.get(key)}
+                          maxBarSize={28}
                           isAnimationActive={false}
                         />
-                      )
-                    })}
-                  </LineChart>
-                ) : (
-                  <BarChart
-                    accessibilityLayer
-                    data={rows}
-                    margin={{ top: 12, right: 15, bottom: 0 }}
-                    barCategoryGap='18%'
-                  >
-                    <CartesianGrid
-                      vertical={false}
-                      strokeDasharray='3 4'
-                      className='stroke-border'
-                    />
-                    <XAxis
-                      dataKey='endAt'
-                      type='category'
-                      tickFormatter={(value: number) =>
-                        date.format(value * 1000)
-                      }
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      minTickGap={28}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis
-                      domain={[0, stackedMax]}
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      width={42}
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(value: number) =>
-                        formatPoints(value, locale)
-                      }
-                    />
-                    <Tooltip
-                      cursor={{ fill: 'var(--muted)', fillOpacity: 0.5 }}
-                      content={
-                        <WeeklyChartTooltip
-                          mode={mode}
-                          locale={locale}
-                          accounts={accountByKey}
-                          colors={colorByKey}
-                          formatDate={formatDate}
-                        />
-                      }
-                    />
-                    {activeKeys.map((key) => (
-                      <Bar
-                        key={key}
-                        dataKey={key}
-                        name={accountByKey.get(key)?.label ?? key}
-                        stackId='weekly-used'
-                        fill={colorByKey.get(key)}
-                        maxBarSize={28}
-                        isAnimationActive={false}
-                      />
-                    ))}
-                  </BarChart>
-                )}
-              </ResponsiveContainer>
+                      ))}
+                    </BarChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+
+              <figcaption className='text-muted-foreground text-xs'>
+                {mode === 'line'
+                  ? t(
+                      'Y-axis is each account’s remaining weekly allowance (0–100%), matching the account row, not tier-weighted points. Gaps mean no verified reading.'
+                    )
+                  : t(
+                      'Each bar stacks the selected accounts’ remaining weekly percentages. The bar height is their sum in percentage points and can exceed 100; missing readings are not plotted as zero.'
+                    )}
+              </figcaption>
+            </>
+          ))}
+      </div>
+
+      {accounts.length > 0 && (
+        <div className='flex items-start gap-3 px-4 pt-1 pb-4'>
+          <div
+            role='group'
+            aria-label={t('Accounts in the weekly trend')}
+            className='grid min-w-0 flex-1 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3'
+          >
+            {legendAccounts.map((account) => {
+              const checked = !hidden.has(account.key)
+              const color = colorByKey.get(account.key) ?? SERIES_COLORS[0]
+              const plan = account.plan_type
+              return (
+                <button
+                  key={account.key}
+                  type='button'
+                  aria-pressed={checked}
+                  onClick={() => toggleAccount(account.key)}
+                  title={plan ? `${account.label} · ${plan}` : account.label}
+                  className={`focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                    checked
+                      ? 'text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <span
+                    aria-hidden='true'
+                    className={`size-2.5 shrink-0 rounded-[2px] ${checked ? '' : 'opacity-30'}`}
+                    style={{ backgroundColor: color }}
+                  />
+                  <span className='truncate'>{account.label}</span>
+                  {!account.current && (
+                    <span className='text-muted-foreground shrink-0 text-[10px]'>
+                      ({t('Removed')})
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          {pageCount > 1 && (
+            <div className='text-muted-foreground flex shrink-0 flex-col items-center gap-0.5'>
+              <button
+                type='button'
+                aria-label={t('Previous legend page')}
+                onClick={() => turnLegendPage(-1)}
+                className='hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex size-5 items-center justify-center rounded focus-visible:ring-2 focus-visible:outline-none'
+              >
+                <ChevronUp aria-hidden='true' className='size-3.5' />
+              </button>
+              <span className='text-[11px] leading-none tabular-nums'>
+                {currentPage + 1}/{pageCount}
+              </span>
+              <button
+                type='button'
+                aria-label={t('Next legend page')}
+                onClick={() => turnLegendPage(1)}
+                className='hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex size-5 items-center justify-center rounded focus-visible:ring-2 focus-visible:outline-none'
+              >
+                <ChevronDown aria-hidden='true' className='size-3.5' />
+              </button>
             </div>
           )}
-
-          <figcaption className='text-muted-foreground text-xs'>
-            {mode === 'line'
-              ? t(
-                  'Y-axis is the share of weekly allowance each account has used (0–100%), not tier-weighted points. Gaps mean no verified reading.'
-                )
-              : t(
-                  'Each bar stacks the selected accounts’ used weekly percentages. The bar height is their sum in percentage points and can exceed 100; missing readings are not plotted as zero.'
-                )}
-          </figcaption>
-        </>
+        </div>
       )}
     </figure>
   )

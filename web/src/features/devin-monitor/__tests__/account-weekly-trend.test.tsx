@@ -179,24 +179,36 @@ describe('per-account weekly trend', () => {
     const rows = JSON.parse(
       within(chart).getByTestId('weekly-rows').textContent ?? '[]'
     ) as { endAt: number; [key: string]: number | null }[]
+    // The chart shows the remaining share, matching the account rows.
     expect(rows[0]).toEqual({
       endAt: COLLECTIONS[0],
-      'account-a': 10,
-      'account-b': 20,
+      'account-a': 90,
+      'account-b': 80,
       'account-c': null,
-      'account-d': 60,
+      'account-d': 40,
     })
+    expect(rows[2]['account-a']).toBe(70)
     // A real zero and a missing reading stay distinct.
     expect(rows[1]['account-a']).toBeNull()
     // Collection 2 is missing for every selected account.
     expect(within(chart).getAllByTestId('weekly-gap')).toHaveLength(1)
-    expect(screen.getByText('4 / 4 accounts')).toBeVisible()
+
+    const legend = screen.getByRole('group', {
+      name: 'Accounts in the weekly trend',
+    })
+    // The legend lives below the chart, like the dashboard chart legend.
     expect(
-      screen.getByRole('button', { name: /gamma@example\.test/ })
+      chart.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      within(legend).getByRole('button', { name: /gamma@example\.test/ })
     ).toBeVisible()
     expect(
-      screen.getByRole('button', { name: /delta@example\.test.*Removed/ })
+      within(legend).getByRole('button', {
+        name: /delta@example\.test.*Removed/,
+      })
     ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull()
   })
 
   it('switches to a stacked chart and rescales the axis to the selected account sum', async () => {
@@ -216,43 +228,104 @@ describe('per-account weekly trend', () => {
       'account-d',
     ])
     expect(
-      bars.every((bar) => bar.getAttribute('data-stack') === 'weekly-used')
+      bars.every((bar) => bar.getAttribute('data-stack') === 'weekly-remaining')
     ).toBe(true)
-    // Max stack is 40 + 50 + 0 + 70 = 160 percentage points, rounded up to 175.
+    // Max stack is the remaining share: 90 + 80 + 0 + 40 = 210 points, rounded up to 225.
     expect(
       within(chart).getByTestId('weekly-y-axis').getAttribute('data-domain')
-    ).toBe('[0,175]')
+    ).toBe('[0,225]')
     expect(
       screen.getByRole('button', { name: 'Stacked chart' })
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('filters accounts by chip, keeps gaps accurate and handles clearing the selection', async () => {
+  it('filters accounts from the bottom legend and recovers from hiding all of them', async () => {
     serve(fixture())
     renderTrend()
     const user = userEvent.setup()
 
     await screen.findByTestId('weekly-line-chart')
+    const legend = screen.getByRole('group', {
+      name: 'Accounts in the weekly trend',
+    })
     await user.click(
-      screen.getByRole('button', { name: /alpha@example\.test/ })
+      within(legend).getByRole('button', { name: /alpha@example\.test/ })
     )
-    expect(screen.getByText('3 / 4 accounts')).toBeVisible()
     expect(
       within(screen.getByTestId('weekly-line-chart'))
         .getAllByTestId('weekly-line')
         .map((line) => line.getAttribute('data-key'))
     ).toEqual(['account-b', 'account-c', 'account-d'])
+    expect(
+      within(legend).getByRole('button', { name: /alpha@example\.test/ })
+    ).toHaveAttribute('aria-pressed', 'false')
 
-    await user.click(screen.getByRole('button', { name: 'Clear selection' }))
-    expect(screen.getByText('0 / 4 accounts')).toBeVisible()
+    for (const label of [
+      /beta@example\.test/,
+      /gamma@example\.test/,
+      /delta@example\.test/,
+    ]) {
+      await user.click(within(legend).getByRole('button', { name: label }))
+    }
     expect(
       screen.getByText('Select at least one account to draw the weekly trend.')
     ).toBeVisible()
     expect(screen.queryByTestId('weekly-line-chart')).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Select all' }))
-    expect(screen.getByText('4 / 4 accounts')).toBeVisible()
     expect(await screen.findByTestId('weekly-line-chart')).toBeVisible()
+    expect(
+      within(legend).getByRole('button', { name: /alpha@example\.test/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('pages the legend like the dashboard legend and keeps hidden state across pages', async () => {
+    serve({
+      collections: COLLECTIONS,
+      accounts: Array.from({ length: 8 }, (_, index) =>
+        account(`account-${index + 1}`, `account-${index + 1}@example.test`, [
+          10,
+          null,
+          30,
+          40,
+        ])
+      ),
+    })
+    renderTrend()
+    const user = userEvent.setup()
+
+    await screen.findByTestId('weekly-line-chart')
+    const legend = screen.getByRole('group', {
+      name: 'Accounts in the weekly trend',
+    })
+    expect(within(legend).getAllByRole('button')).toHaveLength(6)
+    expect(screen.getByText('1/2')).toBeVisible()
+
+    await user.click(
+      within(legend).getByRole('button', { name: /account-1@example\.test/ })
+    )
+    await user.click(screen.getByRole('button', { name: 'Next legend page' }))
+    expect(within(legend).getAllByRole('button')).toHaveLength(2)
+    expect(screen.getByText('2/2')).toBeVisible()
+    expect(
+      within(legend).getByRole('button', { name: /account-7@example\.test/ })
+    ).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Next legend page' }))
+    expect(screen.getByText('1/2')).toBeVisible()
+    expect(
+      within(legend).getByRole('button', { name: /account-1@example\.test/ })
+    ).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      within(screen.getByTestId('weekly-line-chart')).getAllByTestId(
+        'weekly-line'
+      )
+    ).toHaveLength(7)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Previous legend page' })
+    )
+    expect(screen.getByText('2/2')).toBeVisible()
   })
 
   it('explains an empty collection window instead of drawing an empty chart', async () => {
