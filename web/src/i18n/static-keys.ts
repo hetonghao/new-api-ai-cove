@@ -1035,4 +1035,8 @@ export const STATIC_I18N_KEYS = [
   'Channel priority is outside the sortable range',
   'Subscription quota refresh',
   'Model quality inspection scheduling',
+  'Model quality inspection execution',
+  'Risk record cleanup',
+  'Coding Plan scheduling sync',
+  'Channel key renewal sync',
 ] as const

@@ -1,7 +1,10 @@
 {
   "translation": {
     "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.",
+    "Channel key renewal sync": "Channel key renewal sync",
+    "Coding Plan scheduling sync": "Coding Plan scheduling sync",
     "Collection interval (minutes)": "Collection interval (minutes)",
+    "Model quality inspection execution": "Model quality inspection execution",
     "One API endpoint for frontier AI models": "<line>One <api>API</api> endpoint</line> <line>for the world’s</line> <models>leading AI models</models>",
     "Reset card warning threshold (days)": "Reset card warning threshold (days)",
     "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.",

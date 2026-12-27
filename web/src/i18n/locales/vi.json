@@ -1,7 +1,10 @@
 {
   "translation": {
     "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "Sau khi hạn mức tuần này được đặt lại, thẻ sẽ chỉ tự động được dùng khi hết hạn mức của chu kỳ tiếp theo.",
+    "Channel key renewal sync": "Đồng bộ thông tin gia hạn khóa kênh",
+    "Coding Plan scheduling sync": "Đồng bộ lịch điều phối Coding Plan",
     "Collection interval (minutes)": "Khoảng cách giữa các lần thu thập (phút)",
+    "Model quality inspection execution": "Thực hiện kiểm tra chất lượng mô hình",
     "One API endpoint for frontier AI models": "<line>Một <api>API</api></line> <line>kết nối các</line> <models>mô hình AI hàng đầu</models>",
     "Reset card warning threshold (days)": "Ngưỡng nhắc dùng thẻ (ngày)",
     "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "Nếu hạn mức tuần vẫn còn và số ngày đến lần đặt lại tiếp theo thấp hơn ngưỡng này, hãy xác nhận trước khi chuyển sang dùng thẻ. Nhập 0 để tắt lời nhắc.",

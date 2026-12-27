@@ -1,7 +1,10 @@
 {
   "translation": {
     "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "После сброса текущего недельного лимита карта будет использована автоматически только при исчерпании лимита следующего периода.",
+    "Channel key renewal sync": "Синхронизация продлений ключей каналов",
+    "Coding Plan scheduling sync": "Синхронизация расписания Coding Plan",
     "Collection interval (minutes)": "Интервал сбора (минуты)",
+    "Model quality inspection execution": "Выполнение проверки качества моделей",
     "One API endpoint for frontier AI models": "<line>Единый <api>API</api></line> <line>для передовых</line> <models>моделей ИИ</models>",
     "Reset card warning threshold (days)": "Порог предупреждения об использовании карты (дни)",
     "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "Если недельный лимит ещё не исчерпан и до сброса осталось меньше указанного числа дней, подтвердите переход на использование карты. Введите 0, чтобы отключить напоминание.",

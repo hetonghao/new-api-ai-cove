@@ -1,7 +1,10 @@
 {
   "translation": {
     "After this weekly quota resets, a card will be used automatically only when the next cycle runs out.": "今回の週次枠がリセットされた後、次の周期の枠を使い切ったときにのみカードが自動で使用されます。",
+    "Channel key renewal sync": "チャネルキーの更新情報の同期",
+    "Coding Plan scheduling sync": "Coding Plan のスケジュール同期",
     "Collection interval (minutes)": "収集間隔（分）",
+    "Model quality inspection execution": "モデル品質検査の実行",
     "One API endpoint for frontier AI models": "<line>ひとつの <api>API</api> で</line><line>つながる</line><models>最先端の AI モデル</models>",
     "Reset card warning threshold (days)": "カード利用の確認しきい値（日）",
     "If weekly quota remains and the next reset is less than this many days away, confirm before switching to Use card. Enter 0 to turn off this reminder.": "週次枠が残っていて、リセットまでの日数が設定値を下回る場合は、カード利用への切り替え時に確認します。0 を入力すると確認を無効にできます。",

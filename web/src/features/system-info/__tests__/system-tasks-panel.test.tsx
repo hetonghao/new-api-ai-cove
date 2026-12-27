@@ -351,6 +351,49 @@ it('translates model quality schedules in the history list and filter when the l
   }
 })
 
+it('shows Chinese task names in history and filters while retaining the task IDs', async () => {
+  const labels = [
+    ['model_quality_execute', '模型质量巡检执行', '模型質量巡檢執行'],
+    [
+      'sync_coding_plan_schedule',
+      'Coding Plan 调度同步',
+      'Coding Plan 調度同步',
+    ],
+    ['sync_channel_key_renewals', '渠道密钥续期同步', '渠道金鑰續期同步'],
+    ['risk_record_cleanup', '风控记录清理', '風控記錄清理'],
+  ] as const
+  vi.spyOn(api, 'get').mockImplementation(
+    async (_url, config?: ApiRequestConfig) => {
+      const data =
+        config?.params?.scope === 'history'
+          ? labels.map(([type]) => ({ ...task, type, task_id: type }))
+          : []
+      return { data: { success: true, data, total: data.length } }
+    }
+  )
+  i18next.addResourceBundle('zhCN', 'translation', zhCN.translation)
+  i18next.addResourceBundle('zhTW', 'translation', zhTW.translation)
+  const client = renderPanel()
+  try {
+    await screen.findByText('model_quality_execute')
+    for (const language of ['zhCN', 'zhTW']) {
+      await act(() => i18next.changeLanguage(language))
+      for (const [type, simplified, traditional] of labels) {
+        const label = language === 'zhCN' ? simplified : traditional
+        const row = screen.getByRole('row', { name: new RegExp(type) })
+        expect(within(row).getByText(label)).toBeVisible()
+        expect(screen.getByRole('option', { name: label })).toHaveValue(type)
+      }
+    }
+  } finally {
+    client.clear()
+    cleanup()
+    await i18next.changeLanguage('en')
+    i18next.removeResourceBundle('zhCN', 'translation')
+    i18next.removeResourceBundle('zhTW', 'translation')
+  }
+})
+
 const qualityTask = 'model_quality_schedule'
 const quotaTask = 'upstream_subscription_quota'
 
@@ -364,8 +407,12 @@ it.each([
   [quotaTask, 'pending', undefined, null],
   [quotaTask, 'running', undefined, null],
   [quotaTask, 'failed', undefined, null],
-  ['model_update', 'succeeded', undefined, null],
-  ['future_task', 'succeeded', undefined, null],
+  ['model_quality_execute', 'succeeded', undefined, 100],
+  ['sync_coding_plan_schedule', 'succeeded', {}, 100],
+  ['model_update', 'succeeded', undefined, 100],
+  ['future_task', 'succeeded', undefined, 100],
+  ['model_quality_execute', 'running', undefined, null],
+  ['model_quality_execute', 'failed', { progress: 32 }, 32],
   [qualityTask, 'succeeded', { progress: 'unknown' }, null],
   [qualityTask, 'succeeded', { progress: 0 }, 100],
   [quotaTask, 'succeeded', { progress: 42 }, 100],
@@ -396,7 +443,7 @@ it.each([
     })
     if (expected === null) {
       expect(progressBar).not.toHaveAttribute('aria-valuenow')
-      expect(progressBar).not.toHaveAttribute('aria-valuetext', '0%')
+      expect(progressBar).toHaveAttribute('aria-valuetext', 'Unknown')
     } else {
       expect(progressBar).toHaveAttribute('aria-valuenow', String(expected))
     }

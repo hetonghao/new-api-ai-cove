@@ -74,17 +74,18 @@ const TYPE_DISPLAY_ID: Record<string, string> = {
 }
 
 function getProgress(task: SystemTask): number | null {
-  const progress = (task.state as { progress?: unknown } | undefined)?.progress
-  // Progress writes are best-effort; a successful task has finished all steps.
+  const progress = task.state?.progress
+  if (progress == null) return task.status === 'succeeded' ? 100 : null
+  if (typeof progress !== 'number' || !Number.isFinite(progress)) return null
+
+  // A best-effort step update can leave these jobs with a stale percentage.
   if (
     task.status === 'succeeded' &&
     (task.type === 'model_quality_schedule' ||
-      task.type === 'upstream_subscription_quota') &&
-    (progress == null || typeof progress === 'number')
+      task.type === 'upstream_subscription_quota')
   ) {
     return 100
   }
-  if (typeof progress !== 'number' || Number.isNaN(progress)) return null
   return Math.min(100, Math.max(0, progress))
 }
 
@@ -152,7 +153,16 @@ export function SystemTasksTable(props: SystemTasksTableProps) {
                   <Progress
                     aria-label={t('Progress')}
                     value={progress}
-                    className={cn('w-24', PROGRESS_BAR_CLASS_NAME[task.status])}
+                    getAriaValueText={(value) => value || t('Unknown')}
+                    className={cn(
+                      'w-24',
+                      PROGRESS_BAR_CLASS_NAME[task.status],
+                      progress === null &&
+                        '[&_[data-slot=progress-indicator]]:w-full [&_[data-slot=progress-indicator]]:bg-[repeating-linear-gradient(120deg,transparent_0_4px,var(--muted)_4px_8px)]',
+                      progress === null &&
+                        task.status === 'running' &&
+                        'motion-safe:animate-pulse'
+                    )}
                   />
                   <span className='text-muted-foreground w-10 text-right text-xs tabular-nums'>
                     {progress === null ? '-' : `${progress}%`}
