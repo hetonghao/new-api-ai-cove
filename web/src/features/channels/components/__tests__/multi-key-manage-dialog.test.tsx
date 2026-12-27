@@ -545,7 +545,7 @@ test('testing a single key sends its current reference and refreshes the respons
     .mockResolvedValueOnce({
       data: { success: true, data: { response_time: 480 } },
     })
-    .mockResolvedValue(keyStatusResponse([{ ...item, response_time: 480 }]))
+    .mockResolvedValue(keyStatusResponse([item]))
   vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -566,6 +566,10 @@ test('testing a single key sends its current reference and refreshes the respons
     expect.anything()
   )
   expect(await screen.findByText('480ms')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Open menu' }))
+  expect(
+    await screen.findByRole('menuitem', { name: 'Test Connection' })
+  ).toBeVisible()
 })
 
 test('adding one key reuses the channel settings and clears credentials after success', async () => {
@@ -839,4 +843,86 @@ test('a blank Coding Plan account leaves only its platform icon and no fallback 
   expect(button).not.toHaveTextContent('OpenCode Go')
   expect(screen.queryByText('OpenCode Go')).toBeNull()
   expect(screen.queryByText('Internal channel')).toBeNull()
+})
+
+test('quarantined keys are identified, filterable, and cannot be re-enabled from the row', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue(
+      keyStatusResponse([
+        { channel_id: 7, index: 0, key_ref: 'isolated', status: 4 },
+      ])
+    )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({
+            ...multiKeyChannel,
+            type: 58,
+            key_parent_id: 7,
+          })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const row = await screen.findByRole('row', { name: /Quarantined/ })
+  expect(within(row).queryByRole('button', { name: 'Enable' })).toBeNull()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('combobox'))
+  await user.click(screen.getByRole('option', { name: 'Quarantined' }))
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    expect.objectContaining({ action: 'get_key_status', status: 4 }),
+    expect.anything()
+  )
+})
+
+test('key creation explains a blank name and a rejected credential without losing the draft', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  vi.spyOn(api, 'post')
+    .mockResolvedValueOnce(
+      keyStatusResponse([{ index: 0, key_ref: 'existing', status: 1 }])
+    )
+    .mockResolvedValue({
+      data: {
+        success: false,
+        message_key: 'Invalid or duplicate key',
+        message: 'Invalid or duplicate key',
+      },
+    })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog
+          channel={channelSchema.parse({
+            ...multiKeyChannel,
+            type: 58,
+            key_parent_id: 7,
+          })}
+        />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Add key' }))
+  const form = within(await screen.findByRole('dialog', { name: 'Add key' }))
+  const name = form.getByLabelText('Name')
+  await user.type(name, '  ')
+  expect(await form.findByText('Name is required')).toBeVisible()
+  await user.clear(name)
+  await user.type(name, 'Backup')
+  const key = form.getByLabelText('API Key')
+  await user.type(key, 'synthetic')
+  await user.click(form.getByRole('button', { name: 'Add' }))
+  expect(await form.findByText('Invalid or duplicate key')).toBeVisible()
+  expect(key).toHaveAttribute('aria-invalid', 'true')
+  expect(name).toHaveValue('Backup')
 })

@@ -507,14 +507,24 @@ func GetChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if channel != nil {
-		clearChannelInfo(channel)
+	result := gin.H{"success": true, "message": "", "data": channel}
+	if channel.KeyParentID == id {
+		rows, err := model.ChannelKeyRows(id)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		for _, row := range rows {
+			if row.Id == id {
+				row.Key = ""
+				channel = row
+				result["data"] = row
+			}
+		}
+		result["key_revision"], result["mixed_fields"] = model.ChannelKeyRevision(rows)
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    channel,
-	})
+	clearChannelInfo(channel)
+	c.JSON(http.StatusOK, result)
 	return
 }
 
@@ -1973,6 +1983,9 @@ func (request MultiKeyManageRequest) checkKey(stored *model.Channel) error {
 	if request.KeyRef != "" && stored.KeyRef(keys[*request.KeyIndex]) != request.KeyRef {
 		return common.NewMessage("The channel key changed. Reload the list.")
 	}
+	if stored.ChannelInfo.MultiKeyStatusList[*request.KeyIndex] == common.ChannelStatusSevereDisabled {
+		return common.NewMessage("Quarantined")
+	}
 	return nil
 }
 
@@ -2223,13 +2236,17 @@ func ManageMultiKeys(c *gin.Context) {
 		return
 
 	case "enable_all_keys":
-		// 清空所有禁用状态，使所有密钥回到默认启用状态
 		var enabledCount int
 		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
-			enabledCount = len(stored.ChannelInfo.MultiKeyStatusList)
-			stored.ChannelInfo.MultiKeyStatusList = make(map[int]int)
-			stored.ChannelInfo.MultiKeyDisabledTime = make(map[int]int64)
-			stored.ChannelInfo.MultiKeyDisabledReason = make(map[int]string)
+			for i, status := range stored.ChannelInfo.MultiKeyStatusList {
+				if status == common.ChannelStatusSevereDisabled {
+					continue
+				}
+				delete(stored.ChannelInfo.MultiKeyStatusList, i)
+				delete(stored.ChannelInfo.MultiKeyDisabledTime, i)
+				delete(stored.ChannelInfo.MultiKeyDisabledReason, i)
+				enabledCount++
+			}
 			restoreMultiKeyChannelIfAvailable(stored)
 			return nil
 		})

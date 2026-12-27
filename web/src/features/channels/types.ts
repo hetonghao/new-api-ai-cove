@@ -222,6 +222,8 @@ export interface SearchChannelsResponse {
 }
 
 export interface GetChannelResponse {
+  key_revision?: string
+  mixed_fields?: string[] | null
   success: boolean
   message?: string
   data?: Channel

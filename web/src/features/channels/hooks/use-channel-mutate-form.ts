@@ -39,6 +39,7 @@ import {
 import type { Channel } from '../types'
 
 type UseChannelMutateFormParams = {
+  initialShared?: () => { snapshot: string; revision?: string } | null
   currentRow?: Channel | null
   isEditing: boolean
   isMultiKeyChannel: boolean
@@ -83,6 +84,38 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
             delete payload[field]
           }
         }
+        if (props.currentRow.key_parent_id) {
+          const initial = props.initialShared?.()
+          if (!initial?.revision) {
+            throw new Error(t('The channel key changed. Reload the list.'))
+          }
+          const before = transformFormDataToUpdatePayload(
+            JSON.parse(initial.snapshot) as ChannelFormValues,
+            props.currentRow.id
+          )
+          const changed = Object.fromEntries(
+            Object.entries(payload).filter(
+              ([key, value]) =>
+                ![
+                  'key',
+                  'priority',
+                  'weight',
+                  'auto_ban',
+                  'remark',
+                  'type',
+                ].includes(key) && value !== before[key as keyof Channel]
+            )
+          )
+          const response = await updateChannel(
+            props.currentRow.id,
+            { ...changed, key_revision: initial.revision },
+            true
+          )
+          if (!response.success) {
+            throw createServerError(response, t(ERROR_MESSAGES.UPDATE_FAILED))
+          }
+          return { messageKey: SUCCESS_MESSAGES.UPDATED }
+        }
         const payloadWithKeyMode =
           canEditSensitive &&
           props.isMultiKeyChannel &&
@@ -94,23 +127,12 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
               }
             : payload
 
-        if (props.currentRow.key_parent_id) {
-          delete payload.key
-          delete payload.priority
-          delete payload.weight
-          delete payload.auto_ban
-          delete payload.remark
-        }
-        const response = await updateChannel(
-          props.currentRow.id,
-          {
-            ...payloadWithKeyMode,
-            ...(canEditSensitive && props.isMultiKeyChannel
-              ? { multi_key_mode: data.multi_key_type }
-              : {}),
-          },
-          Boolean(props.currentRow.key_parent_id)
-        )
+        const response = await updateChannel(props.currentRow.id, {
+          ...payloadWithKeyMode,
+          ...(canEditSensitive && props.isMultiKeyChannel
+            ? { multi_key_mode: data.multi_key_type }
+            : {}),
+        })
         if (!response.success) {
           throw createServerError(response, t(ERROR_MESSAGES.UPDATE_FAILED))
         }

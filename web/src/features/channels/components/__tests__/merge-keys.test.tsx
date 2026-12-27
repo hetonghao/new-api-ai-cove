@@ -18,7 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
-import { render, screen, within, waitFor } from '@testing-library/react'
+import {
+  render,
+  renderHook,
+  act,
+  screen,
+  within,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -26,6 +33,8 @@ import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { useChannelMutateForm } from '../../hooks/use-channel-mutate-form'
+import { transformChannelToFormDefaults } from '../../lib/channel-form'
 import { channelSchema, type Channel } from '../../types'
 import { ChannelsProvider, useChannels } from '../channels-provider'
 import { DataTableBulkActions } from '../data-table-bulk-actions'
@@ -93,9 +102,18 @@ test('merging selected channels previews model mappings and requires an explicit
   const submit = within(dialog).getByRole('button', { name: 'Merge' })
   expect(dialog).toHaveTextContent('mapped')
   expect(dialog).toHaveTextContent('common,other')
-  await user.type(within(dialog).getByLabelText('Name'), 'Whales')
+  const name = within(dialog).getByLabelText('Name')
+  await user.type(name, '  ')
+  expect(await within(dialog).findByText('Name is required')).toBeVisible()
+  expect(name).toHaveAttribute('aria-invalid', 'true')
+  await user.clear(name)
+  await user.type(name, 'Whales')
+  expect(await within(dialog).findByText('Select a channel')).toBeVisible()
   expect(submit).toBeDisabled()
-  await user.click(within(dialog).getByRole('radio', { name: /Whale B/ }))
+  const choice = within(dialog).getByRole('radio', { name: /Whale B/ })
+  choice.focus()
+  await user.keyboard(' ')
+  expect(choice).toHaveAttribute('aria-checked', 'true')
   await user.click(submit)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(post).toHaveBeenCalledWith(
@@ -170,6 +188,48 @@ test('the merged row opens the same key manager and pauses the channel without d
   expect(post).toHaveBeenCalledWith(
     '/api/channel/multi_key/manage',
     { channel_id: 73, action: 'pause_keys' },
+    expect.anything()
+  )
+})
+
+test('renaming a merged channel only submits the changed name and the loaded revision', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const channel = { ...original, key_parent_id: original.id }
+  const form = transformChannelToFormDefaults(channel)
+  const client = new QueryClient()
+  const { result } = renderHook(
+    () =>
+      useChannelMutateForm({
+        isEditing: true,
+        isMultiKeyChannel: false,
+        currentRow: channel,
+        onSuccess: vi.fn(),
+        initialShared: () => ({
+          snapshot: JSON.stringify(form),
+          revision: 'revision-at-open',
+        }),
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    }
+  )
+  await act(async () => {
+    await result.current.mutateAsync({ ...form, name: 'New shared name' })
+  })
+  expect(put).toHaveBeenCalledWith(
+    '/api/channel/?key_view=true',
+    {
+      id: channel.id,
+      name: 'New shared name',
+      key_revision: 'revision-at-open',
+    },
     expect.anything()
   )
 })

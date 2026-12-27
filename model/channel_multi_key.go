@@ -1,13 +1,42 @@
 package model
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"gorm.io/gorm"
 )
+
+// Revision covers shared configuration and membership. Per-key proxies,
+// credentials and frequently changing usage counters are excluded.
+func ChannelKeyRevision(keys []*Channel) (string, []string) {
+	rows := make([]map[string]any, 0, len(keys))
+	var mixed []string
+	for _, ch := range keys {
+		setting := ch.GetSetting()
+		setting.Proxy = ""
+		row := map[string]any{"base_url": ch.BaseURL, "models": ch.Models, "model_mapping": ch.ModelMapping, "group": ch.Group,
+			"setting": setting, "settings": ch.OtherSettings, "header_override": ch.HeaderOverride, "param_override": ch.ParamOverride,
+			"openai_organization": ch.OpenAIOrganization, "tag": ch.Tag, "other": ch.Other, "status_code_mapping": ch.StatusCodeMapping, "test_model": ch.TestModel}
+		if len(rows) > 0 {
+			for k, v := range row {
+				if !reflect.DeepEqual(v, rows[0][k]) && !slices.Contains(mixed, k) {
+					mixed = append(mixed, k)
+				}
+			}
+		}
+		row["id"], row["name"], row["parent"] = ch.Id, ch.MultiKeyName, ch.KeyParentID
+		rows = append(rows, row)
+	}
+	slices.Sort(mixed)
+	data, _ := common.Marshal(rows)
+	return common.GenerateHMAC("multi-key-config:" + string(data)), mixed
+}
 
 // A merged channel is a management view. Each key still has one routable
 // channel, including the key whose channel supplies the shared settings.
@@ -39,9 +68,7 @@ func MergeChannelKeys(parentID int, ids []int, name string) error {
 		}
 		for _, ch := range channels {
 			ch.KeyParentID = source.Id
-			if ch.Id == source.Id {
-				ch.MultiKeyName = name
-			}
+			ch.MultiKeyName = name
 			ch.Models, ch.ModelMapping, ch.TestModel = source.Models, source.ModelMapping, source.TestModel
 			result := tx.Model(ch).Where("key_parent_id = 0").Select("key_parent_id", "multi_key_name", "models", "model_mapping", "test_model").Updates(ch)
 			if result.Error != nil {
@@ -149,7 +176,7 @@ func AddChannelKey(parentID int, key, name, proxy string) error {
 			}
 		}
 		ch := *source
-		ch.Id, ch.MultiKeyName, ch.ChannelInfo, ch.Keys = 0, "", ChannelInfo{}, nil
+		ch.Id, ch.ChannelInfo, ch.Keys = 0, ChannelInfo{}, nil
 		ch.Name, ch.Key, ch.Status = name, key, common.ChannelStatusManuallyDisabled
 		ch.CreatedTime, ch.TestTime, ch.ResponseTime = common.GetTimestamp(), 0, 0
 		ch.OtherInfo, ch.Remark, ch.UsedQuota, ch.Balance, ch.BalanceUpdatedTime = "", nil, 0, 0, 0
@@ -274,15 +301,47 @@ func SetChannelKeysStatus(parentID int, action string, index *int, ref string) (
 }
 
 func SplitChannelKeys(parentID int) error {
-	return changeChannelKeys(parentID, func(tx *gorm.DB, _ *Channel, _ []*Channel) error {
-		return tx.Model(&Channel{}).Where("key_parent_id = ?", parentID).Updates(map[string]any{"key_parent_id": 0, "multi_key_name": ""}).Error
+	return changeChannelKeys(parentID, func(tx *gorm.DB, _ *Channel, keys []*Channel) error {
+		for _, ch := range keys {
+			info := ch.GetOtherInfo()
+			if info["status_reason"] == "multi_key_paused" && ch.Status == common.ChannelStatusManuallyDisabled {
+				info["status_reason"] = "manual operation"
+				if previous, ok := info["paused_recovery"].(map[string]any); ok {
+					ch.Status = common.ChannelStatusAutoDisabled
+					info["status_reason"], info["status_time"] = previous["reason"], previous["time"]
+				}
+			}
+			delete(info, "paused_recovery")
+			ch.SetOtherInfo(info)
+			if err := tx.Model(ch).Updates(map[string]any{"key_parent_id": 0, "multi_key_name": "", "status": ch.Status, "other_info": ch.OtherInfo}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
+}
+
+// The form serializes each settings object as a whole. Compare its typed
+// fields with the original source to preserve other members' overrides.
+func applySharedSettingChanges[T dto.ChannelSettings | dto.ChannelOtherSettings](source, edited, member T) T {
+	before, after := reflect.ValueOf(source), reflect.ValueOf(edited)
+	result := reflect.ValueOf(&member).Elem()
+	for i := range result.NumField() {
+		if result.Field(i).CanSet() && !reflect.DeepEqual(before.Field(i).Interface(), after.Field(i).Interface()) {
+			result.Field(i).Set(after.Field(i))
+		}
+	}
+	return member
 }
 
 // Shared edits must never copy a credential, routing weight, proxy, status,
 // subscription or accounting field from one member to another.
 func UpdateMultiKeyChannel(parentID int, patch *Channel, fields map[string]any) error {
 	return changeChannelKeys(parentID, func(tx *gorm.DB, parent *Channel, keys []*Channel) error {
+		version, _ := ChannelKeyRevision(keys)
+		if version == "" || fields["key_revision"] != version {
+			return common.NewMessage("The channel key changed. Reload the list.")
+		}
 		if patch.Type != 0 && patch.Type != parent.Type || patch.Key != "" {
 			return common.NewMessage("Invalid parameters")
 		}
@@ -291,10 +350,11 @@ func UpdateMultiKeyChannel(parentID int, patch *Channel, fields map[string]any) 
 			if name == "" || utf8.RuneCountInString(name) > 128 {
 				return common.NewMessage("Invalid parameters")
 			}
-			if err := tx.Model(parent).Update("multi_key_name", name).Error; err != nil {
+			if err := tx.Model(&Channel{}).Where("key_parent_id = ?", parent.Id).Update("multi_key_name", name).Error; err != nil {
 				return err
 			}
 		}
+		source := *parent
 		for _, ch := range keys {
 			updates := make([]string, 0, len(fields))
 			for field := range fields {
@@ -323,10 +383,11 @@ func UpdateMultiKeyChannel(parentID int, patch *Channel, fields map[string]any) 
 				case "other":
 					ch.Other = patch.Other
 				case "settings":
-					ch.OtherSettings = patch.OtherSettings
+					ch.SetOtherSettings(applySharedSettingChanges(source.GetOtherSettings(), patch.GetOtherSettings(), ch.GetOtherSettings()))
 				case "setting":
-					settings := patch.GetSetting()
-					settings.Proxy = ch.GetSetting().Proxy
+					local := ch.GetSetting()
+					settings := applySharedSettingChanges(source.GetSetting(), patch.GetSetting(), local)
+					settings.Proxy = local.Proxy
 					ch.SetSetting(settings)
 				default:
 					continue
@@ -344,6 +405,38 @@ func UpdateMultiKeyChannel(parentID int, patch *Channel, fields map[string]any) 
 			}
 			if err := ch.UpdateAbilities(tx); err != nil {
 				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Discovery only owns model-list fields. It must not propagate unrelated
+// provider settings, nor write credentials used to probe the upstream.
+func SaveMultiKeyDiscovery(channel *Channel, originalModels string, settings dto.ChannelOtherSettings, modelsChanged bool) error {
+	return changeChannelKeys(channel.KeyParentID, func(tx *gorm.DB, parent *Channel, keys []*Channel) error {
+		if parent.Id != channel.Id || parent.Models != originalModels || parent.OtherSettings != channel.OtherSettings {
+			return ErrChannelKeyChanged
+		}
+		for _, key := range keys {
+			options := key.GetOtherSettings()
+			options.UpstreamModelUpdateLastCheckTime = settings.UpstreamModelUpdateLastCheckTime
+			options.UpstreamModelUpdateLastDetectedModels = settings.UpstreamModelUpdateLastDetectedModels
+			options.UpstreamModelUpdateLastRemovedModels = settings.UpstreamModelUpdateLastRemovedModels
+			options.UpstreamModelUpdateIgnoredModels = settings.UpstreamModelUpdateIgnoredModels
+			key.SetOtherSettings(options)
+			updates := map[string]any{"settings": key.OtherSettings}
+			if modelsChanged {
+				key.Models = channel.Models
+				updates["models"] = key.Models
+			}
+			if err := tx.Model(key).Updates(updates).Error; err != nil {
+				return err
+			}
+			if modelsChanged {
+				if err := key.UpdateAbilities(tx); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

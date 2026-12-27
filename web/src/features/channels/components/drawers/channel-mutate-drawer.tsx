@@ -579,9 +579,11 @@ export function ChannelMutateDrawer({
     }
     previousProviderPicker.current = showProviderPicker
   }, [open, showProviderPicker])
-  const loadedForm = useRef<{ channelId: number; snapshot: string } | null>(
-    null
-  )
+  const loadedForm = useRef<{
+    channelId: number
+    snapshot: string
+    revision?: string
+  } | null>(null)
 
   const { data: defaultBaseURLs } = useQuery({
     queryKey: channelsQueryKeys.defaultBaseURLs(),
@@ -1167,6 +1169,7 @@ export function ChannelMutateDrawer({
       resetModelMappingSync(defaults.model_mapping, defaults.models)
       loadedForm.current = {
         channelId: channelData.data.id,
+        revision: channelData.key_revision,
         snapshot: JSON.stringify(form.getValues()),
       }
       setProviderTarget(
@@ -1734,6 +1737,7 @@ export function ChannelMutateDrawer({
   }, [])
 
   const channelMutation = useChannelMutateForm({
+    initialShared: () => loadedForm.current,
     currentRow,
     isEditing,
     isMultiKeyChannel,
@@ -2781,9 +2785,35 @@ export function ChannelMutateDrawer({
     </Alert>
   )
 
+  const sharedLabels: Record<string, string> = {
+    models: t('Models'),
+    group: t('Groups'),
+    test_model: t('Test Model'),
+    tag: t('Tag'),
+    header_override: t('Header Override'),
+    param_override: t('Parameter Override'),
+    setting: t('Channel Extra Settings'),
+    settings: t('Settings'),
+    base_url: t('API Base URL'),
+    openai_organization: t('OpenAI Organization'),
+  }
   const basicSection = (
     <div className='scroll-mt-4'>
       <ChannelBasicSection>
+        {merged && !!channelData?.mixed_fields?.length && (
+          <Alert>
+            <AlertDescription>
+              {t(
+                'Keys differ in {{fields}}. Only edited settings will apply to all keys.',
+                {
+                  fields: channelData.mixed_fields
+                    .map((field) => sharedLabels[field] ?? field)
+                    .join(', '),
+                }
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
         <div className='grid gap-4'>
           <FormField
             control={form.control}
@@ -5081,6 +5111,7 @@ export function ChannelMutateDrawer({
         quickOptions={
           viewportWide ? null : (
             <ChannelQuickOptions
+              perKeyAutoBan={merged}
               channelType={currentType}
               modelFetchable={modelFetchable}
               responsesWebsocket={responsesWebsocketSupported}
@@ -5221,6 +5252,7 @@ export function ChannelMutateDrawer({
                       title={providerLabel}
                       className='min-w-0 shrink gap-2 sm:max-w-md'
                       disabled={
+                        merged ||
                         isSubmitting ||
                         (!showProviderPicker &&
                           (!canEditSensitive ||
@@ -5299,6 +5331,7 @@ export function ChannelMutateDrawer({
                   !channelError &&
                   !isChannelDetailLoading && (
                     <ChannelQuickOptions
+                      perKeyAutoBan={merged}
                       form={form}
                       layout='inline'
                       channelType={currentType}

@@ -611,3 +611,50 @@ func TestDetectAllChannelUpstreamModelUpdatesRejectsExistingActiveTask(t *testin
 	require.Contains(t, recorder.Body.String(), existing.TaskID)
 	require.Contains(t, recorder.Body.String(), "A model update task is already running or queued")
 }
+
+func TestMergedChannelModelDiscoveryUsesAnEnabledKeyAndUpdatesAllMembers(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+	observed := make(chan string, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		observed <- r.Header.Get("X-Route-Key")
+		_, _ = w.Write([]byte(`{"data":[{"id":"first"},{"id":"second"}]}`))
+	}))
+	t.Cleanup(upstream.Close)
+	var ids []int
+	for i, key := range []string{"disabled", "available"} {
+		ch := newAdvancedCustomModelListChannel(upstream.URL, key, "/v1/models", &dto.AdvancedCustomRouteAuth{Type: dto.AdvancedCustomAuthTypeHeader, Name: "X-Route-Key", Value: "{api_key}"})
+		ch.Name = key
+		ch.Group = "default"
+		ch.Models = "first"
+		ch.Status = common.ChannelStatusEnabled
+		if i == 0 {
+			ch.Status = common.ChannelStatusManuallyDisabled
+		}
+		config := ch.GetOtherSettings()
+		config.UpstreamModelUpdateCheckEnabled = true
+		config.AllowServiceTier = i == 1
+		ch.SetOtherSettings(config)
+		require.NoError(t, ch.Insert())
+		ids = append(ids, ch.Id)
+	}
+	require.NoError(t, model.MergeChannelKeys(ids[0], ids, "shared"))
+	var res struct {
+		Success bool
+		Data    detectChannelUpstreamModelUpdatesResult
+	}
+	w := modelManagementRequest(t, DetectChannelUpstreamModelUpdates, "POST", "/api/channel/upstream_updates/detect", gin.H{"id": ids[0]}, &res)
+	require.True(t, res.Success, w.Body.String())
+	require.Len(t, observed, 1)
+	assert.Equal(t, "available", <-observed)
+	require.Equal(t, []string{"second"}, res.Data.AddModels)
+	var applied struct{ Success bool }
+	w = modelManagementRequest(t, ApplyAllChannelUpstreamModelUpdates, "POST", "/api/channel/upstream_updates/apply_all", nil, &applied)
+	require.True(t, applied.Success, w.Body.String())
+	for i, id := range ids {
+		ch, err := model.GetChannelById(id, true)
+		require.NoError(t, err)
+		assert.Equal(t, "first,second", ch.Models)
+		assert.Equal(t, i == 1, ch.GetOtherSettings().AllowServiceTier)
+	}
+}

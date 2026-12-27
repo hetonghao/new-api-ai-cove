@@ -114,3 +114,50 @@ it('shows global automatic weights and sorts them in either direction', async ()
     client.clear()
   }
 })
+
+it('finds the original key subscriptions by the shared channel name', async () => {
+  api.defaults.adapter = async (config) => ({
+    config,
+    status: 200,
+    headers: {},
+    statusText: 'OK',
+    data: {
+      success: true,
+      data: [1, 2, 3].map((id) => ({
+        id,
+        name: `key ${id}`,
+        platform: 'opendesign',
+        last_success_at: 0,
+        last_attempt_at: 0,
+        next_refresh_at: 0,
+        error_code: '',
+        stale: false,
+        quota: null,
+        channel: {
+          id,
+          name: `key ${id}`,
+          priority: 22,
+          weight: 0,
+          multi_key_name: id === 3 ? 'Other' : 'Whales',
+        },
+      })),
+    },
+  })
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <UpstreamSubscriptions activeTab='coding-plan' />
+    </QueryClientProvider>
+  )
+  await screen.findByRole('heading', { name: 'key 3' })
+  const user = userEvent.setup()
+  await user.type(
+    screen.getByPlaceholderText('Search name or account...'),
+    'whales'
+  )
+  await waitFor(() =>
+    expect(screen.queryByRole('heading', { name: 'key 3' })).toBeNull()
+  )
+  expect(screen.getByRole('heading', { name: 'key 1' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'key 2' })).toBeVisible()
+})

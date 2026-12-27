@@ -248,12 +248,12 @@ export function MultiKeyManageDialog({
     page: number = currentPage,
     size: number = pageSize,
     status: number | null = statusFilter,
-    weightsOnly = false
+    refreshMetrics = false
   ) => {
     if (!currentRow) return
 
     const version = ++requestVersion.current
-    if (!weightsOnly) setIsLoading(true)
+    if (!refreshMetrics) setIsLoading(true)
     try {
       const response = await getMultiKeyStatus(
         currentRow.id,
@@ -264,7 +264,7 @@ export function MultiKeyManageDialog({
 
       if (version !== requestVersion.current) return
       if (response.success && response.data) {
-        if (weightsOnly) {
+        if (refreshMetrics) {
           const fresh = new Map(
             response.data.keys.map((key) => [key.key_ref, key])
           )
@@ -274,6 +274,8 @@ export function MultiKeyManageDialog({
               if (!updated) return row
               return {
                 ...row,
+                response_time: updated.response_time,
+                test_time: updated.test_time,
                 renewal_multiplier: updated.renewal_multiplier,
                 balance_exhausted: updated.balance_exhausted,
               }
@@ -976,7 +978,28 @@ export function MultiKeyManageDialog({
                         canEdit={canEditSensitive}
                         merged={merged}
                         onEdit={() => setEditing(key)}
-                        onTested={() => void loadKeyStatus()}
+                        onTested={(ms) => {
+                          if (ms === undefined) {
+                            void loadKeyStatus(
+                              currentPage,
+                              pageSize,
+                              statusFilter,
+                              true
+                            )
+                            return
+                          }
+                          setKeys((rows) =>
+                            rows.map((row) =>
+                              row.key_ref === key.key_ref
+                                ? {
+                                    ...row,
+                                    response_time: ms,
+                                    test_time: Math.floor(Date.now() / 1000),
+                                  }
+                                : row
+                            )
+                          )
+                        }}
                         onAction={(action) =>
                           openConfirm({ ...action, keyRef: key.key_ref })
                         }

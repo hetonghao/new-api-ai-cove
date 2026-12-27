@@ -47,6 +47,34 @@ import { supportsResponsesWebSocket } from './responses-websocket'
 // Form Validation Schema
 // ============================================================================
 
+export const mergeKeysSchema = z.object({
+  name: z.string().trim().min(1).max(128),
+  source: z.string().min(1),
+})
+export type MergeKeysValues = z.infer<typeof mergeKeysSchema>
+
+const singleKey = z
+  .string()
+  .trim()
+  .min(1)
+  .max(65536)
+  .refine(
+    (value) =>
+      !value.startsWith('[') && !value.includes('\n') && !value.includes('\r')
+  )
+export function addKeySchema(requireName: boolean) {
+  return z.object({
+    name: z
+      .string()
+      .trim()
+      .min(requireName ? 1 : 0)
+      .max(64),
+    key: singleKey,
+    proxy: z.string().trim().refine(isOptionalProxyURL),
+  })
+}
+export type AddKeyValues = z.infer<ReturnType<typeof addKeySchema>>
+
 export const channelKeyPolicySchema = z.object({
   name: z.string().trim().max(64),
   priority: z.number().int().min(0).max(10000),
@@ -61,7 +89,7 @@ export const storedChannelKeySchema = channelKeyPolicySchema.extend({
   priority: z.number().int().min(-999).max(10000),
   weight: z.number().int().min(0).max(10000),
   proxy: z.string().trim().refine(isOptionalProxyURL).optional(),
-  key: z.string().trim().max(65536).optional(),
+  key: singleKey.or(z.literal('')).optional(),
 })
 
 const SUPPORTED_PROXY_PROTOCOLS = new Set([

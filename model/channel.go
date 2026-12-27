@@ -119,6 +119,14 @@ func NewChannelSortOptions(sortBy string, sortOrder string, idSort bool) Channel
 }
 
 func (options ChannelSortOptions) Apply(query *gorm.DB) *gorm.DB {
+	return options.applyOrder(query, false)
+}
+
+func (options ChannelSortOptions) ApplyKeyView(query *gorm.DB) *gorm.DB {
+	return options.applyOrder(query, true)
+}
+
+func (options ChannelSortOptions) applyOrder(query *gorm.DB, keyView bool) *gorm.DB {
 	column, ok := channelSortColumns[options.SortBy]
 	desc := options.SortOrder != "asc"
 	if !ok {
@@ -128,15 +136,33 @@ func (options ChannelSortOptions) Apply(query *gorm.DB) *gorm.DB {
 		}
 	}
 	order := clause.OrderByColumn{Column: clause.Column{Name: column}, Desc: desc}
+	name := "COALESCE(name, '')"
+	if keyView {
+		name = "COALESCE(NULLIF(multi_key_name, ''), name, '')"
+		if column == "name" {
+			order.Column = clause.Column{Name: name, Raw: true}
+		}
+		if column == "balance" || column == "test_time" || column == "response_time" {
+			// Sort the projected values before pagination, using the same tie
+			// order as SummarizeChannelKeys. Only whitelisted columns reach SQL.
+			table := query.NamingStrategy.TableName("Channel")
+			members := " FROM " + table + " AS member_key WHERE member_key.key_parent_id = " + table + ".id"
+			aggregate := "SELECT member_key." + column + members + " ORDER BY member_key.test_time DESC, member_key.id ASC LIMIT 1"
+			if column == "balance" {
+				aggregate = "SELECT SUM(member_key.balance)" + members
+			}
+			order.Column = clause.Column{Name: "CASE WHEN key_parent_id = 0 THEN " + column + " ELSE (" + aggregate + ") END", Raw: true}
+		}
+	}
 	if column == "priority" {
 		// Missing routing values display as zero, including on PostgreSQL.
 		order.Column = clause.Column{Name: "COALESCE(priority, 0)", Raw: true}
 		// Match the drag preview's Unicode order rather than the database's locale.
-		nameOrder := "COALESCE(name, '') COLLATE BINARY"
+		nameOrder := name + " COLLATE BINARY"
 		if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
-			nameOrder = "CAST(CONVERT(COALESCE(name, '') USING utf8mb4) AS BINARY)"
+			nameOrder = "CAST(CONVERT(" + name + " USING utf8mb4) AS BINARY)"
 		} else if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
-			nameOrder = "convert_to(COALESCE(name, ''), 'UTF8')"
+			nameOrder = "convert_to(" + name + ", 'UTF8')"
 		}
 		return query.Order(order).Order("COALESCE(weight, 0) DESC, " + nameOrder + " ASC, id DESC")
 	}

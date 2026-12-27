@@ -21,7 +21,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
 import { PasswordInput } from '@/components/password-input'
@@ -34,11 +33,14 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { handleServerError } from '@/lib/handle-server-error'
-import { requireServerSuccess } from '@/lib/server-error-message'
+import {
+  requireServerSuccess,
+  getServerErrorSources,
+} from '@/lib/server-error-message'
 
 import { manageMultiKeys } from '../../api'
 import { ERROR_MESSAGES } from '../../constants'
-import { channelsQueryKeys, isOptionalProxyURL } from '../../lib'
+import { channelsQueryKeys, addKeySchema, type AddKeyValues } from '../../lib'
 import type { Channel } from '../../types'
 
 export function AddKeyDialog(props: {
@@ -49,23 +51,8 @@ export function AddKeyDialog(props: {
   const { t } = useTranslation()
   const client = useQueryClient()
   const independent = Boolean(props.channel.key_parent_id)
-  const schema = z.object({
-    name: z
-      .string()
-      .trim()
-      .min(independent ? 1 : 0)
-      .max(64),
-    key: z
-      .string()
-      .trim()
-      .min(1)
-      .max(65536)
-      .refine(
-        (v) => !v.startsWith('[') && !v.includes('\n') && !v.includes('\r')
-      ),
-    proxy: z.string().trim().refine(isOptionalProxyURL),
-  })
-  const form = useForm<z.infer<typeof schema>>({
+  const schema = addKeySchema(independent)
+  const form = useForm<AddKeyValues>({
     resolver: zodResolver(schema),
     mode: 'onChange',
     defaultValues: { name: '', key: '', proxy: '' },
@@ -73,7 +60,7 @@ export function AddKeyDialog(props: {
   const add = useMutation({
     retry: false,
     gcTime: 0,
-    mutationFn: async (data: z.infer<typeof schema>) =>
+    mutationFn: async (data: AddKeyValues) =>
       requireServerSuccess(
         await manageMultiKeys({
           action: 'add_key',
@@ -93,7 +80,23 @@ export function AddKeyDialog(props: {
       })
       toast.success(t('Operation successful'))
     },
-    onError: (err) => handleServerError(err, t('Operation failed')),
+    onError: (err) => {
+      if (
+        getServerErrorSources(err).some(
+          (item) =>
+            item.message_key === 'Invalid or duplicate key' ||
+            item.message === 'Invalid or duplicate key'
+        )
+      ) {
+        form.setError(
+          'key',
+          { type: 'server', message: t('Invalid or duplicate key') },
+          { shouldFocus: true }
+        )
+        return
+      }
+      handleServerError(err, t('Operation failed'))
+    },
   })
   const { errors, isValid } = form.formState
   return (
@@ -137,8 +140,14 @@ export function AddKeyDialog(props: {
             maxLength={64}
             required={independent}
             aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? 'add-key-name-error' : undefined}
             {...form.register('name')}
           />
+          {errors.name && (
+            <FieldError id='add-key-name-error'>
+              {t('Name is required')}
+            </FieldError>
+          )}
         </Field>
         <Field>
           <FieldLabel htmlFor='new-key-value'>{t('API Key')}</FieldLabel>
@@ -146,6 +155,7 @@ export function AddKeyDialog(props: {
             id='new-key-value'
             autoComplete='new-password'
             aria-invalid={!!errors.key}
+            aria-describedby={errors.key ? 'add-key-value-error' : undefined}
             {...form.register('key')}
             onPaste={(e) => {
               if (/[\r\n]/.test(e.clipboardData.getData('text').trim())) {
@@ -154,7 +164,13 @@ export function AddKeyDialog(props: {
               }
             }}
           />
-          {errors.key && <FieldError>{t('Enter a single key')}</FieldError>}
+          {errors.key && (
+            <FieldError id='add-key-value-error'>
+              {errors.key.type === 'server'
+                ? errors.key.message
+                : t('Enter a single key')}
+            </FieldError>
+          )}
         </Field>
         {independent && (
           <Field>

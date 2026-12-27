@@ -243,6 +243,13 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 			a := &model.Channel{Name: "first", Type: constant.ChannelTypeAdvancedCustom, Key: "private-key-alpha", Models: "common,source", Group: "default", Priority: common.GetPointer(int64(22)), UsedQuota: 101, ModelMapping: common.GetPointer(`{"source":"upstream"}`)}
 			b := &model.Channel{Name: "second", Type: a.Type, Key: "private-key-beta", Models: "common,old", Group: "default", Priority: a.Priority, UsedQuota: 23, Setting: common.GetPointer(`{"proxy":"http://127.0.0.1:8118"}`)}
 			for _, ch := range []*model.Channel{a, b} {
+				if ch == b {
+					s := ch.GetSetting()
+					s.ThinkingToContent = true
+					ch.SetSetting(s)
+					ch.Tag = common.GetPointer("preserve")
+					ch.HeaderOverride = common.GetPointer(`{"x-test":"existing"}`)
+				}
 				ch.OtherSettings = `{"advanced_custom":{"advanced_routes":[{"incoming_path":"/v1/chat/completions","upstream_path":"/v1/chat/completions","converter":"none"}]}}`
 				require.NoError(t, ch.Insert())
 				require.NoError(t, db.Create(&model.UpstreamSubscription{ChannelID: ch.Id, Platform: model.SubscriptionPlatformOpenCode, Name: ch.Name}).Error)
@@ -277,6 +284,18 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 			assert.True(t, item.ChannelInfo.IsMultiKey)
 			assert.Equal(t, 2, item.ChannelInfo.MultiKeySize)
 			assert.Empty(t, item.Key)
+			t.Run("pagination sorts the merged name, total balance and most recent test", func(t *testing.T) {
+				other := &model.Channel{Name: "Delta", Key: "standalone", Models: "other", Type: a.Type, Group: "default", Balance: 1, TestTime: 100, ResponseTime: 200}
+				require.NoError(t, other.Insert())
+				t.Cleanup(func() { require.NoError(t, other.Delete()) })
+				require.NoError(t, db.Model(b).Updates(map[string]any{"balance": 2, "test_time": 200, "response_time": 300}).Error)
+				for _, order := range []string{"name&sort_order=asc", "balance&sort_order=desc", "test_time&sort_order=desc", "response_time&sort_order=desc"} {
+					modelManagementRequest(t, GetAllChannels, "GET", "/api/channel/?key_view=true&page_size=1&sort_by="+order, nil, &listing)
+					require.True(t, listing.Success)
+					require.Len(t, listing.Data.Items, 1)
+					assert.Equal(t, "Combined", listing.Data.Items[0].Name, order)
+				}
+			})
 			keys := manage(t, gin.H{"action": "get_key_status"}, true)
 			require.Len(t, keys.Keys, 2)
 			assert.Equal(t, "second", keys.Keys[1].Policy.Name)
@@ -294,6 +313,11 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, subs, 2)
 			assert.ElementsMatch(t, []int{a.Id, b.Id}, []int{subs[0].ChannelID, subs[1].ChannelID})
+			for _, sub := range subs {
+				fields, err := common.Marshal(sub.Response())
+				require.NoError(t, err)
+				assert.Contains(t, string(fields), `"multi_key_name":"Combined"`)
+			}
 			t.Run("append just one key without cloning quota or credentials", func(t *testing.T) {
 				manage(t, gin.H{"action": "add_key", "name": "third", "key": "private-key-gamma", "proxy": "http://127.0.0.1:8778"}, true)
 				manage(t, gin.H{"action": "add_key", "name": "duplicate", "key": a.Key}, false)
@@ -398,7 +422,29 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 			}
 			t.Run("shared editing and splitting preserve the individual channel settings", func(t *testing.T) {
 				var response struct{ Success bool }
-				req := gin.H{"id": a.Id, "name": "Shared", "models": "updated", "model_mapping": `{"updated":"upstream"}`, "setting": `{"proxy":"http://127.0.0.1:9020","force_format":true}`}
+				getRevision := func() string {
+					t.Helper()
+					w := httptest.NewRecorder()
+					ctx, _ := gin.CreateTestContext(w)
+					ctx.Params = gin.Params{{Key: "id", Value: fmt.Sprint(a.Id)}}
+					ctx.Request = httptest.NewRequest("GET", fmt.Sprintf("/api/channel/%d", a.Id), nil)
+					GetChannel(ctx)
+					var detail struct {
+						Revision string   `json:"key_revision"`
+						Mixed    []string `json:"mixed_fields"`
+					}
+					require.NoError(t, common.Unmarshal(w.Body.Bytes(), &detail))
+					require.NotEmpty(t, detail.Revision)
+					assert.Contains(t, detail.Mixed, "tag")
+					assert.Contains(t, detail.Mixed, "header_override")
+					return detail.Revision
+				}
+				old := getRevision()
+				modelManagementRequest(t, UpdateChannel, "PUT", "/api/channel/?key_view=true", gin.H{"id": a.Id, "name": "Renamed", "key_revision": old}, &response)
+				require.True(t, response.Success)
+				modelManagementRequest(t, UpdateChannel, "PUT", "/api/channel/?key_view=true", gin.H{"id": a.Id, "name": "Stale", "key_revision": old}, &response)
+				assert.False(t, response.Success)
+				req := gin.H{"id": a.Id, "name": "Shared", "key_revision": getRevision(), "models": "updated", "model_mapping": `{"updated":"upstream"}`, "setting": `{"proxy":"http://127.0.0.1:9020","force_format":true}`}
 				w := modelManagementRequest(t, UpdateChannel, "PUT", "/api/channel/?key_view=true", req, &response)
 				require.True(t, response.Success, w.Body.String())
 				fresh := manage(t, gin.H{"action": "get_key_status"}, true)
@@ -410,6 +456,11 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 					assert.Equal(t, req["model_mapping"], ch.GetModelMapping())
 					assert.Equal(t, key.Policy.Name, ch.Name)
 					assert.Equal(t, i == 2, ch.GetSetting().Proxy != "")
+					if ch.Id == b.Id {
+						assert.True(t, ch.GetSetting().ThinkingToContent)
+						assert.Equal(t, "preserve", ch.GetTag())
+						assert.Equal(t, b.HeaderOverride, ch.HeaderOverride)
+					}
 				}
 				for _, keyword := range []string{"Shared", "renamed"} {
 					var result struct {
@@ -427,7 +478,17 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 					assert.Equal(t, 3, result.Data.Items[0].ChannelInfo.MultiKeySize)
 				}
 				assert.Error(t, (&model.Channel{Id: a.Id}).Delete())
+				require.True(t, model.UpdateChannelStatus(b.Id, b.Key, common.ChannelStatusAutoDisabled, "restore after split"))
+				manage(t, gin.H{"action": "pause_keys"}, true)
 				manage(t, gin.H{"action": "split_keys"}, true)
+				recovered, err := model.GetChannelById(b.Id, false)
+				require.NoError(t, err)
+				assert.Equal(t, common.ChannelStatusAutoDisabled, recovered.Status)
+				assert.Equal(t, "restore after split", recovered.GetOtherInfo()["status_reason"])
+				assert.NotContains(t, recovered.GetOtherInfo(), "paused_recovery")
+				wasActive, err := model.GetChannelById(a.Id, false)
+				require.NoError(t, err)
+				assert.Equal(t, common.ChannelStatusManuallyDisabled, wasActive.Status)
 				modelManagementRequest(t, GetAllChannels, "GET", "/api/channel/?key_view=true", nil, &listing)
 				assert.Equal(t, 3, listing.Data.Total)
 			})
@@ -452,6 +513,17 @@ func TestAppendSingleNativeChannelKey(t *testing.T) {
 	assert.Equal(t, []string{"one", "two", "abc-synthetic-key-three"}, saved.GetKeys())
 	assert.Equal(t, "third", saved.KeyPolicy(2).Name)
 	assert.Equal(t, 2, saved.ChannelInfo.MultiKeyStatusList[0])
+	_, err = model.UpdateChannelLocked(ch.Id, func(stored *model.Channel) error {
+		stored.ChannelInfo.MultiKeyStatusList[1] = common.ChannelStatusSevereDisabled
+		return nil
+	})
+	require.NoError(t, err)
+	modelManagementRequest(t, ManageMultiKeys, "POST", "/api/channel/multi_key/manage", gin.H{"channel_id": ch.Id, "action": "enable_all_keys"}, &response)
+	require.True(t, response.Success)
+	saved, err = model.GetChannelById(ch.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, common.ChannelStatusSevereDisabled, saved.ChannelInfo.MultiKeyStatusList[1])
+	assert.NotContains(t, saved.ChannelInfo.MultiKeyStatusList, 0)
 }
 
 func TestMultiKeyConnectionUsesExactKeyAndProxy(t *testing.T) {

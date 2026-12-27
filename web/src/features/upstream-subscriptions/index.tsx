@@ -126,6 +126,9 @@ export function UpstreamSubscriptions(props: {
         typeof value === 'string' ? value.trim().toLocaleLowerCase() : ''
       return (
         row.original.name.toLocaleLowerCase().includes(search) ||
+        (row.original.channel?.multi_key_name ?? '')
+          .toLocaleLowerCase()
+          .includes(search) ||
         (row.original.account ?? '').toLocaleLowerCase().includes(search)
       )
     },

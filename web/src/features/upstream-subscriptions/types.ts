@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { z } from 'zod'
 
 export const subscriptionChannelSchema = z.object({
+  multi_key_name: z.string().optional(),
   id: z.number().int().positive(),
   name: z.string(),
   priority: z.number().int(),

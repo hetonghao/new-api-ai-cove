@@ -47,6 +47,10 @@ func testSelectedChannelKey(c *gin.Context, req MultiKeyManageRequest) {
 		common.ApiErrorT(c, "This channel is not in multi-key mode")
 		return
 	}
+	if ch.Status == common.ChannelStatusSevereDisabled {
+		common.ApiErrorT(c, "Quarantined")
+		return
+	}
 	user, err := resolveChannelTestUserID(c)
 	if err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
@@ -71,14 +75,18 @@ func testSelectedChannelKey(c *gin.Context, req MultiKeyManageRequest) {
 	common.ApiSuccess(c, gin.H{"response_time": ms})
 }
 
+func validSingleChannelKey(channelType int, key, previous string) bool {
+	return key != "" && len(key) <= 64<<10 && !strings.ContainsAny(key, "\r\n") && !strings.HasPrefix(key, "[") && service.CheckSubmittedPluginCredentials(channelType, "", key, previous) == nil
+}
+
 func appendChannelKey(c *gin.Context, channel *model.Channel, req MultiKeyManageRequest) {
 	key, name := strings.TrimSpace(req.Key), strings.TrimSpace(req.Name)
-	if key == "" || len(key) > 64<<10 || strings.ContainsAny(key, "\r\n") || strings.HasPrefix(key, "[") || utf8.RuneCountInString(name) > 64 || (channel.Type != constant.ChannelTypeAdvancedCustom && channel.Type != constant.ChannelTypeOpenAI) {
+	if utf8.RuneCountInString(name) > 64 || (channel.Type != constant.ChannelTypeAdvancedCustom && channel.Type != constant.ChannelTypeOpenAI) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if err := service.CheckSubmittedPluginCredentials(channel.Type, "", key, ""); err != nil {
-		common.ApiErrorT(c, "Invalid parameters")
+	if !validSingleChannelKey(channel.Type, key, "") {
+		common.ApiErrorT(c, "Invalid or duplicate key")
 		return
 	}
 	var err error
@@ -145,7 +153,7 @@ func listMultiKeyChannels(c *gin.Context, order model.ChannelSortOptions, status
 		query = query.Where("type = ?", kind)
 	}
 	var rows []*model.Channel
-	if err := order.Apply(query).Limit(page.GetPageSize()).Offset(page.GetStartIdx()).Omit("key").Find(&rows).Error; err != nil {
+	if err := order.ApplyKeyView(query).Limit(page.GetPageSize()).Offset(page.GetStartIdx()).Omit("key").Find(&rows).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -255,7 +263,7 @@ func changeStoredKey(parentID int, req MultiKeyManageRequest) error {
 			case req.Action == "update_key_policy" && req.Policy != nil:
 				if req.Key != "" {
 					key := strings.TrimSpace(req.Key)
-					if key == "" || len(key) > 64<<10 || strings.ContainsAny(key, "\n\r") || strings.HasPrefix(key, "[") || service.CheckSubmittedPluginCredentials(ch.Type, "", key, ch.Key) != nil {
+					if !validSingleChannelKey(ch.Type, key, ch.Key) {
 						return common.NewMessage("Invalid parameters")
 					}
 					ch.Key = key

@@ -23,11 +23,12 @@ var ErrSubscriptionChannelUnavailable = errors.New("Selected channel was not fou
 var ErrSubscriptionAccountTooLong = errors.New("Subscription account must be at most 128 characters")
 
 type UpstreamSubscriptionChannel struct {
-	ID       int    `json:"id"`
-	Name     string `json:"name"`
-	Priority int64  `json:"priority"`
-	Weight   uint   `json:"weight"`
-	Status   int    `json:"-"`
+	MultiKeyName string `json:"multi_key_name,omitempty"`
+	ID           int    `json:"id"`
+	Name         string `json:"name"`
+	Priority     int64  `json:"priority"`
+	Weight       uint   `json:"weight"`
+	Status       int    `json:"-"`
 }
 
 type SubscriptionQuotaWindow struct {
@@ -208,7 +209,7 @@ func ListUpstreamSubscriptions() ([]UpstreamSubscription, error) {
 	}
 	if len(ids) > 0 {
 		channels := make([]UpstreamSubscriptionChannel, 0)
-		if err := DB.Model(&Channel{}).Select("id", "name", "priority", "weight", "status").Where("id IN ?", ids).Find(&channels).Error; err != nil {
+		if err := DB.Model(&Channel{}).Select("id", "name", "multi_key_name", "priority", "weight", "status").Where("id IN ?", ids).Find(&channels).Error; err != nil {
 			return nil, err
 		}
 		byID := make(map[int]*UpstreamSubscriptionChannel, len(channels))
@@ -224,13 +225,13 @@ func ListUpstreamSubscriptions() ([]UpstreamSubscription, error) {
 
 func ListUpstreamSubscriptionChannels() ([]UpstreamSubscriptionChannel, error) {
 	channels := make([]UpstreamSubscriptionChannel, 0)
-	err := DB.Model(&Channel{}).Select("id", "name", "priority", "weight").Order("name").Order("id").Find(&channels).Error
+	err := DB.Model(&Channel{}).Select("id", "name", "multi_key_name", "priority", "weight").Order("name").Order("id").Find(&channels).Error
 	return channels, err
 }
 
 func GetUpstreamSubscriptionChannel(tx *gorm.DB, id int) (*UpstreamSubscriptionChannel, error) {
 	var channel UpstreamSubscriptionChannel
-	err := tx.Model(&Channel{}).Select("id", "name", "priority", "weight").Where("id = ?", id).Take(&channel).Error
+	err := tx.Model(&Channel{}).Select("id", "name", "multi_key_name", "priority", "weight").Where("id = ?", id).Take(&channel).Error
 	return &channel, err
 }
 

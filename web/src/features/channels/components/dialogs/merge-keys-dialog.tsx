@@ -21,24 +21,22 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel, FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { manageMultiKeys } from '../../api'
-import { channelsQueryKeys } from '../../lib'
+import {
+  channelsQueryKeys,
+  mergeKeysSchema,
+  type MergeKeysValues,
+} from '../../lib'
 import type { Channel } from '../../types'
-
-const mergeSchema = z.object({
-  name: z.string().trim().min(1).max(128),
-  source: z.string().min(1),
-})
 
 export function MergeKeysDialog(props: {
   channels: Channel[]
@@ -47,14 +45,16 @@ export function MergeKeysDialog(props: {
 }) {
   const { t } = useTranslation()
   const client = useQueryClient()
-  const form = useForm<z.infer<typeof mergeSchema>>({
+  const form = useForm<MergeKeysValues>({
     mode: 'onChange',
-    resolver: zodResolver(mergeSchema),
+    resolver: zodResolver(mergeKeysSchema),
     defaultValues: { name: '', source: '' },
   })
+  const name = form.watch('name')
+  const needsSource = Boolean(name.trim()) && !form.watch('source')
   const merge = useMutation({
     retry: false,
-    mutationFn: async (values: z.infer<typeof mergeSchema>) =>
+    mutationFn: async (values: MergeKeysValues) =>
       requireServerSuccess(
         await manageMultiKeys({
           channel_id: Number(values.source),
@@ -111,8 +111,17 @@ export function MergeKeysDialog(props: {
           <Input
             id='multi-key-name'
             maxLength={128}
+            aria-invalid={!!form.formState.errors.name}
+            aria-describedby={
+              form.formState.errors.name ? 'merge-name-error' : undefined
+            }
             {...form.register('name')}
           />
+          {form.formState.errors.name && (
+            <FieldError id='merge-name-error'>
+              {t('Name is required')}
+            </FieldError>
+          )}
         </Field>
         <Controller
           control={form.control}
@@ -120,6 +129,8 @@ export function MergeKeysDialog(props: {
           render={({ field }) => (
             <RadioGroup
               aria-label={t('Model source')}
+              aria-invalid={needsSource}
+              aria-describedby={needsSource ? 'merge-source-error' : undefined}
               value={field.value}
               onValueChange={field.onChange}
             >
@@ -155,6 +166,11 @@ export function MergeKeysDialog(props: {
             </RadioGroup>
           )}
         />
+        {needsSource && (
+          <FieldError id='merge-source-error'>
+            {t('Select a channel')}
+          </FieldError>
+        )}
       </form>
     </Dialog>
   )

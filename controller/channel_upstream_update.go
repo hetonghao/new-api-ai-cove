@@ -376,6 +376,13 @@ func sendFetchModelsRequest(method string, requestURL string, channel *model.Cha
 }
 
 func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
+	if channel.KeyParentID > 0 && channel.Status != common.ChannelStatusEnabled {
+		var enabled model.Channel
+		if err := model.DB.Where("key_parent_id = ? AND status = ?", channel.KeyParentID, common.ChannelStatusEnabled).Order("id").First(&enabled).Error; err != nil {
+			return nil, err
+		}
+		channel = &enabled
+	}
 	if channel.Type == constant.ChannelTypeTaskPlugin {
 		plugin, ok := jsplugin.DefaultRegistry.Get(channel.GetSetting().TaskPluginKey)
 		if !ok {
@@ -581,7 +588,14 @@ func sendChannelRequest(channel *model.Channel, request *http.Request) (*http.Re
 	return client.Do(request)
 }
 
-func updateChannelUpstreamModelSettings(channel *model.Channel, settings dto.ChannelOtherSettings, updateModels bool) error {
+func updateChannelUpstreamModelSettings(channel *model.Channel, originalModels string, settings dto.ChannelOtherSettings, updateModels bool) error {
+	if channel.KeyParentID > 0 {
+		if err := model.SaveMultiKeyDiscovery(channel, originalModels, settings, updateModels); err != nil {
+			return err
+		}
+		channel.SetOtherSettings(settings)
+		return nil
+	}
 	channel.SetOtherSettings(settings)
 	updates := map[string]any{
 		"settings": channel.OtherSettings,
@@ -589,13 +603,7 @@ func updateChannelUpstreamModelSettings(channel *model.Channel, settings dto.Cha
 	if updateModels {
 		updates["models"] = channel.Models
 	}
-	if channel.KeyParentID > 0 {
-		if channel.KeyParentID != channel.Id {
-			return common.NewMessage("Edit shared settings on the multi-key channel")
-		}
-		return model.UpdateMultiKeyChannel(channel.Id, channel, updates)
-	}
-	return model.DB.Model(&model.Channel{}).Where("id = ?", channel.Id).Updates(updates).Error
+	return model.DB.Model(&model.Channel{}).Where("id = ? AND key_parent_id = 0", channel.Id).Updates(updates).Error
 }
 
 func checkAndPersistChannelUpstreamModelUpdates(
@@ -613,10 +621,11 @@ func checkAndPersistChannelUpstreamModelUpdates(
 		}
 	}
 
+	originalModels := channel.Models
 	pendingAddModels, pendingRemoveModels, fetchErr := collectPendingUpstreamModelChanges(channel, *settings)
 	settings.UpstreamModelUpdateLastCheckTime = now
 	if fetchErr != nil {
-		if err = updateChannelUpstreamModelSettings(channel, *settings, false); err != nil {
+		if err = updateChannelUpstreamModelSettings(channel, originalModels, *settings, false); err != nil {
 			return false, 0, err
 		}
 		return false, 0, fetchErr
@@ -636,10 +645,10 @@ func checkAndPersistChannelUpstreamModelUpdates(
 	}
 	settings.UpstreamModelUpdateLastRemovedModels = pendingRemoveModels
 
-	if err = updateChannelUpstreamModelSettings(channel, *settings, modelsChanged); err != nil {
+	if err = updateChannelUpstreamModelSettings(channel, originalModels, *settings, modelsChanged); err != nil {
 		return false, autoAdded, err
 	}
-	if modelsChanged {
+	if modelsChanged && channel.KeyParentID == 0 {
 		err = channel.UpdateAbilities(nil)
 		model.BumpSyncTopic(model.SyncTopicChannels)
 		if err != nil {
@@ -809,7 +818,7 @@ func runChannelUpstreamModelUpdateTaskOnce(ctx context.Context, force bool, allo
 	// Count the enabled channels up front so progress can be reported as a
 	// percentage; a count error is non-fatal (progress just won't show a %).
 	var totalChannels int64
-	if err := model.DB.Model(&model.Channel{}).Where("status = ?", common.ChannelStatusEnabled).Count(&totalChannels).Error; err != nil {
+	if err := model.ChannelKeyViewQuery("", "", "", common.ChannelStatusEnabled).Count(&totalChannels).Error; err != nil {
 		totalChannels = 0
 	}
 	processed := 0
@@ -820,17 +829,7 @@ scanLoop:
 		if ctx != nil && ctx.Err() != nil {
 			break
 		}
-		var channels []*model.Channel
-		query := model.DB.
-			Select(channelUpstreamModelUpdateSelectFields).
-			Where("key_parent_id = 0 OR key_parent_id = id").
-			Where("status = ?", common.ChannelStatusEnabled).
-			Order("id asc").
-			Limit(channelUpstreamModelUpdateTaskBatchSize)
-		if lastID > 0 {
-			query = query.Where("id > ?", lastID)
-		}
-		err := query.Find(&channels).Error
+		channels, err := findEnabledChannelsAfterID(lastID, channelUpstreamModelUpdateTaskBatchSize)
 		if err != nil {
 			common.SysLog(common.LogText("upstream model update task query failed: %v", err))
 			break
@@ -1083,6 +1082,7 @@ func applyChannelUpstreamModelUpdates(
 	removeModels := intersectModelNames(removeModelsInput, pendingRemoveModels)
 	removeModels = subtractModelNames(removeModels, addModels)
 
+	originalModels := channel.Models
 	originModels := normalizeModelNames(channel.GetModels())
 	nextModels := applySelectedModelChanges(originModels, addModels, removeModels)
 	modelsChanged = !slices.Equal(originModels, nextModels)
@@ -1100,11 +1100,11 @@ func applyChannelUpstreamModelUpdates(
 	settings.UpstreamModelUpdateLastRemovedModels = remainingRemoveModels
 	settings.UpstreamModelUpdateLastCheckTime = common.GetTimestamp()
 
-	if err := updateChannelUpstreamModelSettings(channel, settings, modelsChanged); err != nil {
+	if err := updateChannelUpstreamModelSettings(channel, originalModels, settings, modelsChanged); err != nil {
 		return nil, nil, nil, nil, false, err
 	}
 
-	if modelsChanged {
+	if modelsChanged && channel.KeyParentID == 0 {
 		err := channel.UpdateAbilities(nil)
 		model.BumpSyncTopic(model.SyncTopicChannels)
 		if err != nil {
@@ -1120,10 +1120,8 @@ func collectPendingApplyUpstreamModelChanges(settings dto.ChannelOtherSettings) 
 
 func findEnabledChannelsAfterID(lastID int, batchSize int) ([]*model.Channel, error) {
 	var channels []*model.Channel
-	query := model.DB.
+	query := model.ChannelKeyViewQuery("", "", "", common.ChannelStatusEnabled).
 		Select(channelUpstreamModelUpdateSelectFields).
-		Where("key_parent_id = 0 OR key_parent_id = id").
-		Where("status = ?", common.ChannelStatusEnabled).
 		Order("id asc").
 		Limit(batchSize)
 	if lastID > 0 {

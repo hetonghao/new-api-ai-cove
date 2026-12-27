@@ -188,6 +188,16 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         onDelete={merged ? undefined : () => setDeleteConfirmOpen(true)}
         canDelete={canEditSensitive}
       >
+        {merged && !child && modelFetchable && (
+          <DropdownMenuItem
+            onClick={() => upstream.detectChannelUpdates(channel)}
+          >
+            {t('Upstream Updates')}
+            <DropdownMenuShortcut>
+              <RefreshCw size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
         {!merged && (
           <>
             {/* Query Balance */}

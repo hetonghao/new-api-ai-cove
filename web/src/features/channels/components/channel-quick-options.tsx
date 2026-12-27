@@ -39,6 +39,7 @@ import { supportsResponsesWebSocket } from '../lib/responses-websocket'
 import type { PassthroughKind } from './dialogs/passthrough-warning-dialog'
 
 type ChannelQuickOptionsProps = {
+  perKeyAutoBan?: boolean
   channelType: number
   /** Overrides the channel type rule, e.g. for a plugin with relay routes. */
   modelFetchable?: boolean
@@ -153,18 +154,20 @@ export function ChannelQuickOptions(props: ChannelQuickOptionsProps) {
       disabled: sensitiveDisabled || headerPassthroughState === 'invalid',
     })
   }
-  options.push({
-    key: 'auto-ban',
-    label: t('Auto-disable channel'),
-    description: <ChannelHealthSource autoBan={(autoBan ?? 1) === 1} />,
-    checked: (autoBan ?? 1) === 1,
-    onCheckedChange: (value) =>
-      form.setValue('auto_ban', value ? 1 : 0, {
-        shouldDirty: true,
-        shouldValidate: true,
-      }),
-    disabled: props.disabled,
-  })
+  if (!props.perKeyAutoBan) {
+    options.push({
+      key: 'auto-ban',
+      label: t('Auto-disable channel'),
+      description: <ChannelHealthSource autoBan={(autoBan ?? 1) === 1} />,
+      checked: (autoBan ?? 1) === 1,
+      onCheckedChange: (value) =>
+        form.setValue('auto_ban', value ? 1 : 0, {
+          shouldDirty: true,
+          shouldValidate: true,
+        }),
+      disabled: props.disabled,
+    })
+  }
   if (props.modelFetchable ?? MODEL_FETCHABLE_TYPES.has(props.channelType)) {
     options.push({
       key: 'model-check',

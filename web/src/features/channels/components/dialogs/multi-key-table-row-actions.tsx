@@ -25,7 +25,8 @@ import { useMediaQuery } from '@/hooks'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
-import { manageMultiKeys } from '../../api'
+import { testChannel } from '../../api'
+import { MULTI_KEY_STATUS } from '../../constants'
 import { channelsQueryKeys } from '../../lib'
 import type { KeyStatus, MultiKeyConfirmAction } from '../../types'
 import { ChannelRowControls } from '../channel-row-controls'
@@ -38,7 +39,7 @@ export function MultiKeyTableRowActions(props: {
   canEdit: boolean
   merged: boolean
   onEdit: () => void
-  onTested: () => void
+  onTested: (milliseconds?: number) => void
   onAction: (action: MultiKeyConfirmAction) => void
 }) {
   const { t } = useTranslation()
@@ -46,28 +47,29 @@ export function MultiKeyTableRowActions(props: {
   const [detailed, setDetailed] = useState(false)
   const card = useMediaQuery('(max-width: 767px)')
   const item = props.item
-  const enabled = item.status === 1
+  const enabled = item.status === MULTI_KEY_STATUS.ENABLED
+  const quarantined = item.status === MULTI_KEY_STATUS.QUARANTINED
   const target = item.key_ref
     ? { key_ref: item.key_ref, key_index: item.index }
     : undefined
   const test = useMutation({
     retry: false,
-    mutationFn: async () =>
-      requireServerSuccess(
-        await manageMultiKeys({
-          action: 'test_key',
-          channel_id: props.channelId,
-          ...target,
-        })
-      ),
-    onSuccess: () => {
+    mutationFn: async () => {
+      if (!target) {
+        throw new Error(t('The channel key changed. Reload the list.'))
+      }
+      return requireServerSuccess(
+        await testChannel(props.channelId, undefined, target)
+      )
+    },
+    onSuccess: (result) => {
       toast.success(t('Connection successful'))
       void client.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
-      props.onTested()
+      props.onTested(result.data?.response_time)
     },
     onError: (error) => handleServerError(error, t('Channel test failed')),
   })
-  const canTest = props.canTest && target
+  const canTest = props.canTest && target && !quarantined
   return (
     <div className='flex justify-end'>
       <ChannelRowControls
@@ -78,19 +80,22 @@ export function MultiKeyTableRowActions(props: {
         testing={test.isPending}
         onTest={canTest ? () => setDetailed(true) : undefined}
         onEdit={
-          props.canEdit && item.policy && item.key_ref
+          props.canEdit && item.policy && item.key_ref && !quarantined
             ? props.onEdit
             : undefined
         }
-        onToggle={() =>
-          props.onAction({
-            type: enabled ? 'disable' : 'enable',
-            keyIndex: item.index,
-          })
+        onToggle={
+          quarantined
+            ? undefined
+            : () =>
+                props.onAction({
+                  type: enabled ? 'disable' : 'enable',
+                  keyIndex: item.index,
+                })
         }
         canDelete={props.canEdit}
         onDelete={
-          props.merged
+          props.merged || quarantined
             ? undefined
             : () => props.onAction({ type: 'delete', keyIndex: item.index })
         }
