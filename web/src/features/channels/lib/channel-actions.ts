@@ -21,11 +21,15 @@ import i18next from 'i18next'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
-import { getServerMessage } from '@/lib/server-error-message'
+import {
+  getServerMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
 import {
   copyChannel,
   deleteChannel,
+  getChannel,
   testChannel,
   updateChannel,
   updateChannelStatus,
@@ -209,36 +213,48 @@ export async function handleDeleteChannel(
   }
 }
 
-/**
- * Update a specific channel field (e.g., priority, weight)
- */
+export function invalidateCodingPlanQueries(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['upstream-subscriptions'] })
+  void queryClient.invalidateQueries({
+    queryKey: ['upstream-subscription-channels'],
+  })
+  void queryClient.invalidateQueries({ queryKey: ['coding-plan-schedule'] })
+}
+
 export async function handleUpdateChannelField(
   id: number,
-  fieldName: string,
+  fieldName: 'priority' | 'weight',
   value: number,
-  queryClient?: QueryClient,
-  onSuccess?: () => void
+  queryClient: QueryClient,
+  merged = false
 ): Promise<void> {
-  try {
-    const response = await updateChannel(id, { [fieldName]: value })
-    if (response.success) {
-      // Show success toast with field name
-      const fieldLabel =
-        fieldName.charAt(0).toUpperCase() + fieldName.slice(1).toLowerCase()
-      toast.success(
-        i18next.t('{{field}} updated to {{value}}', {
-          field: fieldLabel,
-          value,
-        })
-      )
-      queryClient?.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
-      onSuccess?.()
-    } else {
-      handleServerError(response, i18next.t(ERROR_MESSAGES.UPDATE_FAILED))
+  let revision: string | undefined
+  if (merged) {
+    const detail = requireServerSuccess(await getChannel(id))
+    if (detail.data?.key_parent_id !== id || !detail.key_revision) {
+      throw new Error(i18next.t('The channel key changed. Reload the list.'))
     }
-  } catch (error) {
-    handleServerError(error, i18next.t(ERROR_MESSAGES.UPDATE_FAILED))
+    revision = detail.key_revision
   }
+  requireServerSuccess(
+    await updateChannel(
+      id,
+      { [fieldName]: value, ...(revision && { key_revision: revision }) },
+      merged
+    )
+  )
+  const fieldLabel =
+    fieldName === 'priority' ? i18next.t('Priority') : i18next.t('Weight')
+  toast.success(
+    i18next.t('{{field}} updated to {{value}}', { field: fieldLabel, value })
+  )
+  if (merged) {
+    void queryClient.invalidateQueries({
+      queryKey: channelsQueryKeys.detail(id),
+    })
+    invalidateCodingPlanQueries(queryClient)
+  }
+  await queryClient.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
 }
 
 /**

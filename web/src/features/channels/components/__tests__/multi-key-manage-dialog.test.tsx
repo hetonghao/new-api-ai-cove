@@ -77,11 +77,12 @@ function keyStatusResponse(keys: KeyStatus[]) {
   }
 }
 
-function OpenDialog(props: { channel: Channel }) {
-  const { setCurrentRow } = useChannels()
+function OpenDialog(props: { channel: Channel; hideSensitive?: boolean }) {
+  const { setCurrentRow, setSensitiveVisible } = useChannels()
   useEffect(() => {
     setCurrentRow(props.channel)
-  }, [props.channel, setCurrentRow])
+    if (props.hideSensitive) setSensitiveVisible(false)
+  }, [props.channel, props.hideSensitive, setCurrentRow, setSensitiveVisible])
   return <MultiKeyManageDialog open onOpenChange={() => {}} />
 }
 
@@ -737,13 +738,16 @@ test('merged keys keep the original subscription target and show the Coding Plan
   ).toHaveTextContent('OpenDesign Go')
 })
 
-test('a merged key keeps its zero manual weight while changing its proxy', async () => {
+const savedProxy = 'socks5://proxy.example.test:1080'
+
+function renderMergedKeyEditor(hideSensitive = false) {
   useAuthStore
     .getState()
     .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
   const item = {
     index: 0,
     channel_id: 73,
+    has_proxy: true,
     key_ref: 'identity',
     status: 1,
     policy: {
@@ -758,11 +762,24 @@ test('a merged key keeps its zero manual weight while changing its proxy', async
     .mockResolvedValueOnce(keyStatusResponse([item]))
     .mockResolvedValueOnce({ data: { success: true } })
     .mockResolvedValue(keyStatusResponse([item]))
-  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data:
+        url === '/api/channel/73'
+          ? {
+              id: 73,
+              key_parent_id: 7,
+              setting: JSON.stringify({ proxy: savedProxy }),
+            }
+          : [],
+    },
+  }))
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ChannelsProvider>
         <OpenDialog
+          hideSensitive={hideSensitive}
           channel={channelSchema.parse({
             ...multiKeyChannel,
             type: 58,
@@ -772,12 +789,19 @@ test('a merged key keeps its zero manual weight while changing its proxy', async
       </ChannelsProvider>
     </QueryClientProvider>
   )
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Edit' }))
-  await user.type(
-    screen.getByLabelText('Proxy Address'),
-    'http://127.0.0.1:8765'
-  )
+  return { get, post, item, user: userEvent.setup() }
+}
+
+test('a merged key loads its own proxy only on edit and keeps zero manual weight when replacing it', async () => {
+  const { get, post, item, user } = renderMergedKeyEditor()
+  const edit = await screen.findByRole('button', { name: 'Edit' })
+  expect(get).not.toHaveBeenCalledWith('/api/channel/73')
+  await user.click(edit)
+  const input = await screen.findByRole('textbox', { name: 'Proxy Address' })
+  await waitFor(() => expect(input).toHaveValue(savedProxy))
+  expect(screen.getByLabelText('API Key')).toHaveValue('')
+  await user.clear(input)
+  await user.type(input, 'http://127.0.0.1:8765')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(post).toHaveBeenCalledWith(
     '/api/channel/multi_key/manage',
@@ -787,6 +811,57 @@ test('a merged key keeps its zero manual weight while changing its proxy', async
       key_ref: 'identity',
       proxy: 'http://127.0.0.1:8765',
     }),
+    expect.anything()
+  )
+})
+
+test('cancelling proxy removal restores the configured address and a name edit leaves it untouched', async () => {
+  const { post, user, item } = renderMergedKeyEditor()
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const input = await screen.findByDisplayValue(savedProxy)
+  const remove = screen.getByRole('switch', { name: 'Remove current proxy' })
+  await user.click(remove)
+  expect(input).toBeDisabled()
+  await user.click(remove)
+  expect(input).toHaveValue(savedProxy)
+  await user.type(screen.getByLabelText('Name'), ' B')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    {
+      action: 'update_key_policy',
+      channel_id: 7,
+      key_index: 0,
+      key_ref: item.key_ref,
+      policy: { ...item.policy, name: 'Primary B' },
+    },
+    expect.anything()
+  )
+})
+
+test('hiding sensitive information keeps the stored proxy out of the editor and avoids requesting it', async () => {
+  const { get, user } = renderMergedKeyEditor(true)
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const proxy = screen.getByRole('textbox', { name: 'Proxy Address' })
+  expect(proxy).toBeDisabled()
+  expect(proxy).toHaveValue('')
+  expect(get.mock.calls.map(([url]) => url)).not.toContain('/api/channel/73')
+})
+
+test('a failed proxy read is distinguishable from direct access and can be retried before removal', async () => {
+  const { get, post, user } = renderMergedKeyEditor()
+  const edit = await screen.findByRole('button', { name: 'Edit' })
+  get.mockResolvedValueOnce({ data: { success: false } })
+  await user.click(edit)
+  expect(await screen.findByText('Failed to load channel')).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Proxy Address' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByDisplayValue(savedProxy)).toBeEnabled()
+  await user.click(screen.getByRole('switch', { name: 'Remove current proxy' }))
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(post).toHaveBeenCalledWith(
+    '/api/channel/multi_key/manage',
+    expect.objectContaining({ action: 'update_key_policy', proxy: '' }),
     expect.anything()
   )
 })
@@ -876,6 +951,10 @@ test('a blank Coding Plan account keeps its icon when new quota windows arrive',
   })
   expect(button).toHaveAccessibleName('Edit subscription')
   expect(button).not.toHaveTextContent('OpenCode Go')
+  expect(button.querySelector('svg')).toHaveClass(
+    'text-black',
+    'dark:text-white'
+  )
   expect(screen.queryByText('OpenCode Go')).toBeNull()
   expect(screen.queryByText('Internal channel')).toBeNull()
   expect(screen.queryByRole('progressbar')).toBeNull()

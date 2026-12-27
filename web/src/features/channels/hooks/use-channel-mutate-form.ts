@@ -96,14 +96,8 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
           const changed = Object.fromEntries(
             Object.entries(payload).filter(
               ([key, value]) =>
-                ![
-                  'key',
-                  'priority',
-                  'weight',
-                  'auto_ban',
-                  'remark',
-                  'type',
-                ].includes(key) && value !== before[key as keyof Channel]
+                !['key', 'auto_ban', 'remark', 'type'].includes(key) &&
+                value !== before[key as keyof Channel]
             )
           )
           const response = await updateChannel(

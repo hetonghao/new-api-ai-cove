@@ -17,7 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
+import {
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
 import {
   render,
   renderHook,
@@ -36,6 +40,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useChannelMutateForm } from '../../hooks/use-channel-mutate-form'
 import { transformChannelToFormDefaults } from '../../lib/channel-form'
 import { channelSchema, type Channel } from '../../types'
+import { useChannelsColumns } from '../channels-columns'
 import { ChannelsProvider, useChannels } from '../channels-provider'
 import { DataTableBulkActions } from '../data-table-bulk-actions'
 import { DataTableRowActions } from '../data-table-row-actions'
@@ -141,6 +146,8 @@ test('channels on different upstreams cannot be merged', () => {
 function MergedRow() {
   const ch = {
     ...original,
+    priority: 22,
+    weight: 1,
     key_parent_id: 73,
     multi_key_name: 'Whales',
     channel_info: {
@@ -150,13 +157,24 @@ function MergedRow() {
     },
   }
   const table = useReactTable<Channel>({
-    columns: [],
+    columns: useChannelsColumns({ enableSelection: false }),
     data: [ch],
     getCoreRowModel: getCoreRowModel(),
   })
   const { currentRow, open } = useChannels()
   return (
     <>
+      {table
+        .getCoreRowModel()
+        .rows[0].getAllCells()
+        .filter(
+          (cell) => cell.column.id === 'priority' || cell.column.id === 'weight'
+        )
+        .map((cell) => (
+          <div key={cell.id}>
+            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+          </div>
+        ))}
       <DataTableRowActions row={table.getCoreRowModel().rows[0]} />
       <output>
         {open} {currentRow?.name}
@@ -164,6 +182,76 @@ function MergedRow() {
     </>
   )
 }
+
+test('the merged row updates just the chosen field for all keys with the current revision', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      key_revision: 'current',
+      data: { id: 73, key_parent_id: 73 },
+    },
+  })
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <MergedRow />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const priority = screen.getByRole('group', { name: 'Priority' })
+  await user.click(within(priority).getByRole('button', { name: 'Increment' }))
+  await user.tab()
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/channel/?key_view=true',
+      { id: 73, priority: 23, key_revision: 'current' },
+      expect.anything()
+    )
+  )
+  const weight = screen.getByRole('group', { name: 'Weight' })
+  await user.click(within(weight).getByRole('button', { name: 'Decrement' }))
+  await user.tab()
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/channel/?key_view=true',
+      { id: 73, weight: 0, key_revision: 'current' },
+      expect.anything()
+    )
+  )
+})
+
+test('a merged row that has been split restores its displayed priority and never edits just the former parent', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { id: 73 } },
+  })
+  const put = vi.spyOn(api, 'put')
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <MergedRow />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  const priority = screen.getByRole('group', { name: 'Priority' })
+  await user.click(within(priority).getByRole('button', { name: 'Increment' }))
+  expect(screen.getByRole('button', { name: 'Priority: 23' })).toBeVisible()
+  await user.tab()
+  expect(
+    await screen.findByRole('button', { name: 'Priority: 22' })
+  ).toBeVisible()
+  expect(put).not.toHaveBeenCalled()
+})
 
 test('the merged row opens the same key manager and pauses the channel without disabling every key separately', async () => {
   useAuthStore
@@ -192,44 +280,52 @@ test('the merged row opens the same key manager and pauses the channel without d
   )
 })
 
-test('renaming a merged channel only submits the changed name and the loaded revision', async () => {
-  useAuthStore
-    .getState()
-    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
-  const put = vi
-    .spyOn(api, 'put')
-    .mockResolvedValue({ data: { success: true } })
-  const channel = { ...original, key_parent_id: original.id }
-  const form = transformChannelToFormDefaults(channel)
-  const client = new QueryClient()
-  const { result } = renderHook(
-    () =>
-      useChannelMutateForm({
-        isEditing: true,
-        isMultiKeyChannel: false,
-        currentRow: channel,
-        onSuccess: vi.fn(),
-        initialShared: () => ({
-          snapshot: JSON.stringify(form),
-          revision: 'revision-at-open',
-        }),
-      }),
-    {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+test.each([{ name: 'New shared name' }, { priority: 44 }, { weight: 0 }])(
+  'the merged channel form submits only %j and the loaded revision',
+  async (change) => {
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const channel = {
+      ...original,
+      key_parent_id: original.id,
+      priority: 22,
+      weight: 5,
     }
-  )
-  await act(async () => {
-    await result.current.mutateAsync({ ...form, name: 'New shared name' })
-  })
-  expect(put).toHaveBeenCalledWith(
-    '/api/channel/?key_view=true',
-    {
-      id: channel.id,
-      name: 'New shared name',
-      key_revision: 'revision-at-open',
-    },
-    expect.anything()
-  )
-})
+    const form = transformChannelToFormDefaults(channel)
+    const client = new QueryClient()
+    const { result } = renderHook(
+      () =>
+        useChannelMutateForm({
+          isEditing: true,
+          isMultiKeyChannel: false,
+          currentRow: channel,
+          onSuccess: vi.fn(),
+          initialShared: () => ({
+            snapshot: JSON.stringify(form),
+            revision: 'revision-at-open',
+          }),
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    )
+    await act(async () => {
+      await result.current.mutateAsync({ ...form, ...change })
+    })
+    expect(put).toHaveBeenCalledWith(
+      '/api/channel/?key_view=true',
+      {
+        id: channel.id,
+        ...change,
+        key_revision: 'revision-at-open',
+      },
+      expect.anything()
+    )
+  }
+)

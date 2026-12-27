@@ -21,6 +21,7 @@ func ChannelKeyRevision(keys []*Channel) (string, []string) {
 		setting := ch.GetSetting()
 		setting.Proxy = ""
 		row := map[string]any{"base_url": ch.BaseURL, "models": ch.Models, "model_mapping": ch.ModelMapping, "group": ch.Group,
+			"priority": ch.GetPriority(), "weight": ch.GetWeight(),
 			"setting": setting, "settings": ch.OtherSettings, "header_override": ch.HeaderOverride, "param_override": ch.ParamOverride,
 			"openai_organization": ch.OpenAIOrganization, "tag": ch.Tag, "other": ch.Other, "status_code_mapping": ch.StatusCodeMapping, "test_model": ch.TestModel}
 		if len(rows) > 0 {
@@ -334,8 +335,8 @@ func applySharedSettingChanges[T dto.ChannelSettings | dto.ChannelOtherSettings]
 	return member
 }
 
-// Shared edits must never copy a credential, routing weight, proxy, status,
-// subscription or accounting field from one member to another.
+// Only explicitly edited routing fields apply to every key. Credentials,
+// proxies, status, subscriptions and accounting stay with their own channel.
 func UpdateMultiKeyChannel(parentID int, patch *Channel, fields map[string]any) error {
 	return changeChannelKeys(parentID, func(tx *gorm.DB, parent *Channel, keys []*Channel) error {
 		version, _ := ChannelKeyRevision(keys)
@@ -344,6 +345,19 @@ func UpdateMultiKeyChannel(parentID int, patch *Channel, fields map[string]any) 
 		}
 		if patch.Type != 0 && patch.Type != parent.Type || patch.Key != "" {
 			return common.NewMessage("Invalid parameters")
+		}
+		routing := make(map[string]any, 2)
+		if _, ok := fields["priority"]; ok {
+			if patch.Priority == nil || *patch.Priority < -999 || *patch.Priority > 10000 {
+				return common.NewMessage("Invalid parameters")
+			}
+			routing["priority"] = *patch.Priority
+		}
+		if _, ok := fields["weight"]; ok {
+			if patch.Weight == nil || *patch.Weight > 10000 {
+				return common.NewMessage("Invalid parameters")
+			}
+			routing["weight"] = *patch.Weight
 		}
 		if _, ok := fields["name"]; ok {
 			name := strings.TrimSpace(patch.Name)
@@ -407,7 +421,19 @@ func UpdateMultiKeyChannel(parentID int, patch *Channel, fields map[string]any) 
 				return err
 			}
 		}
-		return nil
+		if len(routing) == 0 {
+			return nil
+		}
+		// Shared model edits above can recreate abilities. Update both copies
+		// of the routing fields last, including disabled keys and zero weights.
+		ids := make([]int, len(keys))
+		for i, ch := range keys {
+			ids[i] = ch.Id
+		}
+		if err := tx.Model(&Channel{}).Where("id IN ?", ids).Updates(routing).Error; err != nil {
+			return err
+		}
+		return tx.Model(&Ability{}).Where("channel_id IN ?", ids).Updates(routing).Error
 	})
 }
 

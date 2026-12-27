@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /* eslint-disable react-refresh/only-export-components */
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
   AlertTriangle,
@@ -52,6 +52,11 @@ import {
 } from '@/features/devin-monitor/api'
 import { formatUSD } from '@/features/devin-monitor/components/devi-mon-settlement-format'
 import { toIntlLocale } from '@/i18n/languages'
+import {
+  ADMIN_PERMISSION_ACTIONS,
+  ADMIN_PERMISSION_RESOURCES,
+  hasPermission,
+} from '@/lib/admin-permissions'
 import {
   formatCurrencyFromUSD,
   formatQuotaWithCurrency,
@@ -201,19 +206,14 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
  * Priority cell component with inline editing
  */
 function PriorityCell({ channel }: { channel: Channel }) {
-  if (channel.key_parent_id && isMultiKeyChannel(channel)) {
-    return <span>{channel.priority ?? '–'}</span>
-  }
   if (isTagAggregateRow(channel)) {
     return <TagPriorityCell channel={channel} />
   }
-
   return (
     <ChannelFieldCell
-      channelId={channel.id}
-      value={channel.priority}
+      key={channel.key_parent_id}
+      channel={channel}
       field='priority'
-      min={-999}
     />
   )
 }
@@ -258,33 +258,68 @@ function TagPriorityCell({ channel }: { channel: TagRow }) {
 }
 
 function ChannelFieldCell({
-  channelId,
-  value,
+  channel,
   field,
-  min,
 }: {
-  channelId: number
-  value: number | null | undefined
+  channel: Channel
   field: 'priority' | 'weight'
-  min: number
 }) {
+  const { t } = useTranslation()
+  const channelId = channel.id
+  const merged = Boolean(channel.key_parent_id && isMultiKeyChannel(channel))
+  const user = useAuthStore((s) => s.auth.user)
   const queryClient = useQueryClient()
+  const [draft, setDraft] = useState<number>()
+  const { mutate, isPending } = useMutation({
+    scope: { id: `channel-keys:${channelId}` },
+    retry: false,
+    mutationFn: (value: number) =>
+      handleUpdateChannelField(channelId, field, value, queryClient, merged),
+    onError: (error) => {
+      handleServerError(error, t('Failed to update channel'))
+      if (merged) {
+        void queryClient.invalidateQueries({
+          queryKey: channelsQueryKeys.lists(),
+        })
+      }
+    },
+    onSettled: () => setDraft(undefined),
+  })
   const fieldUpdateScheduler = useMemo(
-    () =>
-      createChannelFieldUpdateScheduler((nextValue) => {
-        void handleUpdateChannelField(channelId, field, nextValue, queryClient)
-      }),
-    [channelId, field, queryClient]
+    () => createChannelFieldUpdateScheduler(mutate),
+    [mutate]
   )
 
   useEffect(() => () => fieldUpdateScheduler.flush(), [fieldUpdateScheduler])
 
+  if (
+    merged &&
+    (!hasPermission(
+      user,
+      ADMIN_PERMISSION_RESOURCES.CHANNEL,
+      ADMIN_PERMISSION_ACTIONS.WRITE
+    ) ||
+      !hasPermission(
+        user,
+        ADMIN_PERMISSION_RESOURCES.CHANNEL,
+        ADMIN_PERMISSION_ACTIONS.SENSITIVE_WRITE
+      ))
+  ) {
+    return <span>{channel[field] ?? '–'}</span>
+  }
+
   return (
     <NumericSpinnerInput
-      value={value ?? 0}
-      onChange={fieldUpdateScheduler.schedule}
+      value={draft ?? channel[field] ?? 0}
+      disabled={isPending}
+      ariaLabel={field === 'priority' ? t('Priority') : t('Weight')}
+      onChange={(next) => {
+        setDraft(next)
+        fieldUpdateScheduler.schedule(next)
+      }}
       onCommit={fieldUpdateScheduler.flush}
-      min={min}
+      min={field === 'priority' ? -999 : 0}
+      max={merged ? 10000 : undefined}
     />
   )
 }
@@ -293,19 +328,14 @@ function ChannelFieldCell({
  * Weight cell component with inline editing
  */
 function WeightCell({ channel }: { channel: Channel }) {
-  if (channel.key_parent_id && isMultiKeyChannel(channel)) {
-    return <span>{channel.weight ?? '–'}</span>
-  }
   if (isTagAggregateRow(channel)) {
     return <TagWeightCell channel={channel} />
   }
-
   return (
     <ChannelFieldCell
-      channelId={channel.id}
-      value={channel.weight}
+      key={channel.key_parent_id}
+      channel={channel}
       field='weight'
-      min={0}
     />
   )
 }

@@ -393,9 +393,22 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 				}
 				require.NoError(t, model.SetCodingPlanSchedulingEnabled(true))
 				t.Cleanup(func() { require.NoError(t, model.SetCodingPlanSchedulingEnabled(false)) })
+				members, err := model.ChannelKeyRows(a.Id)
+				require.NoError(t, err)
+				revision, _ := model.ChannelKeyRevision(members)
+				var updated struct{ Success bool }
+				modelManagementRequest(t, UpdateChannel, http.MethodPut, "/api/channel/?key_view=true", gin.H{
+					"id": a.Id, "key_revision": revision, "weight": 17, "priority": 28,
+				}, &updated)
+				require.True(t, updated.Success)
 				preview, err := model.PreviewCodingPlanSchedule("default", "source", now)
 				require.NoError(t, err)
 				require.Len(t, preview.Rows, 2)
+				assert.True(t, preview.Enabled)
+				for _, row := range preview.Rows {
+					assert.Equal(t, int64(28), row.Priority)
+					assert.Equal(t, uint(17), row.ManualWeight)
+				}
 				assert.Equal(t, b.Id, preview.Rows[0].ChannelID)
 				assert.Equal(t, 3.0, preview.Rows[0].AutomaticWeight)
 				assert.Equal(t, a.Id, preview.Rows[1].ChannelID)
@@ -494,6 +507,68 @@ func TestChannelKeysKeepRoutingIdentities(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestMergedChannelRoutingFields(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+	first := &model.Channel{Type: 1, Name: "first", Key: "first-key", Group: "default", Models: "demo", Priority: common.GetPointer(int64(22)), Weight: common.GetPointer(uint(4))}
+	second := &model.Channel{Type: 1, Name: "second", Key: "second-key", Group: "default", Models: "demo", Priority: common.GetPointer(int64(21)), Weight: common.GetPointer(uint(9)), Status: common.ChannelStatusManuallyDisabled}
+	require.NoError(t, first.Insert())
+	require.NoError(t, second.Insert())
+	require.NoError(t, model.MergeChannelKeys(first.Id, []int{first.Id, second.Id}, "Combined"))
+	original, err := model.ChannelKeyRows(first.Id)
+	require.NoError(t, err)
+	previousRevision, mixed := model.ChannelKeyRevision(original)
+	assert.ElementsMatch(t, []string{"priority", "weight"}, mixed)
+	update := func(field string, value any, success bool) {
+		t.Helper()
+		rows, err := model.ChannelKeyRows(first.Id)
+		require.NoError(t, err)
+		revision, _ := model.ChannelKeyRevision(rows)
+		var response struct{ Success bool }
+		w := modelManagementRequest(t, UpdateChannel, http.MethodPut, "/api/channel/?key_view=true", gin.H{"id": first.Id, "key_revision": revision, field: value}, &response)
+		require.Equal(t, success, response.Success, w.Body.String())
+	}
+	check := func(ch *model.Channel, priority int64, weight int) {
+		t.Helper()
+		stored, err := model.GetChannelById(ch.Id, false)
+		require.NoError(t, err)
+		assert.Equal(t, priority, stored.GetPriority())
+		assert.Equal(t, weight, stored.GetWeight())
+		assert.Equal(t, ch.Status, stored.Status)
+		var ability model.Ability
+		require.NoError(t, db.Where("channel_id = ?", ch.Id).First(&ability).Error)
+		require.NotNil(t, ability.Priority)
+		assert.Equal(t, priority, *ability.Priority)
+		assert.Equal(t, uint(weight), ability.Weight)
+		assert.Equal(t, ch.Status == common.ChannelStatusEnabled, ability.Enabled)
+	}
+	update("priority", -1, true)
+	var stale struct{ Success bool }
+	modelManagementRequest(t, UpdateChannel, http.MethodPut, "/api/channel/?key_view=true", gin.H{
+		"id": first.Id, "key_revision": previousRevision, "priority": 40,
+	}, &stale)
+	assert.False(t, stale.Success)
+	check(first, -1, 4)
+	check(second, -1, 9)
+	var result struct{ Success bool }
+	modelManagementRequest(t, ManageMultiKeys, http.MethodPost, "/api/channel/multi_key/manage", gin.H{
+		"action": "update_key_field", "channel_id": first.Id, "key_index": 1, "key_ref": second.KeyRef(second.Key), "priority": 24,
+	}, &result)
+	require.True(t, result.Success)
+	update("weight", 0, true)
+	check(first, -1, 0)
+	check(second, 24, 0)
+	update("priority", -1000, false)
+	update("weight", 10001, false)
+	update("priority", nil, false)
+	update("weight", nil, false)
+	// Simulate the routing copy failing after the channels have been written.
+	require.NoError(t, db.Exec("CREATE TRIGGER reject_weight BEFORE UPDATE OF weight ON abilities BEGIN SELECT RAISE(ABORT, 'test routing failure'); END").Error)
+	update("weight", 99, false)
+	check(first, -1, 0)
+	check(second, 24, 0)
 }
 
 func TestAppendSingleNativeChannelKey(t *testing.T) {

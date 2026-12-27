@@ -173,6 +173,7 @@ import {
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   channelFormSchema,
   channelsQueryKeys,
+  invalidateCodingPlanQueries,
   getAdvancedCustomStats,
   transformChannelToFormDefaults,
   type ChannelFormValues,
@@ -1647,6 +1648,7 @@ export function ChannelMutateDrawer({
   // Handle successful submission
   const handleSuccess = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+    if (merged) invalidateCodingPlanQueries(queryClient)
     if (channelId) {
       queryClient.invalidateQueries({
         queryKey: channelsQueryKeys.detail(channelId),
@@ -1654,7 +1656,7 @@ export function ChannelMutateDrawer({
     }
     onOpenChange(false)
     setOpen(null)
-  }, [channelId, queryClient, onOpenChange, setOpen])
+  }, [channelId, queryClient, onOpenChange, setOpen, merged])
 
   // Show missing models confirmation dialog
   const confirmMissingModelMappings = useCallback(
@@ -2381,53 +2383,53 @@ export function ChannelMutateDrawer({
         icon={<Route className='h-3.5 w-3.5' />}
         iconTone='info'
       />
-      {!merged && (
-        <div className='grid gap-4 sm:grid-cols-2'>
-          <FormField
-            control={form.control}
-            name='priority'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Priority')}</FormLabel>
-                <FormControl>
-                  <Input
-                    type='number'
-                    placeholder='0'
-                    {...field}
-                    onChange={(e) => field.onChange(Number(e.target.value))}
-                  />
-                </FormControl>
-                <FormDescription>
-                  {t(FIELD_DESCRIPTIONS.PRIORITY)}
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+      <div className='grid gap-4 sm:grid-cols-2'>
+        <FormField
+          control={form.control}
+          name='priority'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Priority')}</FormLabel>
+              <FormControl>
+                <Input
+                  type='number'
+                  placeholder='0'
+                  min={merged ? -999 : undefined}
+                  max={merged ? 10000 : undefined}
+                  {...field}
+                  onChange={(e) => field.onChange(Number(e.target.value))}
+                />
+              </FormControl>
+              <FormDescription>
+                {t(FIELD_DESCRIPTIONS.PRIORITY)}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
 
-          <FormField
-            control={form.control}
-            name='weight'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Weight')}</FormLabel>
-                <FormControl>
-                  <Input
-                    type='number'
-                    placeholder='0'
-                    {...field}
-                    onChange={(e) => field.onChange(Number(e.target.value))}
-                  />
-                </FormControl>
-                <FormDescription>
-                  {t(FIELD_DESCRIPTIONS.WEIGHT)}
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-      )}
+        <FormField
+          control={form.control}
+          name='weight'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Weight')}</FormLabel>
+              <FormControl>
+                <Input
+                  type='number'
+                  placeholder='0'
+                  min={merged ? 0 : undefined}
+                  max={merged ? 10000 : undefined}
+                  {...field}
+                  onChange={(e) => field.onChange(Number(e.target.value))}
+                />
+              </FormControl>
+              <FormDescription>{t(FIELD_DESCRIPTIONS.WEIGHT)}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </div>
 
       <FormField
         control={form.control}
@@ -2788,6 +2790,8 @@ export function ChannelMutateDrawer({
   const sharedLabels: Record<string, string> = {
     models: t('Models'),
     group: t('Groups'),
+    priority: t('Priority'),
+    weight: t('Weight'),
     test_model: t('Test Model'),
     tag: t('Tag'),
     header_override: t('Header Override'),

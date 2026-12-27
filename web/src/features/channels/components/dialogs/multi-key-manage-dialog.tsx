@@ -45,7 +45,12 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Field, FieldLabel, FieldDescription } from '@/components/ui/field'
+import {
+  Field,
+  FieldLabel,
+  FieldDescription,
+  FieldError,
+} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -78,6 +83,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
+  getChannel,
   getMultiKeyStatus,
   manageMultiKeys,
   enableMultiKey,
@@ -97,7 +103,9 @@ import {
   formatTimestamp,
   getMultiKeyStatusConfig,
   getMultiKeyConfirmMessage,
+  invalidateCodingPlanQueries,
   isDestructiveAction,
+  parseChannelSettings,
 } from '../../lib'
 import { formatChannelBalanceSummary } from '../../lib/channel-balance'
 import { createChannelFieldUpdateScheduler } from '../../lib/channel-field-update'
@@ -325,17 +333,7 @@ export function MultiKeyManageDialog({
         queryKey: channelsQueryKeys.lists(),
       })
       void queryClient.invalidateQueries({ queryKey: deviMonChannelKeysQuery })
-      if (merged) {
-        void queryClient.invalidateQueries({
-          queryKey: ['upstream-subscriptions'],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: ['upstream-subscription-channels'],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: ['coding-plan-schedule'],
-        })
-      }
+      if (merged) invalidateCodingPlanQueries(queryClient)
       toast.success(t('Operation successful'))
       await loadKeyStatus()
     },
@@ -1059,8 +1057,9 @@ export function MultiKeyManageDialog({
           }}
         />
       )}
-      {editing?.policy && (
+      {open && canEditSensitive && editing?.policy && (
         <KeyPolicyEditor
+          key={editing.key_ref}
           item={editing}
           preview={sensitiveVisible ? editing.key_preview : undefined}
           saving={saving}
@@ -1175,7 +1174,42 @@ function KeyPolicyEditor(props: {
   onSave: (policy: ChannelKeyPolicy, proxy?: string, key?: string) => void
 }) {
   const { t } = useTranslation()
-  const merged = Boolean(props.item.channel_id)
+  const { currentRow, sensitiveVisible } = useChannels()
+  const channelId = props.item.channel_id ?? 0
+  const merged = channelId > 0
+  const loadProxy = merged && !!props.item.has_proxy && sensitiveVisible
+  const savedProxy = useQuery({
+    queryKey: [
+      ...channelsQueryKeys.detail(channelId),
+      'key-proxy',
+      currentRow?.id,
+    ],
+    enabled: loadProxy,
+    gcTime: 0,
+    meta: { errorToast: false },
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const channel = requireServerSuccess(await getChannel(channelId)).data
+      const proxy = parseChannelSettings(channel?.setting)?.proxy
+      if (
+        channel?.id !== channelId ||
+        channel.key_parent_id !== currentRow?.id ||
+        typeof proxy !== 'string' ||
+        !proxy
+      ) {
+        throw new Error(t('Failed to load channel'))
+      }
+      return proxy
+    },
+  })
+  const currentProxy = loadProxy ? savedProxy.data : undefined
+  const proxyUnavailable = props.item.has_proxy && !currentProxy
+  let proxyPlaceholder = t('socks5://user:pass@host:port')
+  if (proxyUnavailable) {
+    proxyPlaceholder =
+      loadProxy && savedProxy.isPending ? t('Loading channel details') : '••••'
+  }
   const [removeProxy, setRemoveProxy] = useState(false)
   const form = useForm<ChannelKeyPolicy & { key?: string; proxy?: string }>({
     resolver: zodResolver(
@@ -1218,9 +1252,11 @@ function KeyPolicyEditor(props: {
       <form
         id='channel-key-policy'
         className='space-y-4'
-        onSubmit={form.handleSubmit(({ key, proxy, ...policy }) =>
-          props.onSave(policy, removeProxy ? '' : proxy || undefined, key)
-        )}
+        onSubmit={form.handleSubmit(({ key, proxy, ...policy }) => {
+          const replacement =
+            proxy && proxy !== currentProxy ? proxy : undefined
+          props.onSave(policy, removeProxy ? '' : replacement, key)
+        })}
       >
         <Field>
           <FieldLabel htmlFor='channel-key-name'>{t('Name')}</FieldLabel>
@@ -1245,19 +1281,42 @@ function KeyPolicyEditor(props: {
               <FieldLabel htmlFor='channel-key-proxy'>
                 {t('Proxy Address')}
               </FieldLabel>
-              <PasswordInput
-                id='channel-key-proxy'
-                autoComplete='off'
-                disabled={removeProxy}
-                aria-invalid={Boolean(errors.proxy)}
-                {...form.register('proxy')}
+              <Controller
+                control={form.control}
+                name='proxy'
+                render={({ field }) => (
+                  <Input
+                    {...field}
+                    id='channel-key-proxy'
+                    autoComplete='off'
+                    placeholder={proxyPlaceholder}
+                    disabled={removeProxy || proxyUnavailable}
+                    aria-invalid={Boolean(errors.proxy)}
+                    value={
+                      proxyUnavailable
+                        ? ''
+                        : (field.value ?? currentProxy ?? '')
+                    }
+                  />
+                )}
               />
-              {errors.proxy && (
-                <p className='text-destructive text-xs' role='alert'>
-                  {t(ERROR_MESSAGES.INVALID_PROXY)}
-                </p>
+              {loadProxy && savedProxy.isError && (
+                <div className='flex items-center justify-between gap-2'>
+                  <FieldError>{t('Failed to load channel')}</FieldError>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => void savedProxy.refetch()}
+                  >
+                    {t('Retry')}
+                  </Button>
+                </div>
               )}
-              {props.item.has_proxy && (
+              {errors.proxy && (
+                <FieldError>{t(ERROR_MESSAGES.INVALID_PROXY)}</FieldError>
+              )}
+              {currentProxy && (
                 <div className='flex items-center justify-between gap-2'>
                   <FieldLabel htmlFor='remove-key-proxy'>
                     {t('Remove current proxy')}
@@ -1267,9 +1326,9 @@ function KeyPolicyEditor(props: {
                     checked={removeProxy}
                     onCheckedChange={(checked) => {
                       setRemoveProxy(checked)
-                      if (checked) {
-                        form.setValue('proxy', '', { shouldValidate: true })
-                      }
+                      form.setValue('proxy', checked ? '' : currentProxy, {
+                        shouldValidate: true,
+                      })
                     }}
                   />
                 </div>

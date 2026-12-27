@@ -39,7 +39,9 @@ export function SubscriptionPlatform(props: {
         className='flex size-3.5 shrink-0 items-center justify-center'
         aria-hidden='true'
       >
-        {props.platform === 'opencode' && <OpenCodeIcon size={14} />}
+        {props.platform === 'opencode' && (
+          <OpenCodeIcon size={14} className='text-black dark:text-white' />
+        )}
         {props.platform === 'commandcode' && <CommandCodeIcon size={14} />}
         {props.platform === 'opendesign' && (
           <img
