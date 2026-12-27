@@ -36,6 +36,7 @@ import dayjs from '@/lib/dayjs'
 import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
 import { refreshUpstreamSubscription, saveUpstreamSubscription } from '../api'
+import { quotaWindowStates } from '../lib/quota-windows'
 import type { UpstreamSubscription } from '../types'
 import { QuotaWindow } from './quota-window'
 import { SubscriptionPlatform } from './subscription-platform'
@@ -54,19 +55,7 @@ export function SubscriptionRow(props: SubscriptionRowProps) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const now = props.now ?? Date.now()
   const quota = subscription.quota
-  const exhaustedWindows =
-    quota?.windows.filter(
-      (window) =>
-        (window.used_percent !== null && window.used_percent >= 100) ||
-        (window.status === 'ok' && window.remaining_credits === '0')
-    ) ?? []
-  const exhaustedMonthly = exhaustedWindows.find(({ key }) => key === 'monthly')
-  const inheritedFrom = {
-    rolling:
-      exhaustedMonthly ?? exhaustedWindows.find(({ key }) => key === 'weekly'),
-    weekly: exhaustedMonthly,
-    monthly: undefined,
-  }
+  const { windows, hasExhaustedWindow } = quotaWindowStates(quota?.windows)
   const refresh = useMutation({
     mutationFn: () => refreshUpstreamSubscription(subscription.id),
     onSuccess: async () => {
@@ -122,7 +111,7 @@ export function SubscriptionRow(props: SubscriptionRowProps) {
     quota.eligible !== false &&
     quota.windows.length > 0
   ) {
-    if (exhaustedWindows.length > 0) {
+    if (hasExhaustedWindow) {
       availability = t('Quota exhausted now')
       availabilityVariant = 'danger'
       availabilityIcon = CircleAlert
@@ -256,17 +245,13 @@ export function SubscriptionRow(props: SubscriptionRowProps) {
           )}
         </p>
       )}
-      {quota && quota.windows.length > 0 ? (
+      {windows.length > 0 ? (
         <div className='grid min-w-0 gap-x-5 gap-y-3 sm:grid-cols-3'>
-          {quota.windows.map((window) => (
+          {windows.map(({ window, inheritedFrom }) => (
             <QuotaWindow
               key={window.key}
-              window={
-                exhaustedWindows.includes(window)
-                  ? { ...window, used_percent: 100 }
-                  : window
-              }
-              inheritedFrom={inheritedFrom[window.key]}
+              window={window}
+              inheritedFrom={inheritedFrom}
               subscriptionName={subscription.name}
               now={now}
             />

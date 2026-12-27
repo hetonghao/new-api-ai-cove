@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils'
 import type { SubscriptionQuotaWindow } from '../types'
 
 type QuotaWindowProps = {
+  readonly compact?: boolean
   readonly labelAccessory?: ReactNode
   readonly subscriptionName: string
   readonly footer?: ReactNode
@@ -90,7 +91,9 @@ export function QuotaWindow(props: QuotaWindowProps) {
   } else if (exhausted) valueText = t('Window quota exhausted')
   else if (percentage === null) valueText = t('Quota unknown')
   let resetText = ''
-  if (resetsAt) {
+  if (resetsAt && props.compact) {
+    resetText = `${t('Resets at')} ${dayjs(resetsAt).format('YYYY-MM-DD HH:mm:ss')}`
+  } else if (resetsAt) {
     const milliseconds = Date.parse(resetsAt) - (props.now ?? Date.now())
     const minutes = Math.ceil(milliseconds / 60_000)
     const days = Math.floor(minutes / 1440)
@@ -136,6 +139,54 @@ export function QuotaWindow(props: QuotaWindowProps) {
     }
   }
 
+  const bar =
+    percentage === null ? (
+      <div className='bg-muted h-1 rounded-full' aria-hidden='true' />
+    ) : (
+      <Progress
+        value={remaining}
+        max={100}
+        aria-label={`${props.subscriptionName} · ${label}`}
+        aria-valuetext={valueText}
+        className={cn(
+          'gap-0 [&_[data-slot=progress-indicator]]:transition-none',
+          barTones[severity],
+          exhausted && '[&_[data-slot=progress-track]]:bg-destructive/15'
+        )}
+      />
+    )
+
+  if (props.compact) {
+    const shortLabels = {
+      rolling: `5 ${t('hours')}`,
+      weekly: `7 ${t('days')}`,
+      monthly: `30 ${t('days')}`,
+    }
+    const hint = [
+      label,
+      valueText,
+      restricted && !exhausted && t('Restricted by platform'),
+      resetText,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    return (
+      <div
+        className='grid grid-cols-[4em_minmax(2.5rem,1fr)_6.5ch] items-center gap-x-1 text-xs leading-3.5 whitespace-nowrap tabular-nums'
+        title={hint}
+      >
+        <span className='text-muted-foreground'>
+          {props.label ?? shortLabels[props.window.key]}
+        </span>
+        {bar}
+        <span className='text-right' aria-hidden='true'>
+          {percentage === null ? '–' : percentText}
+        </span>
+        {percentage === null && <span className='sr-only'>{valueText}</span>}
+      </div>
+    )
+  }
+
   return (
     <div className='min-w-0 space-y-1.5'>
       <div className='flex flex-wrap items-baseline justify-between gap-1 text-sm'>
@@ -156,21 +207,7 @@ export function QuotaWindow(props: QuotaWindowProps) {
           {valueText}
         </span>
       </div>
-      {percentage === null ? (
-        <div className='bg-muted h-1 rounded-full' aria-hidden='true' />
-      ) : (
-        <Progress
-          value={remaining}
-          max={100}
-          aria-label={`${props.subscriptionName} · ${label}`}
-          aria-valuetext={valueText}
-          className={cn(
-            'gap-0 [&_[data-slot=progress-indicator]]:transition-none',
-            barTones[severity],
-            exhausted && '[&_[data-slot=progress-track]]:bg-destructive/15'
-          )}
-        />
-      )}
+      {bar}
       {!exhausted && restricted && (
         <p className='text-muted-foreground text-xs'>
           {t('Restricted by platform')}

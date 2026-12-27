@@ -17,13 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueryClient } from '@tanstack/react-query'
-import { Link2 } from 'lucide-react'
+import { ClockAlert, Link2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { QuotaWindow } from '@/features/upstream-subscriptions/components/quota-window'
 import { SubscriptionFormDialog } from '@/features/upstream-subscriptions/components/subscription-form-dialog'
 import { SubscriptionPlatform } from '@/features/upstream-subscriptions/components/subscription-platform'
+import { quotaWindowStates } from '@/features/upstream-subscriptions/lib/quota-windows'
 import type { UpstreamSubscription } from '@/features/upstream-subscriptions/types'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -56,22 +58,51 @@ export function KeySubscription(props: {
       )}
       {bindings.map((item) => {
         const account = item.account?.trim()
+        const { windows } = quotaWindowStates(item.quota?.windows)
         return (
-          <div key={item.id}>
-            <Button
-              variant='link'
-              className='h-auto min-h-6 max-w-48 gap-1.5 p-0 text-xs'
-              aria-label={
-                account
-                  ? `${t('Edit subscription')} · ${account}`
-                  : t('Edit subscription')
-              }
-              title={account || t('Edit subscription')}
-              onClick={() => setEditing(item)}
-            >
-              <SubscriptionPlatform platform={item.platform} iconOnly />
-              {account && <span className='truncate'>{account}</span>}
-            </Button>
+          <div key={item.id} className='max-w-48 min-w-0 md:max-lg:max-w-40'>
+            <div className='flex items-center gap-1'>
+              <Button
+                variant='link'
+                className='h-auto min-h-6 min-w-0 shrink gap-1.5 p-0 text-xs [&>span:first-child]:shrink-0'
+                aria-label={
+                  account
+                    ? `${t('Edit subscription')} · ${account}`
+                    : t('Edit subscription')
+                }
+                title={account || t('Edit subscription')}
+                onClick={() => setEditing(item)}
+              >
+                <SubscriptionPlatform platform={item.platform} iconOnly />
+                {account && <span className='truncate'>{account}</span>}
+              </Button>
+              {item.stale && windows.length > 0 && (
+                <span
+                  role='img'
+                  aria-label={t('Stale data')}
+                  title={t('Showing the last successful quota snapshot.')}
+                  className='text-warning shrink-0'
+                >
+                  <ClockAlert className='size-3.5' aria-hidden='true' />
+                </span>
+              )}
+            </div>
+            {windows.length > 0 && (
+              <div
+                className='grid w-48 max-w-full gap-y-0.5'
+                data-table-text='secondary'
+              >
+                {windows.map(({ window, inheritedFrom }) => (
+                  <QuotaWindow
+                    compact
+                    key={window.key}
+                    window={window}
+                    inheritedFrom={inheritedFrom}
+                    subscriptionName={item.name}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )
       })}

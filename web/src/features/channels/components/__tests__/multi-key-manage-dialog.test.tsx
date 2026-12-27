@@ -657,7 +657,24 @@ test('merged keys keep the original subscription target and show the Coding Plan
     next_refresh_at: 0,
     error_code: '',
     stale: false,
-    quota: null,
+    quota: {
+      windows: [
+        {
+          key: 'rolling',
+          duration_seconds: 18000,
+          used_percent: 12.5,
+          status: 'ok',
+          resets_at: null,
+        },
+        {
+          key: 'weekly',
+          duration_seconds: 604800,
+          used_percent: 90,
+          status: 'ok',
+          resets_at: null,
+        },
+      ],
+    },
   }
   vi.spyOn(api, 'post').mockResolvedValue(keyStatusResponse([first, second]))
   vi.spyOn(api, 'get').mockImplementation(async (url) => ({
@@ -683,11 +700,32 @@ test('merged keys keep the original subscription target and show the Coding Plan
   )
   expect(await screen.findByText(/Automatic weight.*13/)).toBeVisible()
   const accountCell = screen.getByRole('cell', { name: /account@example.test/ })
-  expect(within(accountCell).getByText('account@example.test')).toBeVisible()
+  const account = within(accountCell).getByRole('button', {
+    name: 'Edit subscription · account@example.test',
+  })
+  expect(account).toHaveAttribute('title', 'account@example.test')
+  expect(within(account).getByText('account@example.test')).toHaveClass(
+    'truncate'
+  )
+  expect(within(accountCell).getByText('5 hours')).toBeVisible()
+  expect(within(accountCell).getByText('7 days')).toBeVisible()
+  expect(within(accountCell).getAllByRole('progressbar')).toHaveLength(2)
+  expect(
+    within(accountCell).getByRole('progressbar', {
+      name: 'First · 5-hour window',
+    })
+  ).toHaveAttribute('aria-valuenow', '87.5')
+  expect(
+    within(accountCell).getByRole('progressbar', {
+      name: 'First · 7-day window',
+    })
+  ).toHaveAttribute('aria-valuetext', '10% remaining')
+  expect(within(accountCell).getByText('87.5%')).toBeVisible()
   expect(within(accountCell).queryByText(/Automatic weight/)).toBeNull()
   expect(screen.queryByText('OpenDesign Go')).toBeNull()
   expect(screen.queryByText('Retries within this channel')).toBeNull()
   const row = screen.getByRole('row', { name: /Second/ })
+  expect(within(row).queryByRole('progressbar')).toBeNull()
   const user = userEvent.setup()
   await user.click(
     within(row).getByRole('button', { name: 'Create subscription' })
@@ -796,35 +834,32 @@ test('splitting asks for confirmation and keeps all the original channels', asyn
   )
 })
 
-test('a blank Coding Plan account leaves only its platform icon and no fallback account name', async () => {
+test('a blank Coding Plan account keeps its icon when new quota windows arrive', async () => {
   useAuthStore
     .getState()
     .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const client = new QueryClient()
   vi.spyOn(api, 'post').mockResolvedValue(
     keyStatusResponse([{ index: 0, channel_id: 7, key_ref: 'ref', status: 1 }])
   )
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: {
-      success: true,
-      data: [
-        {
-          id: 1,
-          name: 'Internal channel',
-          platform: 'opencode',
-          account: ' ',
-          channel_id: 7,
-          last_attempt_at: 0,
-          last_success_at: 0,
-          next_refresh_at: 0,
-          stale: false,
-          error_code: '',
-          quota: null,
-        },
-      ],
-    },
+  const subscription = {
+    id: 1,
+    name: 'Internal channel',
+    platform: 'opencode',
+    account: ' ',
+    channel_id: 7,
+    last_attempt_at: 0,
+    last_success_at: 0,
+    next_refresh_at: 0,
+    stale: false,
+    error_code: '',
+    quota: null,
+  }
+  const getPlans = vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: [subscription] },
   })
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <ChannelsProvider>
         <OpenDialog
           channel={channelSchema.parse({
@@ -843,6 +878,42 @@ test('a blank Coding Plan account leaves only its platform icon and no fallback 
   expect(button).not.toHaveTextContent('OpenCode Go')
   expect(screen.queryByText('OpenCode Go')).toBeNull()
   expect(screen.queryByText('Internal channel')).toBeNull()
+  expect(screen.queryByRole('progressbar')).toBeNull()
+
+  const base = { status: 'ok', resets_at: null, used_percent: 10 }
+  const windows = [
+    { ...base, key: 'rolling', duration_seconds: 18000 },
+    { ...base, key: 'weekly', duration_seconds: 604800 },
+    {
+      ...base,
+      key: 'monthly',
+      duration_seconds: 0,
+      used_percent: 99.99,
+      remaining_credits: '0',
+    },
+  ]
+  getPlans.mockResolvedValue({
+    data: {
+      success: true,
+      data: [{ ...subscription, stale: true, quota: { windows } }],
+    },
+  })
+  await client.invalidateQueries({ queryKey: ['upstream-subscriptions'] })
+  expect(await screen.findByText('30 days')).toBeVisible()
+  expect(screen.getByRole('img', { name: 'Stale data' })).toHaveAttribute(
+    'title',
+    'Showing the last successful quota snapshot.'
+  )
+  expect(screen.getAllByText('0%')).toHaveLength(3)
+  expect(
+    screen.getByRole('progressbar', {
+      name: 'Internal channel · 5-hour window',
+    })
+  ).toHaveAttribute(
+    'aria-valuetext',
+    'Quota exhausted (inherited from 30-day window)'
+  )
+  expect(button).toHaveAccessibleName('Edit subscription')
 })
 
 test('quarantined keys are identified, filterable, and cannot be re-enabled from the row', async () => {

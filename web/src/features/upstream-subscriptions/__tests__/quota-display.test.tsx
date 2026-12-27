@@ -569,6 +569,26 @@ describe('subscription allowance windows', () => {
     expect(screen.getByText('Restricted by platform')).toBeVisible()
   })
 
+  it('keeps an unknown compact window distinct from a zero balance', () => {
+    render(
+      <QuotaWindow
+        compact
+        subscriptionName='Quota account'
+        window={{
+          ...quotaWindows.weekly,
+          used_percent: null,
+          status: 'limited',
+        }}
+      />
+    )
+    expect(screen.getByText('7 days')).toBeVisible()
+    expect(screen.getByText('–')).toBeVisible()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(
+      screen.getByTitle(/Quota unknown · Restricted by platform · Resets at/)
+    ).toBeVisible()
+  })
+
   it('retains the last progress values and explains an expired credential', () => {
     renderSubscription({
       ...subscription,
