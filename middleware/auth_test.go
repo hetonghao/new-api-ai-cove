@@ -674,7 +674,8 @@ func TestAICoveManagementPanelsRequireDashboardSession(t *testing.T) {
 	bundle, err := service.CreateLoginSession(user.Id, "password", "127.0.0.1", "panel-test")
 	require.NoError(t, err)
 	for key, rule := range accessTokenRouteRules {
-		if !strings.Contains(key, "/api/sales/") && !strings.Contains(key, "/api/risk/") && !strings.Contains(key, "/api/model-quality/") {
+		if !strings.Contains(key, "/api/sales/") && !strings.Contains(key, "/api/risk/") &&
+			!strings.Contains(key, "/api/model-quality/") && !strings.Contains(key, "/api/devin-monitor/") {
 			continue
 		}
 		t.Run(key, func(t *testing.T) {

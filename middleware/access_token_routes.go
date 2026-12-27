@@ -49,6 +49,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/devin-monitor":                                       accessTokenSessionRule,
 	"GET /api/devin-monitor/settlements/summary":                   accessTokenSessionRule,
 	"GET /api/devin-monitor/settlements/history":                   accessTokenSessionRule,
+	"GET /api/devin-monitor/settlements/account-weekly":            accessTokenSessionRule,
 	"POST /api/devin-monitor/collect":                              accessTokenSessionRule,
 	"GET /api/devin-monitor/accounts":                              accessTokenSessionRule,
 	"DELETE /api/devin-monitor/accounts":                           accessTokenSessionRule,
