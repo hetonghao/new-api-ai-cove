@@ -2943,6 +2943,7 @@ For commercial licensing, please contact support@quantumnous.com
   font-style: italic;
   font-weight: 400;
   line-height: 1;
+  text-box: trim-both cap alphabetic;
 }
 
 .ai-cove-auth-brand-caption {

@@ -117,6 +117,12 @@ test('password visibility control is keyboard reachable and localized', () => {
   }
 })
 
+test('the auth wordmark centers its visible letter height beside the logo', () => {
+  const wordmark = styles.match(/\.ai-cove-auth-brand h1\s*\{([^}]*)\}/)?.[1]
+  assert.ok(wordmark)
+  assert.match(wordmark, /text-box:\s*trim-both cap alphabetic/)
+})
+
 test('the auth marquee pauses on hover but keeps moving during form focus', () => {
   const pauseRules = styles
     .split('}')
