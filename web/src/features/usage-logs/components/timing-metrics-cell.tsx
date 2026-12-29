@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils'
 
 import { getFirstResponseTimeColor, getResponseTimeColor } from '../lib/format'
 import type { LogOtherData } from '../types'
+import { getClientMark } from './client-marks'
 import { ImagineSourceMarker } from './imagine-source-marker'
 
 /**
@@ -158,36 +159,12 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   )
 }
 
-const clientAgents = new Map<
-  string,
-  { name: string; icon: string; invert?: boolean }
->([
-  ['codex', { name: 'Codex', icon: 'codex.svg', invert: true }],
-  ['claude', { name: 'Claude Code', icon: 'claude.svg' }],
-  ['claude-desktop', { name: 'Claude Desktop', icon: 'claude.svg' }],
-  ['pi', { name: 'Pi', icon: 'pi.svg' }],
-  ['opencode', { name: 'OpenCode', icon: 'opencode.svg', invert: true }],
-  ['mcode', { name: 'MiniMax Code', icon: 'mcode.svg' }],
-  ['dsh', { name: 'DeepSeek Harness', icon: 'dsh.svg' }],
-  ['agy', { name: 'Antigravity', icon: 'agy.svg' }],
-  ['grokbuild', { name: 'Grok Build', icon: 'grokbuild.svg', invert: true }],
-  ['openclaw', { name: 'OpenClaw', icon: 'openclaw.svg' }],
-  ['hermes', { name: 'Hermes', icon: 'hermes.png' }],
-  ['kimi', { name: 'Kimi Code', icon: 'kimi.svg', invert: true }],
-  ['omp', { name: 'Oh My Pi', icon: 'omp.svg' }],
-  ['workbuddy', { name: 'WorkBuddy', icon: 'workbuddy.svg' }],
-  ['zcode', { name: 'ZCode', icon: 'zcode.png' }],
-  ['gemini', { name: 'Gemini CLI', icon: 'gemini.svg' }],
-  ['copilot', { name: 'Copilot CLI', icon: 'copilot.svg', invert: true }],
-  ['codebuddy', { name: 'CodeBuddy CLI', icon: 'codebuddy.svg', invert: true }],
-  ['qoder', { name: 'Qoder CLI', icon: 'qoder.svg', invert: true }],
-])
-
 interface StreamTpsCellProps {
   isStream: boolean
   isWebSocket?: boolean
   isTurbo?: boolean
   clientAgent?: string
+  sdkLanguage?: string
   isTurboWarmup?: boolean
   turboVersion?: string
   turboImagesCompressed?: number
@@ -215,12 +192,12 @@ export function StreamTpsCell(props: StreamTpsCellProps) {
   if (props.isTask) {
     streamLabel = props.isSyncTask ? t('Sync') : t('Async')
   }
-  const agent = clientAgents.get(props.clientAgent ?? '')
+  const client = getClientMark(props)
   let sourceLabel = t('From Turbo')
-  if (agent) {
+  if (client) {
     sourceLabel = props.isTurbo
-      ? `${sourceLabel} · ${agent.name}`
-      : t('From {{agent}}', { agent: agent.name })
+      ? `${sourceLabel} · ${client.name}`
+      : t('From {{agent}}', { agent: client.name })
   }
   const turboVersionLabel =
     props.isTurbo && props.turboVersion
@@ -256,7 +233,7 @@ export function StreamTpsCell(props: StreamTpsCellProps) {
     </TooltipProvider>
   ) : null
   const sourceMarker =
-    props.isTurbo || agent ? (
+    props.isTurbo || client ? (
       <TooltipProvider delay={150}>
         <Tooltip>
           <TooltipTrigger
@@ -268,22 +245,13 @@ export function StreamTpsCell(props: StreamTpsCellProps) {
                   props.isTurbo
                     ? 'text-success hover:bg-success/15 focus-visible:ring-success/50'
                     : 'hover:bg-muted focus-visible:ring-ring/50',
-                  hasImages || (agent && props.isTurbo)
+                  hasImages || (client && props.isTurbo)
                     ? 'gap-px ps-0.5 pe-0.75'
                     : 'w-4'
                 )}
                 aria-label={sourceAriaLabel}
               >
-                {agent && (
-                  <img
-                    src={`/static/agents/${agent.icon}`}
-                    alt=''
-                    className={cn(
-                      'size-3 object-contain',
-                      agent.invert && 'dark:invert dark:hue-rotate-180'
-                    )}
-                  />
-                )}
+                {client?.icon}
                 {props.isTurbo && (
                   <Zap className='fill-success/20 size-3' aria-hidden='true' />
                 )}

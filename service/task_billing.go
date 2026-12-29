@@ -232,6 +232,8 @@ func appendTaskLogInfo(task *model.Task, other *model.LogOther) {
 		execution := task.PrivateData.Execution
 		if execution.ClientAgent != "" {
 			other.SetPublic("client_agent", execution.ClientAgent)
+		} else if execution.SDKLanguage != "" {
+			other.SetPublic("sdk_language", execution.SDKLanguage)
 		}
 		if execution.ClientSource != "" {
 			other.SetPublic("client_source", execution.ClientSource)

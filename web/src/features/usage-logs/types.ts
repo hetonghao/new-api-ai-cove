@@ -286,6 +286,7 @@ export interface LogOtherData {
   turbo_zstd?: boolean
   client_source?: string
   client_agent?: string
+  sdk_language?: string
   client_version?: string
   transport?: string
   ws?: boolean

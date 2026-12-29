@@ -155,8 +155,10 @@ func AppendRelayTransportLogInfo(ctx *gin.Context, other *model.LogOther) {
 	if ctx == nil || other == nil {
 		return
 	}
-	if agent := common.RequestClientAgent(ctx.Request); agent != "" {
+	if agent, language := common.RequestClientIdentity(ctx.Request); agent != "" {
 		other.SetPublic("client_agent", agent)
+	} else if language != "" {
+		other.SetPublic("sdk_language", language)
 	}
 	if source := requestClientSource(ctx); source != "" {
 		other.SetPublic("client_source", source)

@@ -161,6 +161,63 @@ it.each([false, true])(
   }
 )
 
+it.each([false, true])(
+  'displays the SDK language and its tooltip when no agent is known (desktop=%s)',
+  async (desktop) => {
+    const user = userEvent.setup()
+    renderLogs({
+      desktop,
+      logs: [{ ...log, other: JSON.stringify({ sdk_language: 'python' }) }],
+    })
+    const marker = screen.getByRole('button', { name: 'From Python' })
+    expect(marker.querySelector('svg')).toBeVisible()
+    await user.hover(marker)
+    expect(await screen.findByText('From Python')).toBeVisible()
+  }
+)
+
+it.each([
+  ['orca', 'Orca'],
+  ['t3-code', 'T3 Code'],
+  ['cherry-studio-mobile', 'Cherry Studio Mobile'],
+  ['claude-desktop', 'Claude Desktop'],
+  ['codex-imagegen-4k', 'codex-imagegen-4k'],
+  ['codex-plus-plus', 'CodexPlusPlus'],
+])('shows %s instead of a lower-priority SDK icon', (agent, name) => {
+  renderLogs({
+    desktop: true,
+    logs: [
+      {
+        ...log,
+        other: JSON.stringify({ client_agent: agent, sdk_language: 'go' }),
+      },
+    ],
+  })
+  const marker = screen.getByRole('button', { name: `From ${name}` })
+  expect(marker.querySelectorAll('img, svg')).toHaveLength(1)
+  expect(screen.queryByLabelText('From Go')).not.toBeInTheDocument()
+})
+
+it.each(['turbo', 'imagine'])(
+  'ignores SDK metadata for %s requests',
+  (source) => {
+    renderLogs({
+      desktop: true,
+      logs: [
+        {
+          ...log,
+          other: JSON.stringify({
+            client_source: source,
+            sdk_language: 'python',
+          }),
+        },
+      ],
+    })
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.queryByLabelText('From Python')).not.toBeInTheDocument()
+  }
+)
+
 const imagineLabel = 'From AI Cove Imagine skill'
 
 it.each([false, true])(

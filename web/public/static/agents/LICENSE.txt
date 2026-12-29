@@ -4,9 +4,22 @@ https://github.com/farion1231/cc-switch/tree/8bd49eb5993e3e291353d111dc171e35b51
 
 The trademarks belong to their respective owners and identify the client software.
 
+Orca logo (orca.svg, recolored for light and dark themes)
+https://github.com/stablyai/orca/blob/feaba8b4a1d98e6acf3d95ce28fdd21a88c016f3/resources/logo.svg
+
+T3 Code logo (t3-code.svg)
+https://github.com/pingdotgg/t3code/blob/719f2f4c3106b4d95e5f69d989e7c1aca9195b03/assets/prod/logo.svg
+
+SDK language marks (sdk-languages.svg) from Simple Icons 12.14.0
+via react-icons 5.7.0, under CC0 1.0 Universal.
+https://simpleicons.org/
+https://creativecommons.org/publicdomain/zero/1.0/
+
 MIT License
 
 Copyright (c) 2025 Jason Young
+Copyright (c) 2026 Lovecast Inc. (Orca)
+Copyright (c) 2026 T3 Tools Inc. (T3 Code)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

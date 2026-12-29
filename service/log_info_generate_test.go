@@ -147,6 +147,24 @@ func TestRelayAgentMetadata(t *testing.T) {
 		{"fake codex", "", "", "Codex model", "", nil},
 		{"direct pi", "", "pi-coding-agent/0.63.2", "", "pi", []string{"1"}},
 		{"direct claude", "", "claude-cli/2.0.0 (external, cli)", "", "claude", nil},
+		{"desktop electron", "", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Claude/20.3155.2 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36 MSIX", "", "claude-desktop", nil},
+		{"browser", "", "Mozilla/5.0 Claude/20.3155.2 Chrome/156.0.8078.159 Safari/537.36", "", "", nil},
+		{"unrelated electron app", "", "Mozilla/5.0 Not-Claude/20.3155.2 Electron/45.8.2", "", "", nil},
+		{"named desktop", "", "Claude Desktop/20.3155.2", "", "claude-desktop", nil},
+		{"cherry mobile", "", "CherryStudioMobile/1.0", "", "cherry-studio-mobile", nil},
+		{"image tool", "", "codex-imagegen-4k/1.0", "", "codex-imagegen-4k", nil},
+		{"codex plus plus", "", "CodexPlusPlus/2.9.23", "", "codex-plus-plus", nil},
+		{"orca fallback", "", "orca_desktop/0.180.0", "", "orca", nil},
+		{"orca codex handshake", "", "orca_desktop/0.180.0 (Mac OS 27.3.0; arm64) unknown (orca_desktop; 0.0.0)", "", "codex", nil},
+		{"t3 fallback", "", "T3 Code/0.1.18", "", "t3-code", nil},
+		{"t3 codex handshake", "", "T3 Code/0.180.0 (Windows 10.0.26300; x86_64) unknown (T3 Code; 0.1.18)", "", "codex", nil},
+		{"t3 explicit agent", "", "T3 Code/0.1.18 (claude-cli; 2.1.358)", "", "claude", nil},
+		{"orca unrelated suffix", "", "orca_desktop/1.2.3 (orca_desktop; 0.0.0)", "", "orca", nil},
+		{"t3 codex trailer", "", "T3 Code/0.180.0 (Mac OS 27.3.0; arm64) unknown (codex_exec; 0.180.0)", "", "codex", nil},
+		{"wrapper originator", "", "orca_desktop/0.180.0", "codex_cli_rs", "codex", nil},
+		{"wrapper unrelated text", "", "T3 Code/0.180.0 (codex model; 1.2.3)", "", "t3-code", nil},
+		{"fake app", "", "sdk/1.2.3 (codex_exec; 0.180.0)", "", "", nil},
+		{"old turbo wrapper", "turbo", "T3 Code/0.180.0 (codex_exec; 0.180.0)", "codex_cli_rs", "", nil},
 		{"direct opencode", "", "OpenCode/1.1.24", "", "opencode", nil},
 		{"not product", "", "sdk/1.2.3 pi/2.3.4", "", "", nil},
 		{"not version", "", "pi/1.2.3extra", "", "", nil},
@@ -178,6 +196,75 @@ func TestRelayAgentMetadata(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLogClientIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, ua        string
+		headers         http.Header
+		agent, language string
+	}{
+		{"python", "OpenAI/Python 2.54.0", nil, "", "python"},
+		{"go", "Go-http-client/1.1", nil, "", "go"},
+		{"node", "node", nil, "", "javascript"},
+		{"js sdk", "OpenAICompatibleClient/JS 6.49.0", nil, "", "javascript"},
+		{"explicit language before runtime", "node", http.Header{"X-Stainless-Lang": {"ts"}}, "", "typescript"},
+		{"malformed sdk", "OpenAI/Python 2.54.0extra", nil, "", ""},
+		{"httpx", "python-httpx/0.28.1", nil, "", "python"},
+		{"urllib", "Python-urllib/3.9", nil, "", "python"},
+		{"sdk language header", "custom-sdk/1.0", http.Header{"X-Stainless-Lang": {"ruby"}}, "", "ruby"},
+		{"agent before SDK", "pi/1.2.3", http.Header{"X-Stainless-Lang": {"js"}}, "pi", ""},
+		{"wrapper before SDK", "T3 Code/0.180.0", http.Header{"X-Stainless-Lang": {"js"}}, "t3-code", ""},
+		{"codex turn", "T3 Code/0.180.0", http.Header{"X-Codex-Turn-Metadata": {`{"request_kind":"turn"}`}}, "codex", ""},
+		{"unrelated header", "orca_desktop/0.180.0", http.Header{"X-Codex-Unrelated": {"1"}}, "orca", ""},
+		{"unsupported", "curl/8.23.0", nil, "", ""},
+		{"embedded text", "other/1.0 (OpenAI/Python 2.54.0)", nil, "", ""},
+		{"unknown language", "", http.Header{"X-Stainless-Lang": {"../untrusted"}}, "", ""},
+		{"multiple values", "node", http.Header{"X-Stainless-Lang": {"java", "go"}}, "", ""},
+		{"multiple ua", "", http.Header{"User-Agent": {"node", "Go-http-client/1.1"}}, "", ""},
+		{"imagine", "Python-urllib/3.9", http.Header{"X-Ai-Cove-Client": {"imagine"}}, "", ""},
+		{"turbo", "OpenAI/Python 2.54.0", http.Header{"X-Ai-Cove-Client": {"turbo"}}, "", ""},
+		{"invalid turbo", "node", http.Header{"X-Ai-Cove-Client": {"turbo"}, "X-Ai-Cove-Agent": {"99"}}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(nil)
+			ctx.Request = &http.Request{Header: tc.headers.Clone()}
+			if ctx.Request.Header == nil {
+				ctx.Request.Header = make(http.Header)
+			}
+			if tc.ua != "" {
+				ctx.Request.Header.Set("User-Agent", tc.ua)
+			}
+			other := model.NewLogOther()
+			AppendRelayTransportLogInfo(ctx, other)
+			want := map[string]any{}
+			if source := ctx.GetHeader("X-AI-Cove-Client"); source != "" {
+				want["client_source"] = source
+			}
+			if tc.agent != "" {
+				want["client_agent"] = tc.agent
+			}
+			if tc.language != "" {
+				want["sdk_language"] = tc.language
+			}
+			assert.Equal(t, want, other.Snapshot())
+		})
+	}
+}
+
+func TestTaskLogRetainsOnlySDKLanguage(t *testing.T) {
+	ctx, _ := gin.CreateTestContext(nil)
+	ctx.Request = &http.Request{Header: http.Header{"User-Agent": {"OpenAI/Python 2.54.0"}}}
+	snapshot := TaskExecutionSnapshotFromContext(ctx)
+	require.NotNil(t, snapshot)
+	data, err := common.Marshal(snapshot)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "OpenAI/Python")
+	task := new(model.Task)
+	require.NoError(t, common.Unmarshal(data, &task.PrivateData.Execution))
+	log := model.NewLogOther()
+	appendTaskLogInfo(task, log)
+	assert.Equal(t, map[string]any{"sdk_language": "python"}, log.Snapshot())
 }
 
 func TestWebSocketAndTaskAgentMetadata(t *testing.T) {

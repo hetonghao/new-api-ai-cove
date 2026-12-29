@@ -207,6 +207,7 @@ export function CommonLogMobileCard<TData>(props: {
                   }
                   isTurbo={other?.client_source === 'turbo'}
                   clientAgent={other?.client_agent}
+                  sdkLanguage={other?.sdk_language}
                   isTurboWarmup={isTurboWarmupLog(log, other)}
                   turboVersion={other?.client_version}
                   turboImagesCompressed={other?.turbo_images_compressed}
