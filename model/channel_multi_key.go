@@ -98,7 +98,8 @@ func ChannelKeyViewQuery(keyword, group, model string, status int) *gorm.DB {
 	const id = "CASE WHEN key_parent_id > 0 THEN key_parent_id ELSE id END"
 	q := DB.Model(&Channel{})
 	if keyword != "" || group != "" || model != "" {
-		q = q.Where("id IN (?)", searchChannelQuery(keyword, group, model, true).Select(id))
+		matches := filterChannels(ApplyChannelGroupFilter(DB.Model(&Channel{}), group), keyword, model, false, true)
+		q = q.Where("id IN (?)", matches.Select(id))
 	} else {
 		q = q.Where("key_parent_id = 0 OR key_parent_id = id")
 	}

@@ -8,6 +8,7 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 )
 
@@ -21,7 +22,25 @@ func (d mysqlMigrationDialector) Migrator(db *gorm.DB) gorm.Migrator {
 
 type mysqlSchemaMigrator struct{ mysql.Migrator }
 
+// MySQL rejects literal TEXT defaults. Keep the list default for GORM
+// inserts, but omit it from both the DDL and the schema comparison.
+func mysqlMigrationField(field *schema.Field) *schema.Field {
+	if field.DataType != "text" || field.DefaultValue != "[]" {
+		return field
+	}
+	copy := *field
+	copy.HasDefaultValue = false
+	copy.DefaultValue = ""
+	copy.DefaultValueInterface = nil
+	return &copy
+}
+
+func (m mysqlSchemaMigrator) FullDataTypeOf(field *schema.Field) clause.Expr {
+	return m.Migrator.FullDataTypeOf(mysqlMigrationField(field))
+}
+
 func (m mysqlSchemaMigrator) MigrateColumn(value any, field *schema.Field, column gorm.ColumnType) error {
+	field = mysqlMigrationField(field)
 	if !field.HasDefaultValue || !strings.EqualFold(column.DatabaseTypeName(), "decimal") {
 		return m.Migrator.MigrateColumn(value, field, column)
 	}

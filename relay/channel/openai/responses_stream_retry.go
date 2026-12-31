@@ -69,7 +69,11 @@ func scanResponsesStream(c *gin.Context, resp *http.Response, info *relaycommon.
 						if !buffering || len(data) > responsesRetryPrefixMax || c.Writer.Written() {
 							types.ErrOptionWithSkipRetry()(retryErr)
 						}
-						info.StreamStatus.MarkFailed("rate_limit_exceeded", upstreamError.Type, http.StatusTooManyRequests)
+						// This frame is intercepted, so the controller still owes a client error.
+						// A forwarded response.failed would instead suppress that final write.
+						if !c.Writer.Written() {
+							info.StreamStatus.MarkFailed("rate_limit_exceeded", upstreamError.Type, http.StatusTooManyRequests)
+						}
 						pending = nil
 						sr.Stop(nil) // Keep upstream messages out of public stream_status diagnostics.
 						return

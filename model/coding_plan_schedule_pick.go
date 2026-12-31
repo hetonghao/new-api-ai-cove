@@ -24,19 +24,19 @@ func (s *codingPlanSchedule) pickWithinAutomaticPool(selected int, candidates []
 	return selected
 }
 
-func (s *codingPlanSchedule) pickZeroWeightAutomaticPool(channels []*Channel, manualTotal int, now time.Time) int {
+func (s *codingPlanSchedule) pickZeroWeightAutomaticPool(channels []int, manualTotal int, now time.Time) int {
 	if manualTotal <= 0 {
 		return 0
 	}
 	var automatic []int
-	for _, channel := range channels {
-		if s.quotas[channel.Id].decision(now).halfWeights == 0 {
+	for _, id := range channels {
+		if s.quotas[id].decision(now).halfWeights == 0 {
 			continue
 		}
-		if channel.GetWeight() > 0 {
+		if channelsIDM[id].GetWeight() > 0 {
 			return 0
 		}
-		automatic = append(automatic, channel.Id)
+		automatic = append(automatic, id)
 	}
 	const minimumAutomaticPoolWeight = 1
 	if len(automatic) == 0 || rand.IntN(manualTotal+minimumAutomaticPoolWeight) >= minimumAutomaticPoolWeight {

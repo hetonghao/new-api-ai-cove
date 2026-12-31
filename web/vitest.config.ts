@@ -25,6 +25,15 @@ import { nodeTestFiles } from './scripts/run-tests.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// These tests need globals provided by the Node process. In jsdom's VM,
+// window cannot be replaced, and crypto.subtle and TransformStream are unavailable.
+const forkTests = [
+  'src/features/auth/__tests__/email-delivery.test.tsx',
+  'src/features/auth/sign-in/components/__tests__/user-auth-form.test.tsx',
+  'src/features/errors/__tests__/general-error.test.tsx',
+  'src/features/task-plugins/__tests__/plugin-icon-file.test.ts',
+]
+
 export default defineConfig({
   cacheDir: path.resolve(__dirname, '.cache/vitest'),
   resolve: {
@@ -50,9 +59,24 @@ export default defineConfig({
     testTimeout: 20000,
     clearMocks: true,
     restoreMocks: true,
-    include: [
-      'src/**/*.{test,spec}.{ts,tsx}',
-      'scripts/**/__tests__/*.test.ts',
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          // Reuse jsdom across files, with a fresh window and VM per file.
+          pool: 'vmThreads',
+          include: [
+            'src/**/*.{test,spec}.{ts,tsx}',
+            'scripts/**/__tests__/*.test.ts',
+          ],
+          exclude: [...configDefaults.exclude, ...nodeTestFiles, ...forkTests],
+        },
+      },
+      {
+        extends: true,
+        test: { name: 'forks', pool: 'forks', include: forkTests },
+      },
     ],
   },
 })

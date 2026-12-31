@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -518,7 +519,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 					active.pendingFrames = nil
 					active.pendingBytes = 0
 				}
-				if !active.info.HasSendResponse() {
+				if active.info.IsFirstResponsePending() && responsesWebSocketEventHasApplicationOutput(frame.payload) {
 					active.info.SetFirstResponseTime()
 					common.SetContextKey(active.ctx, constant.ContextKeyWebSocketFirstOutputMs, active.info.FirstResponseTime.Sub(active.info.StartTime).Milliseconds())
 				}
@@ -573,7 +574,7 @@ func runResponsesWebSocketSession(baseCtx *gin.Context, clientConn *websocket.Co
 				common.SetContextKey(active.ctx, constant.ContextKeyWebSocketCompleteMs, time.Since(active.info.StartTime).Milliseconds())
 				requestplugin.Report(active.ctx, types.RelayFormatOpenAIResponses, active.info, nil, active.pluginReply.Stopped())
 				common.CleanupBodyStorage(active.ctx)
-				service.PostTextConsumeQuota(active.ctx, active.info, usage, nil)
+				relay.ConsumeResponsesQuota(active.ctx, active.info, usage)
 				if active.tracker.Succeeded() {
 					active.rateLimit.RecordSuccess()
 				}

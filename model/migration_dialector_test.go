@@ -84,6 +84,22 @@ func TestMigrationSchemaStability(t *testing.T) {
 			recorder := &migrationSQLRecorder{}
 			db = db.Session(&gorm.Session{Logger: recorder})
 
+			t.Run("risk_policy_list_defaults", func(t *testing.T) {
+				const table = "migration_risk_lists_test"
+				t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(table)) })
+				require.NoError(t, db.Table(table).AutoMigrate(&RiskPolicy{}))
+				row := RiskPolicy{Id: 1, ProviderIDs: "[]", EnabledChannels: "[]", ExcludedModels: `["example"]`, ReviewMode: RiskReviewSelective, ActionMode: RiskActionObserve}
+				require.NoError(t, db.Table(table).Create(&row).Error)
+				recorder.reset()
+				require.NoError(t, db.Table(table).AutoMigrate(&RiskPolicy{}))
+				assert.Empty(t, recorder.schemaMutations())
+				var saved RiskPolicy
+				require.NoError(t, db.Table(table).First(&saved, 1).Error)
+				assert.Equal(t, "[]", saved.ExcludedUserIDs)
+				assert.Equal(t, `["example"]`, saved.ExcludedModels)
+				assert.Equal(t, "[]", saved.NonBlockingCategories)
+			})
+
 			t.Run("identity_and_indexes", func(t *testing.T) {
 				const table = "migration_identity_test"
 				t.Cleanup(func() { _ = db.Migrator().DropTable(table) })

@@ -14,8 +14,8 @@ const (
 func Cache() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
-		if path == "/" {
-			c.Header("Cache-Control", "no-cache")
+		if path == "/" || path == "/index.html" {
+			c.Header("Cache-Control", "no-store")
 		} else if strings.HasPrefix(path, "/static/") {
 			c.Header("Cache-Control", immutableStaticCacheControl)
 		} else {

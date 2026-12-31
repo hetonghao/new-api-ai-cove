@@ -34,7 +34,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 	}{
 		{name: "final debit succeeded", quota: 3_500_000, wantPairedUSD: 7},
 		{name: "only pre-consume succeeded", quota: 3_500_000, fundFailed: true},
-		{name: "zero log quota with failed refund", fundFailed: true},
+		{name: "zero expected quota with failed refund", fundFailed: true},
 		{name: "Redis batch accepts a wallet adjustment", quota: 3_500_000, batch: true, wantPairedUSD: 7},
 		{name: "Redis batch accepts an exact reservation", quota: reserved, batch: true, wantPairedUSD: 2},
 	} {
@@ -115,7 +115,11 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			require.Len(t, logs, 1)
 			log := logs[0]
 			require.Equal(t, model.LogTypeConsume, log.Type)
-			require.Equal(t, tc.quota, log.Quota)
+			charged := tc.quota
+			if tc.fundFailed {
+				charged = reserved
+			}
+			require.Equal(t, charged, log.Quota)
 			remaining, err := model.GetUserQuota(userID, true)
 			require.NoError(t, err)
 			wantWallet := wallet - tc.quota
@@ -132,6 +136,11 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			require.NotContains(t, metadata.Admin, "cpa_devin_credential_digest")
 			if tc.fundFailed {
 				require.Equal(t, true, metadata.Admin["cpa_devin_settlement_unconfirmed"])
+				failure, ok := metadata.Admin["settlement_failure"].(map[string]any)
+				require.True(t, ok)
+				require.EqualValues(t, tc.quota, failure["expected_quota"])
+				require.EqualValues(t, reserved, failure["pre_consumed_quota"])
+				require.Equal(t, false, failure["commit_unknown"])
 			} else {
 				require.NotContains(t, metadata.Admin, "cpa_devin_settlement_unconfirmed")
 			}
@@ -139,7 +148,7 @@ func testDeviMonFinalFundingControlsBillingAttribution(t *testing.T) {
 			start, end := log.CreatedAt-60, log.CreatedAt+1
 			ledgerQuota, _, unconfirmed, err := model.GetDeviMonRevenueQuota(t.Context(), start, end)
 			require.NoError(t, err)
-			require.EqualValues(t, tc.quota, ledgerQuota)
+			require.EqualValues(t, charged, ledgerQuota)
 			require.Equal(t, tc.fundFailed, unconfirmed)
 			row := model.DeviMonSettlement{StartAt: &start, EndAt: end, PoolMatched: true,
 				RevenueUSD: ptrFloat(float64(ledgerQuota) / 500000), RevenueQuota: &ledgerQuota}

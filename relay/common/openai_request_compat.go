@@ -22,7 +22,7 @@ func NormalizeOfficialOpenAIChatRequest(rawURL string, info *RelayInfo, body []b
 		return body, nil
 	}
 	model := gjson.GetBytes(body, "model").String()
-	if info != nil && info.IsChannelTest && isOpenAIChatModelSnapshot(model, "gpt-6.3-astra") {
+	if info != nil && info.IsChannelTest && IsOpenAIChatModelSnapshot(model, "gpt-6.3-astra") {
 		updated, err := normalizeOpenAIChatTestTokenLimit(body)
 		if err != nil {
 			return nil, fmt.Errorf("normalize OpenAI Chat channel test token limit: %w", err)
@@ -31,7 +31,7 @@ func NormalizeOfficialOpenAIChatRequest(rawURL string, info *RelayInfo, body []b
 	}
 
 	// https://developers.openai.com/api/docs/guides/latest-model#migration-quickstart
-	functionCallingRequiresNoReasoning := isOpenAIChatModelSnapshot(model, "gpt-6-luna") || isOpenAIChatModelSnapshot(model, "gpt-6-sol")
+	functionCallingRequiresNoReasoning := IsOpenAIChatModelSnapshot(model, "gpt-6-luna") || IsOpenAIChatModelSnapshot(model, "gpt-6-sol")
 	functions := gjson.GetBytes(body, "functions")
 	if !functionCallingRequiresNoReasoning || (!gjson.GetBytes(body, `tools.#(type=="function")`).Exists() &&
 		(!functions.IsArray() || len(functions.Array()) == 0)) {
@@ -60,7 +60,7 @@ func normalizeOpenAIChatTestTokenLimit(body []byte) ([]byte, error) {
 	return sjson.DeleteBytes(body, "max_tokens")
 }
 
-func isOpenAIChatModelSnapshot(model, base string) bool {
+func IsOpenAIChatModelSnapshot(model, base string) bool {
 	if model == base {
 		return true
 	}

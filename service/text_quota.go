@@ -397,7 +397,10 @@ func usageSemanticFromUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) 
 	return "openai"
 }
 
+// PostTextConsumeQuota 也为 Embedding、重排等只计输入的请求计费。输出 Token 为 0
+// 可以是正常结果，须将原始用量交给 settleUsageQuota 统一判断是否免扣费。
 func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []*common.Message) {
+	usage = usageForSettlement(relayInfo, usage)
 	originUsage := usage
 	billingUsage := effectiveBillingUsage(usage)
 	if usage == nil {
@@ -455,17 +458,11 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		extraContent = append(extraContent, common.NewMessage("Audio input cost {{quota}}", map[string]any{"quota": logger.FormatQuota(common.QuotaFromDecimal(q))}))
 	}
 
-	if !summary.hasBillableUsage() {
+	billable := summary.hasBillableUsage()
+	charged, settlementAdmin := settleUsageQuota(ctx, relayInfo, originUsage, summary.Quota, billable)
+	if !billable && charged == 0 {
 		extraContent = append(extraContent, common.NewMessage("Upstream returned no usage, so nothing was charged (possibly an upstream timeout)"))
 		logger.LogError(ctx, common.LogText("total tokens is 0, cannot consume quota, userId %d, channelId %d, tokenId %d, model %s， pre-consumed quota %d", relayInfo.UserId, relayInfo.ChannelId, relayInfo.TokenId, summary.ModelName, relayInfo.FinalPreConsumedQuota))
-	} else {
-		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, summary.Quota)
-		model.UpdateChannelUsedQuota(relayInfo.ChannelId, summary.Quota)
-	}
-
-	settlementErr := SettleBilling(ctx, relayInfo, summary.Quota)
-	if settlementErr != nil {
-		logger.LogError(ctx, common.LogText("error settling billing: %s", settlementErr.Error()))
 	}
 
 	logModel := summary.ModelName
@@ -541,6 +538,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 
 	}
 
+	other.MergeAdmin(settlementAdmin)
 	attachQuotaSaturation(ctx, relayInfo, other)
 
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
@@ -549,14 +547,14 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		CompletionTokens:    summary.CompletionTokens,
 		ModelName:           logModel,
 		TokenName:           summary.TokenName,
-		Quota:               summary.Quota,
+		Quota:               charged,
 		Content:             extraContent,
 		TokenId:             relayInfo.TokenId,
 		UseTimeSeconds:      int(summary.UseTimeSeconds),
 		IsStream:            relayInfo.IsStream,
 		Group:               relayInfo.UsingGroup,
 		Other:               other,
-		CPASettlementFailed: relayInfo.ChannelId == model.DeviMonRevenueChannel && settlementErr != nil,
+		CPASettlementFailed: relayInfo.ChannelId == model.DeviMonRevenueChannel && settlementAdmin["settlement_failure"] != nil,
 	})
 	relayInfo.PerformanceOutputTokens = int64(summary.CompletionTokens)
 }

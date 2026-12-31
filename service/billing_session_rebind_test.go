@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,10 @@ type rebindCountingFunding struct {
 
 func (*rebindCountingFunding) Source() string       { return BillingSourceWallet }
 func (*rebindCountingFunding) PreConsume(int) error { return nil }
-func (f *rebindCountingFunding) Settle(int) error   { f.settles.Add(1); return nil }
+func (f *rebindCountingFunding) Settle(int, *model.SettlementToken) error {
+	f.settles.Add(1)
+	return nil
+}
 func (f *rebindCountingFunding) Refund() error {
 	f.refunds.Add(1)
 	if f.refundDone != nil {

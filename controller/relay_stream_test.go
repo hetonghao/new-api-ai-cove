@@ -323,7 +323,7 @@ func TestRelayKeepAliveHonorsStreamSettings(t *testing.T) {
 			c.Request.Header.Set("Content-Type", "application/json")
 			common.SetContextKey(c, constant.ContextKeyOriginalModel, "claude-sonnet-4-20250514")
 			Relay(c, types.RelayFormatClaude)
-			require.Equal(t, http.StatusInternalServerError, recorder.Code)
+			require.Equal(t, http.StatusBadRequest, recorder.Code)
 			require.Contains(t, recorder.Header().Get("Content-Type"), "application/json")
 			require.NotContains(t, recorder.Body.String(), ": PING")
 			var response map[string]any
@@ -344,7 +344,7 @@ func TestRelayStreamErrorAfterKeepAlive(t *testing.T) {
 			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, "https://provider.example")
 			common.SetContextKey(c, constant.ContextKeyUpstreamRequestOrigin, "https://provider.example")
 			apiError := types.NewErrorWithStatusCode(errors.New("upstream rejected input at https://provider.example/v1/messages"), types.ErrorCodeBadResponseStatusCode, http.StatusBadRequest)
-			writeRelayStreamError(c, format, apiError)
+			helper.StreamErrorData(c, format, apiError)
 			require.Equal(t, http.StatusOK, recorder.Code)
 			require.Equal(t, "text/event-stream", recorder.Header().Get("Content-Type"))
 			require.Contains(t, recorder.Body.String(), "upstream rejected input")
@@ -412,7 +412,7 @@ func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
 			{name: "text already emitted", prefix: startup + "data: " + `{"type":"response.output_text.delta","delta":"already-visible"}` + "\n\n", failure: limited, wantText: "already-visible", settled: true},
 			{name: "reasoning already emitted", prefix: startup + "data: " + `{"type":"response.reasoning_summary_text.delta","delta":"already-thinking"}` + "\n\n", failure: limited, settled: true},
 			{name: "tool already emitted", prefix: startup + "data: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":""}}` + "\n\n", failure: limited, wantText: "lookup", settled: true},
-			{name: "terminal then tool conversion error", prefix: startup + "data: " + `{"type":"error","code":"insufficient_quota","message":"stop"}` + "\n\n" + "data: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":""}}` + "\n\n" + "data: " + `{"type":"response.output_text.annotation.added","annotation":[]}` + "\n\n", failure: limited, wantText: "lookup", retry500: true},
+			{name: "terminal then tool conversion error", prefix: startup + "data: " + `{"type":"error","code":"insufficient_quota","message":"stop"}` + "\n\n" + "data: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":""}}` + "\n\n" + "data: " + `{"type":"response.output_text.annotation.added","annotation":[]}` + "\n\n", failure: limited, wantText: "insufficient_quota", retry500: true},
 			{name: "reported input usage", prefix: startup, failure: strings.Replace(limited, `"usage":null`, `"usage":{"input_tokens":7,"output_tokens":0,"total_tokens":7}`, 1), settled: true},
 			{name: "reasoning-only usage", prefix: startup, failure: strings.Replace(limited, `"usage":null`, `"usage":{"output_tokens_details":{"reasoning_tokens":1}}`, 1), settled: true},
 			{name: "unknown usage extension", prefix: startup, failure: strings.Replace(limited, `"usage":null`, `"usage":{"future_charge":{"tokens":1}}`, 1), settled: true},
@@ -644,6 +644,9 @@ func TestRelayResponsesRetriesRateLimitBeforeOutput(t *testing.T) {
 				}
 				if tc.wantText != "" {
 					assert.Contains(t, recorder.Body.String(), tc.wantText)
+				}
+				if tc.wantText == "insufficient_quota" && format == types.RelayFormatOpenAI {
+					assert.NotContains(t, recorder.Body.String(), "lookup", "a terminal error stops Chat conversion before later tool events")
 				}
 				var logs []model.Log
 				require.NoError(t, db.Where("type = ?", model.LogTypeConsume).Find(&logs).Error)

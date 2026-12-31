@@ -58,7 +58,7 @@ func testSelectedChannelKey(c *gin.Context, req MultiKeyManageRequest) {
 	}
 	recordManageAudit(c, "channel.multi_key_manage", map[string]any{"id": ch.Id, "action": req.Action, "key_index": req.KeyIndex})
 	start := time.Now()
-	result := testChannel(c.Request.Context(), ch, user, req.Model, req.EndpointType, req.Stream, false)
+	result := testChannel(c.Request.Context(), ch, user, req.Model, req.EndpointType, req.Stream)
 	if result.localErr != nil || result.newAPIError != nil {
 		common.ApiErrorT(c, "Channel test failed")
 		return
@@ -157,14 +157,11 @@ func listMultiKeyChannels(c *gin.Context, order model.ChannelSortOptions, status
 		common.ApiError(c, err)
 		return
 	}
-	for _, row := range rows {
-		clearChannelInfo(row)
-	}
 	if err := model.SummarizeChannelKeys(rows); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"items": rows, "total": total, "type_counts": typeCounts, "page": page.GetPage(), "page_size": page.GetPageSize()})
+	common.ApiSuccess(c, gin.H{"items": channelsForReader(c, rows), "total": total, "type_counts": typeCounts, "page": page.GetPage(), "page_size": page.GetPageSize()})
 }
 
 func manageChannelKeys(c *gin.Context, channel *model.Channel, req MultiKeyManageRequest) {
@@ -211,7 +208,7 @@ func manageChannelKeys(c *gin.Context, channel *model.Channel, req MultiKeyManag
 		keys = append(keys, KeyStatus{
 			ChannelID: ch.Id, HasProxy: ch.GetSetting().Proxy != "", Index: i, Status: ch.Status,
 			KeyRef: ch.KeyRef(ch.Key), KeyPreview: "••••", UsedQuota: ch.UsedQuota,
-			TestTime: ch.TestTime, ResponseTime: ch.ResponseTime, DisabledTime: int64(disabledAt), Reason: reason,
+			TestTime: ch.TestTime, ResponseTime: ch.ResponseTime, DisabledTime: int64(disabledAt), Reason: common.PublicErrorText(reason),
 			Policy: model.ChannelKeyPolicy{Name: ch.Name, Priority: int(ch.GetPriority()), Weight: ch.GetWeight(), SkipAutoDisable: !ch.GetAutoBan()},
 		})
 	}

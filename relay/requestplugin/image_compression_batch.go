@@ -27,7 +27,8 @@ func beginImageCacheBatch(ctx context.Context, userID int, media []inlineMedia, 
 	var unique []string
 	occurrences := make(map[string]int)
 	for index, effect := range effects {
-		if effect.Type != requestpatch.EffectMediaReencode || effect.Media < 0 || effect.Media >= len(media) || media[effect.Media].size() > maxReencodeBytes {
+		// Forced conversions may grow the image and do not share the compression cache.
+		if effect.Type != requestpatch.EffectMediaReencode || effect.Force || effect.Media < 0 || effect.Media >= len(media) || media[effect.Media].size() > maxReencodeBytes {
 			continue
 		}
 		if keys == nil {

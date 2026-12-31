@@ -55,6 +55,12 @@ import {
   formatTimestamp,
 } from '../../lib/billing'
 
+const historyAmountOptions = {
+  digitsLarge: 2,
+  digitsSmall: 2,
+  abbreviate: false,
+}
+
 interface BillingHistoryDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -195,7 +201,7 @@ export function BillingHistoryDialog({
                     >
                       {/* Header Row */}
                       <div className='flex items-start justify-between gap-2'>
-                        <div className='flex-1 space-y-1'>
+                        <div className='min-w-0 flex-1 space-y-1'>
                           <div className='flex min-w-0 items-center gap-2'>
                             <code className='text-foreground truncate font-mono text-sm'>
                               {record.trade_no}
@@ -248,11 +254,10 @@ export function BillingHistoryDialog({
                             {t('Amount')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {formatCurrencyFromUSD(record.amount, {
-                              digitsLarge: 2,
-                              digitsSmall: 2,
-                              abbreviate: false,
-                            })}
+                            {formatCurrencyFromUSD(
+                              record.amount,
+                              historyAmountOptions
+                            )}
                           </div>
                         </div>
                         <div className='space-y-1'>

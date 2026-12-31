@@ -55,7 +55,10 @@ func setupResponsesWSRequestTest(t *testing.T) (*model.User, *model.Token) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, model.InitLogDB())
+	common.IsMasterNode = os.Getenv("LOG_SQL_DSN") != ""
+	err = model.InitLogDB()
+	common.IsMasterNode = false
+	require.NoError(t, err)
 	if model.LOG_DB != db {
 		logSQL, err := model.LOG_DB.DB()
 		require.NoError(t, err)
@@ -160,7 +163,9 @@ func newResponsesWSBillingFixture(t *testing.T, turbo bool, expression string, h
 		"perf_metrics_setting.enabled":    "true",
 	}))
 	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}))
-	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	if model.LOG_DB == model.DB {
+		require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	}
 	require.NoError(t, model.DB.Model(user).Updates(map[string]any{"quota": 100000, "setting": `{"billing_preference":"wallet_only"}`}).Error)
 	require.NoError(t, model.DB.Model(token).Update("remain_quota", 3000).Error)
 
