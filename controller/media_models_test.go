@@ -1359,9 +1359,9 @@ func TestOpenDesignKlingMediaCatalog(t *testing.T) {
 	ch := &model.Channel{Id: 7189, Type: constant.ChannelTypeTaskPlugin, Name: "opendesign", Key: "mock"}
 	ch.SetSetting(relaydto.ChannelSettings{TaskPluginKey: constant.OpenDesignVideoPlugin})
 	seedMediaChannel(t, db, ch, "default", name)
-	seedMediaPolicy(t, model.MediaPolicy{Version: 1, Models: []model.MediaModelProfile{openDesignKlingProfile(true)}, ImagePriority: []string{}, VideoPriority: []string{name}})
+	seedMediaPolicy(t, model.MediaPolicy{Version: 1, Models: []model.MediaModelProfile{openDesignKlingProfile("1.1.0")}, ImagePriority: []string{}, VideoPriority: []string{name}})
 	src := mediaTestVideoPluginSource(constant.OpenDesignVideoPlugin, `["kling-4.5-preview"]`, `[]`)
-	for _, version := range []string{"1.0.0", "1.1.0"} {
+	for _, version := range []string{"1.0.0", "1.1.0", "1.2.0"} {
 		t.Run(version, func(t *testing.T) {
 			plugin, err := jsplugin.DefaultRegistry.Register(strings.Replace(src, "1.0.0", version, 1), jsplugin.Options{})
 			require.NoError(t, err)
@@ -1379,6 +1379,15 @@ func TestOpenDesignKlingMediaCatalog(t *testing.T) {
 			ref := data.Get("data.0.operations.image_to_video")
 			if version == "1.0.0" {
 				require.False(t, ref.Exists())
+				return
+			}
+			if version == "1.2.0" {
+				require.Equal(t, int64(9), ref.Get("reference.max_images").Int())
+				require.JSONEq(t, `["first_frame","first_last","reference"]`, ref.Get("parameters.reference_mode.examples").Raw)
+				require.False(t, ref.Get("parameters.watermark").Exists())
+				require.False(t, ref.Get("parameters.dynamic_range").Exists())
+				require.False(t, ref.Get("parameters.size").Exists())
+				require.NoError(t, model.ValidateMediaPolicy(model.MediaPolicy{Version: 1, Models: []model.MediaModelProfile{openDesignKlingProfile(version)}, ImagePriority: []string{}, VideoPriority: []string{name}}))
 				return
 			}
 			require.JSONEq(t, `{"input":"inline","max_images":1}`, ref.Get("reference").Raw)

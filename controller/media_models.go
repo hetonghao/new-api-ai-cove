@@ -205,7 +205,7 @@ func openDesignKlingBinding(id string, bindings []jsplugin.ProtocolBinding) *jsp
 	return bindings[0].Plugin
 }
 
-func openDesignKlingProfile(firstFrame bool) model.MediaModelProfile {
+func openDesignKlingProfile(version string) model.MediaModelProfile {
 	minSeconds, maxSeconds := 3, 45
 	operation := func(ratios []string, reference model.MediaReference) model.MediaOperation {
 		return model.MediaOperation{
@@ -220,8 +220,15 @@ func openDesignKlingProfile(firstFrame bool) model.MediaModelProfile {
 	text := operation([]string{"16:9", "9:16", "1:1", "21:9", "4:3", "3:4"}, mediaNoReference())
 	text.Parameters["size"] = model.MediaParameter{Type: "string", Enum: []string{"854x480", "480x854", "1920x1080", "1080x1920"}}
 	ops := map[string]model.MediaOperation{"text_to_video": text}
-	if firstFrame {
+	switch version {
+	case "1.0.0":
+		// Text only.
+	case "1.1.0":
 		ops["image_to_video"] = operation([]string{"adaptive"}, model.MediaReference{Input: "inline", MaxImages: 1})
+	default:
+		imageOp := operation(append([]string{"adaptive"}, text.Parameters["aspect_ratio"].Enum...), model.MediaReference{Input: "inline", MaxImages: 9})
+		imageOp.Parameters["reference_mode"] = model.MediaParameter{Type: "string", Enum: []string{"first_frame", "first_last", "reference"}}
+		ops["image_to_video"] = imageOp
 	}
 	return model.MediaModelProfile{ID: constant.OpenDesignKlingModel, Type: "video", Operations: ops}
 }
@@ -253,7 +260,7 @@ func mediaPresetProfile(id string, endpoints map[string]bool, generation *jsplug
 	if hasVideo && (!hasImage || len(mediaVideoBindingList(generation, id)) > 0) {
 		if id == constant.OpenDesignKlingModel {
 			if plugin := openDesignKlingBinding(id, mediaVideoBindingList(generation, id)); plugin != nil {
-				return openDesignKlingProfile(plugin.Meta.Version != "1.0.0"), true
+				return openDesignKlingProfile(plugin.Meta.Version), true
 			}
 		}
 		return model.MediaModelProfile{

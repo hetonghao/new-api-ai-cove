@@ -546,3 +546,21 @@ it('validates malformed registries, priorities and hints at the form boundary', 
     'selection_hint_too_long'
   )
 })
+
+it('accepts explicit multi-image capabilities only for the OpenDesign Kling model', () => {
+  const profile = videoProfile('kling-4.5-preview')
+  const op = profile.operations.image_to_video
+  op.parameters = { ...op.parameters }
+  op.reference = { input: 'inline', max_images: 9 }
+  op.parameters.reference_mode = {
+    type: 'string',
+    enum: ['first_frame', 'first_last', 'reference'],
+  }
+  const parse = () => parseMediaModelsJson(JSON.stringify([profile]))
+  expect(parse().issue).toBeUndefined()
+  op.reference.max_images = 10
+  expect(parse().issue).toBeDefined()
+  op.reference.max_images = 2
+  profile.id = 'other'
+  expect(parse().issue).toBeDefined()
+})

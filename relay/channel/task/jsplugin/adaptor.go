@@ -414,7 +414,7 @@ func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, bod
 	wasStream := info.IsStream
 	info.IsStream = false
 	defer func() { info.IsStream = wasStream }()
-	if a.plugin.Meta.Key == constant.OpenDesignVideoPlugin && info.Action == constant.TaskActionImageToVideo {
+	if a.plugin.Meta.Key == constant.OpenDesignVideoPlugin && (info.Action == constant.TaskActionImageToVideo || info.Action == constant.TaskActionFirstTailToVideo || info.Action == constant.TaskActionReferenceToVideo) {
 		if a.submit == nil || a.submit.URL != openDesignMedia+"/videos/tasks" {
 			return nil, errors.New("unexpected OpenDesign video endpoint")
 		}

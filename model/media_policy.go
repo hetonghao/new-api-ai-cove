@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"gorm.io/gorm"
@@ -352,7 +353,8 @@ func validateMediaOperation(profile MediaModelProfile, name string, operation Me
 		return fmt.Errorf("model %q operation %q requires a parameters object", profile.ID, name)
 	}
 	for paramName, parameter := range operation.Parameters {
-		if !mediaParameterAllowlist[operation.Protocol][paramName] {
+		klingOption := profile.ID == constant.OpenDesignKlingModel && operation.Protocol == "openai_video" && name == "image_to_video" && paramName == "reference_mode"
+		if !mediaParameterAllowlist[operation.Protocol][paramName] && !klingOption {
 			return fmt.Errorf("model %q operation %q does not allow parameter %q for protocol %q", profile.ID, name, paramName, operation.Protocol)
 		}
 		if err := validateMediaParameter(profile.ID, name, paramName, parameter); err != nil {
@@ -434,6 +436,9 @@ func validateMediaReference(profile MediaModelProfile, name string, operation Me
 		return fmt.Errorf("model %q operation %q reference max_images must be between 1 and %d", profile.ID, name, mediaPolicyMaxRefImages)
 	}
 	if profile.Type == "video" && reference.MaxImages != 1 {
+		if profile.ID == constant.OpenDesignKlingModel && reference.Input == "inline" && reference.MaxImages <= 9 && len(operation.Parameters["reference_mode"].Enum) > 0 {
+			return nil
+		}
 		return fmt.Errorf("model %q operation %q accepts exactly one reference image", profile.ID, name)
 	}
 	if operation.Protocol == "gemini_generate_content" && reference.Input != "inline" {

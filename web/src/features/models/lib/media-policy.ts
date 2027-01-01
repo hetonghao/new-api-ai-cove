@@ -163,6 +163,7 @@ function isValidModelID(id: unknown): id is string {
 }
 
 function isValidMediaOperation(
+  modelId: string,
   name: string,
   type: MediaModelType,
   operation: unknown
@@ -179,6 +180,9 @@ function isValidMediaOperation(
     gemini_generate_content: ['aspect_ratio', 'resolution'],
     openai_video: ['seconds', 'size', 'aspect_ratio', 'resolution'],
   }
+  const kling = modelId === 'kling-4.5-preview' && protocol === 'openai_video'
+  if (kling && name === 'image_to_video')
+    allowedParameters.openai_video.push('reference_mode')
   for (const [name, parameter] of Object.entries(operation.parameters)) {
     if (!allowedParameters[protocol]?.includes(name) || !isRecord(parameter)) {
       return false
@@ -238,7 +242,15 @@ function isValidMediaOperation(
     return false
   }
   if (!textOperation && type === 'video' && reference.max_images !== 1) {
-    return false
+    const modes = operation.parameters.reference_mode
+    return (
+      kling &&
+      reference.input === 'inline' &&
+      reference.max_images <= 9 &&
+      isRecord(modes) &&
+      Array.isArray(modes.enum) &&
+      modes.enum.length > 0
+    )
   }
   if (
     !textOperation &&
@@ -288,7 +300,7 @@ export function parseMediaModelsJson(raw: string): {
     }
     const type = entry.type
     for (const [name, operation] of Object.entries(operations)) {
-      if (!isValidMediaOperation(name, type, operation)) {
+      if (!isValidMediaOperation(entry.id, name, type, operation)) {
         return {
           issue: {
             field: 'modelsJson',
