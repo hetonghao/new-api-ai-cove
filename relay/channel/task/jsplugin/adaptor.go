@@ -414,6 +414,19 @@ func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, bod
 	wasStream := info.IsStream
 	info.IsStream = false
 	defer func() { info.IsStream = wasStream }()
+	if a.plugin.Meta.Key == constant.OpenDesignVideoPlugin && info.Action == constant.TaskActionImageToVideo {
+		if a.submit == nil || a.submit.URL != openDesignMedia+"/videos/tasks" {
+			return nil, errors.New("unexpected OpenDesign video endpoint")
+		}
+		client, err := service.GetVerifiedTLSHTTPClientWithProxy(info.ChannelSetting.Proxy)
+		if err != nil {
+			return nil, err
+		}
+		body, err = openDesignVideoBody(c.Request.Context(), client, a.submit.Headers["Authorization"], body)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if info.ChannelType == constant.ChannelTypeTaskPlugin && a.plugin.HasProviderHook("signRequest") {
 		var raw []byte
 		if body != nil {

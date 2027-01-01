@@ -8,6 +8,11 @@ const (
 )
 
 const (
+	OpenDesignVideoPlugin = "aicove_opendesign_video"
+	OpenDesignKlingModel  = "kling-4.5-preview"
+)
+
+const (
 	TaskActionImageToVideo     = "image_to_video"
 	TaskActionTextToVideo      = "text_to_video"
 	TaskActionFirstTailToVideo = "first_tail_to_video"

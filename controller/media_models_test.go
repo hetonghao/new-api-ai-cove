@@ -1349,3 +1349,42 @@ func TestMediaModelsCatalogAutoDiscoveryDefaultsAndTokens(t *testing.T) {
 	assert.Equal(t, snapshot.ConfigVersion, loaded.ConfigVersion)
 	assert.Len(t, loaded.Policy.Models, 2)
 }
+
+func TestOpenDesignKlingMediaCatalog(t *testing.T) {
+	db := setupMediaModelsTestDB(t)
+	withSelfUseModeEnabled(t)
+	user := seedMediaUser(t, db, 7089, "default")
+	const name = constant.OpenDesignKlingModel
+	seedMediaOrdinaryModel(t, db, name, "")
+	ch := &model.Channel{Id: 7189, Type: constant.ChannelTypeTaskPlugin, Name: "opendesign", Key: "mock"}
+	ch.SetSetting(relaydto.ChannelSettings{TaskPluginKey: constant.OpenDesignVideoPlugin})
+	seedMediaChannel(t, db, ch, "default", name)
+	seedMediaPolicy(t, model.MediaPolicy{Version: 1, Models: []model.MediaModelProfile{openDesignKlingProfile(true)}, ImagePriority: []string{}, VideoPriority: []string{name}})
+	src := mediaTestVideoPluginSource(constant.OpenDesignVideoPlugin, `["kling-4.5-preview"]`, `[]`)
+	for _, version := range []string{"1.0.0", "1.1.0"} {
+		t.Run(version, func(t *testing.T) {
+			plugin, err := jsplugin.DefaultRegistry.Register(strings.Replace(src, "1.0.0", version, 1), jsplugin.Options{})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = jsplugin.DefaultRegistry.Unregister(plugin.Meta.Key) })
+			c, w := newMediaCatalogContext(t, user.Id, "?type=video")
+			MediaModels(c)
+			data := gjson.Parse(w.Body.String())
+			require.Equal(t, name, data.Get("defaults.video.model").String())
+			text := data.Get("data.0.operations.text_to_video")
+			require.Equal(t, "adapter", text.Get("source").String())
+			require.Equal(t, int64(3), text.Get("parameters.seconds.minimum").Int())
+			require.Equal(t, int64(45), text.Get("parameters.seconds.maximum").Int())
+			require.JSONEq(t, `["480p","1080p"]`, text.Get("parameters.resolution.examples").Raw)
+			require.JSONEq(t, `["16:9","9:16","1:1","21:9","4:3","3:4"]`, text.Get("parameters.aspect_ratio.examples").Raw)
+			ref := data.Get("data.0.operations.image_to_video")
+			if version == "1.0.0" {
+				require.False(t, ref.Exists())
+				return
+			}
+			require.JSONEq(t, `{"input":"inline","max_images":1}`, ref.Get("reference").Raw)
+			require.JSONEq(t, `["adaptive"]`, ref.Get("parameters.aspect_ratio.examples").Raw)
+			require.False(t, ref.Get("parameters.size").Exists())
+			require.Equal(t, "adapter", ref.Get("source").String())
+		})
+	}
+}

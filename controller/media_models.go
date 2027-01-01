@@ -198,6 +198,34 @@ func mediaVideoParameters() map[string]model.MediaParameter {
 	}
 }
 
+func openDesignKlingBinding(id string, bindings []jsplugin.ProtocolBinding) *jsplugin.LoadedPlugin {
+	if id != constant.OpenDesignKlingModel || len(bindings) != 1 || bindings[0].Plugin == nil || bindings[0].Plugin.Meta.Key != constant.OpenDesignVideoPlugin {
+		return nil
+	}
+	return bindings[0].Plugin
+}
+
+func openDesignKlingProfile(firstFrame bool) model.MediaModelProfile {
+	minSeconds, maxSeconds := 3, 45
+	operation := func(ratios []string, reference model.MediaReference) model.MediaOperation {
+		return model.MediaOperation{
+			Protocol: "openai_video", Path: "/v1/videos", Reference: reference,
+			Parameters: map[string]model.MediaParameter{
+				"seconds":      {Type: "integer", Minimum: &minSeconds, Maximum: &maxSeconds},
+				"resolution":   {Type: "string", Enum: []string{"480p", "1080p"}},
+				"aspect_ratio": {Type: "string", Enum: ratios},
+			},
+		}
+	}
+	text := operation([]string{"16:9", "9:16", "1:1", "21:9", "4:3", "3:4"}, mediaNoReference())
+	text.Parameters["size"] = model.MediaParameter{Type: "string", Enum: []string{"854x480", "480x854", "1920x1080", "1080x1920"}}
+	ops := map[string]model.MediaOperation{"text_to_video": text}
+	if firstFrame {
+		ops["image_to_video"] = operation([]string{"adaptive"}, model.MediaReference{Input: "inline", MaxImages: 1})
+	}
+	return model.MediaModelProfile{ID: constant.OpenDesignKlingModel, Type: "video", Operations: ops}
+}
+
 func mediaPresetProfile(id string, endpoints map[string]bool, generation *jsplugin.RoutingGeneration) (model.MediaModelProfile, bool) {
 	if refs, known := mediaGeminiReferenceCounts[id]; known && endpoints[string(constant.EndpointTypeGemini)] {
 		parameters := mediaGeminiParameters(id)
@@ -223,6 +251,11 @@ func mediaPresetProfile(id string, endpoints map[string]bool, generation *jsplug
 	hasImage := endpoints[string(constant.EndpointTypeImageGeneration)]
 	hasVideo := endpoints[string(constant.EndpointTypeOpenAIVideo)]
 	if hasVideo && (!hasImage || len(mediaVideoBindingList(generation, id)) > 0) {
+		if id == constant.OpenDesignKlingModel {
+			if plugin := openDesignKlingBinding(id, mediaVideoBindingList(generation, id)); plugin != nil {
+				return openDesignKlingProfile(plugin.Meta.Version != "1.0.0"), true
+			}
+		}
 		return model.MediaModelProfile{
 			ID:   id,
 			Type: "video",
@@ -725,7 +758,11 @@ func availableMediaOperation(generation *jsplugin.RoutingGeneration, constraints
 	if op.Protocol == "openai_images" && profile.ID != imageTarget {
 		op.Parameters = mediaOpenAIImageParameters(imageTarget)
 	}
-	return catalogOperation(op, imageAdapter), nil
+	result := catalogOperation(op, imageAdapter)
+	if openDesignKlingBinding(profile.ID, bindings) != nil {
+		result.Source = "adapter"
+	}
+	return result, nil
 }
 
 func mediaVideoBindings(generation *jsplugin.RoutingGeneration, protocol string, modelName string) (string, []jsplugin.ProtocolBinding) {
