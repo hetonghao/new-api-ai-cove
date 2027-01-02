@@ -69,6 +69,7 @@ export function DeviMonAPIBalanceValue(props: {
       style: 'percent',
       maximumFractionDigits: 0,
     }).format(balance.spent_usd > 0 ? value / balance.spent_usd : 0)
+  const whole = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
   const daily = (balance.daily ?? []).map((day) => ({
     key: day.date,
     label: day.date,
@@ -164,7 +165,7 @@ export function DeviMonAPIBalanceValue(props: {
       contentClassName='w-80 max-w-[min(var(--available-width),calc(100vw-2rem))]'
     >
       <span className='whitespace-nowrap tabular-nums'>
-        {formatNumber(balance.remaining_usd, locale)}
+        {whole.format(balance.remaining_usd)}/{whole.format(balance.limit_usd)}
       </span>
     </QuotaDetailsPopover>
   )

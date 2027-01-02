@@ -284,8 +284,7 @@ describe('devin monitor', () => {
       ]) {
         i18next.addResourceBundle(lang, 'translation', {})
         await act(() => i18next.changeLanguage(lang))
-        const decimal = ['fr', 'ru', 'vi'].includes(lang) ? ',' : '.'
-        expect(apiBalance.textContent).toBe(`48${decimal}23`)
+        expect(apiBalance.textContent).toBe('48/100')
       }
     } finally {
       await act(() => i18next.changeLanguage('en'))
