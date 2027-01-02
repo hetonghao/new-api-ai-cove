@@ -38,10 +38,10 @@ const (
 // Variable so tests can serve the organization API locally.
 var deviMonOpenAIBase = "https://api.openai.com/v1"
 
-// deviMonOpenAIAccess is one account's organization API credential and egress.
+// deviMonOpenAIAccess is one account's organization API identity and client.
 type deviMonOpenAIAccess struct {
 	adminKey string
-	proxyURL string
+	client   *http.Client
 }
 
 var (
@@ -161,7 +161,11 @@ func SaveDeviMonOpenAILink(ctx context.Context, email, adminKey string, limitUSD
 	if err != nil {
 		return err
 	}
-	access := deviMonOpenAIAccess{adminKey: adminKey, proxyURL: proxyURL}
+	client, err := deviMonProxyClient(proxyURL)
+	if err != nil {
+		return err
+	}
+	access := deviMonOpenAIAccess{adminKey: adminKey, client: client}
 	var organization struct {
 		ID string `json:"id"`
 	}
@@ -239,7 +243,11 @@ func readDeviMonOpenAIBalance(ctx context.Context, email, renewAt, renewStart st
 	if err != nil {
 		return nil, err
 	}
-	access := deviMonOpenAIAccess{adminKey: adminKey, proxyURL: proxyURL}
+	client, err := deviMonProxyClient(proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	access := deviMonOpenAIAccess{adminKey: adminKey, client: client}
 	start, end, ok := deviMonOpenAICycle(renewAt, renewStart)
 	if !ok {
 		return nil, errors.New("the ChatGPT subscription dates are unavailable")
@@ -621,11 +629,7 @@ func deviMonOpenAICall(ctx context.Context, access deviMonOpenAIAccess, path str
 	}
 	request.Header.Set("Authorization", "Bearer "+access.adminKey)
 	request.Header.Set("Accept", "application/json")
-	client, err := deviMonProxyClient(access.proxyURL)
-	if err != nil {
-		return err
-	}
-	response, err := client.Do(request)
+	response, err := access.client.Do(request)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
 	}
