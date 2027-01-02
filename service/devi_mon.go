@@ -836,7 +836,7 @@ func deviMonCredentialRequest(ctx context.Context, key string, file map[string]a
 	if err != nil {
 		return nil, err
 	}
-	client, err := deviMonChatGPTClient(DeviMonProxyURL(row))
+	client, err := deviMonProxyClient(DeviMonProxyURL(row))
 	if err != nil {
 		return nil, err
 	}

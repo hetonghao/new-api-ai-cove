@@ -476,7 +476,7 @@ function AccountSettingsForm(props: SettingsProps) {
                     ) : (
                       <FieldDescription>
                         {t(
-                          'Egress proxy for reading this account through the ChatGPT session. Leave empty to connect directly.'
+                          'Egress proxy for reading the ChatGPT session and OpenAI API balance of this account. Leave empty to connect directly.'
                         )}
                       </FieldDescription>
                     )}

@@ -93,9 +93,23 @@ func DeviMonProxyURL(row model.DeviMonChatGPTAccount) string {
 	return strings.TrimSpace(row.ProxyURL)
 }
 
-// deviMonChatGPTClient builds the direct client. An unset proxy keeps the
-// process default so a deployment can route through its own egress.
-func deviMonChatGPTClient(proxyURL string) (*http.Client, error) {
+// deviMonStoredProxy is the account's saved egress proxy. An account without
+// a stored ChatGPT row has none and keeps the process default.
+func deviMonStoredProxy(ctx context.Context, email string) (string, error) {
+	row, err := model.GetDeviMonChatGPTAccount(ctx, email)
+	if errors.Is(err, model.ErrDeviMonChatGPTAccountMissing) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return DeviMonProxyURL(row), nil
+}
+
+// deviMonProxyClient builds a client that exits through the account's own
+// proxy. An unset proxy keeps the process default so a deployment can route
+// through its own egress.
+func deviMonProxyClient(proxyURL string) (*http.Client, error) {
 	parsed, err := common.ParseProxyURLStrict(proxyURL)
 	if err != nil {
 		return nil, errors.New("invalid proxy URL")
@@ -173,7 +187,7 @@ func deviMonSessionCookie(sessionToken string) string {
 // deviMonExchangeSession turns a stored session cookie into an access token.
 // ChatGPT renews the cookie on every call, so the caller writes back both.
 func deviMonExchangeSession(ctx context.Context, proxyURL, sessionToken string) (accessToken, accountID, renewed string, expiresAt int64, err error) {
-	client, err := deviMonChatGPTClient(proxyURL)
+	client, err := deviMonProxyClient(proxyURL)
 	if err != nil {
 		return "", "", "", 0, err
 	}

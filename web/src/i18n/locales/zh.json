@@ -8968,7 +8968,7 @@
     "Save proxy": "保存代理",
     "Proxy address saved": "已保存代理地址",
     "Could not save the proxy address": "无法保存代理地址",
-    "Egress proxy for reading this account through the ChatGPT session. Leave empty to connect directly.": "通过 ChatGPT 会话读取该账号时使用的出口代理。留空则直连。",
+    "Egress proxy for reading the ChatGPT session and OpenAI API balance of this account. Leave empty to connect directly.": "读取该账号的 ChatGPT 会话与 OpenAI API 余额时使用的出口代理。留空则直连。",
     "Save the ChatGPT session first, then the proxy address.": "请先保存 ChatGPT 会话，再保存代理地址。",
     "Enable after quota resets": "重置后自启",
     "When quota runs out": "额度耗尽时",

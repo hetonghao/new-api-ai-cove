@@ -38,6 +38,12 @@ const (
 // Variable so tests can serve the organization API locally.
 var deviMonOpenAIBase = "https://api.openai.com/v1"
 
+// deviMonOpenAIAccess is one account's organization API credential and egress.
+type deviMonOpenAIAccess struct {
+	adminKey string
+	proxyURL string
+}
+
 var (
 	// ErrDeviMonOpenAIOrganizationMismatch stops a key from another organization
 	// being bound to this mailbox, which would report someone else's spend.
@@ -151,16 +157,21 @@ func SaveDeviMonOpenAILink(ctx context.Context, email, adminKey string, limitUSD
 		}
 		return model.SaveDeviMonOpenAIAccount(ctx, &row)
 	}
+	proxyURL, err := deviMonStoredProxy(ctx, email)
+	if err != nil {
+		return err
+	}
+	access := deviMonOpenAIAccess{adminKey: adminKey, proxyURL: proxyURL}
 	var organization struct {
 		ID string `json:"id"`
 	}
-	if err := deviMonOpenAICall(ctx, adminKey, "/organization", nil, &organization); err != nil {
+	if err := deviMonOpenAICall(ctx, access, "/organization", nil, &organization); err != nil {
 		return err
 	}
 	var probe struct {
 		Object string `json:"object"`
 	}
-	if err := deviMonOpenAICall(ctx, adminKey, "/organization/costs", url.Values{
+	if err := deviMonOpenAICall(ctx, access, "/organization/costs", url.Values{
 		"start_time":   {strconv.FormatInt(time.Now().AddDate(0, 0, -1).Unix(), 10)},
 		"bucket_width": {"1d"},
 		"limit":        {"1"},
@@ -171,7 +182,7 @@ func SaveDeviMonOpenAILink(ctx context.Context, email, adminKey string, limitUSD
 		Data    []deviMonOpenAIMember `json:"data"`
 		HasMore bool                  `json:"has_more"`
 	}
-	if err := deviMonOpenAICall(ctx, adminKey, "/organization/users", url.Values{
+	if err := deviMonOpenAICall(ctx, access, "/organization/users", url.Values{
 		"limit": {strconv.Itoa(deviMonOpenAIMemberPageSize)},
 	}, &members); err != nil {
 		return err
@@ -224,6 +235,11 @@ func readDeviMonOpenAIBalance(ctx context.Context, email, renewAt, renewStart st
 	if err != nil {
 		return nil, errors.New("the stored OpenAI admin key cannot be read")
 	}
+	proxyURL, err := deviMonStoredProxy(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	access := deviMonOpenAIAccess{adminKey: adminKey, proxyURL: proxyURL}
 	start, end, ok := deviMonOpenAICycle(renewAt, renewStart)
 	if !ok {
 		return nil, errors.New("the ChatGPT subscription dates are unavailable")
@@ -243,11 +259,11 @@ func readDeviMonOpenAIBalance(ctx context.Context, email, renewAt, renewStart st
 	}
 
 	firstDay := start.UTC().Truncate(deviMonOpenAIDay)
-	costs, err := deviMonOpenAICosts(ctx, adminKey, firstDay, deviMonOpenAICeilDay(until))
+	costs, err := deviMonOpenAICosts(ctx, access, firstDay, deviMonOpenAICeilDay(until))
 	if err != nil {
 		return nil, err
 	}
-	factors, unsplittable, err := deviMonOpenAIDayFactors(ctx, adminKey, start, until, end.Before(now), costs)
+	factors, unsplittable, err := deviMonOpenAIDayFactors(ctx, access, start, until, end.Before(now), costs)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +300,7 @@ func readDeviMonOpenAIBalance(ctx context.Context, email, renewAt, renewStart st
 	balance.RemainingUSD = limit - balance.SpentUSD
 	// The breakdown is informational: a failed usage read must not hide a
 	// balance that was already computed from billed costs.
-	if usage, err := deviMonOpenAIModelUsage(ctx, adminKey, firstDay, deviMonOpenAICeilDay(until)); err == nil {
+	if usage, err := deviMonOpenAIModelUsage(ctx, access, firstDay, deviMonOpenAICeilDay(until)); err == nil {
 		balance.Models = deviMonOpenAIAggregateModels(usage, factors)
 	}
 	return balance, nil
@@ -332,13 +348,13 @@ func deviMonOpenAICeilDay(t time.Time) time.Time {
 // deviMonOpenAIDayFactors scales the two boundary days to the part of the day
 // inside the cycle. The end day only needs it when the cycle already ended;
 // an open cycle is measured up to now, which is all the day bucket holds.
-func deviMonOpenAIDayFactors(ctx context.Context, adminKey string, start, until time.Time, ended bool, costs map[time.Time]*deviMonOpenAIDayCost) (map[time.Time]float64, []time.Time, error) {
+func deviMonOpenAIDayFactors(ctx context.Context, access deviMonOpenAIAccess, start, until time.Time, ended bool, costs map[time.Time]*deviMonOpenAIDayCost) (map[time.Time]float64, []time.Time, error) {
 	firstDay := start.UTC().Truncate(deviMonOpenAIDay)
 	lastDay := until.UTC().Truncate(deviMonOpenAIDay)
 	factors := map[time.Time]float64{}
 	var unsplittable []time.Time
 	split := func(day, from, to time.Time) error {
-		share, splittable, err := deviMonOpenAIDayShare(ctx, adminKey, day, from, to)
+		share, splittable, err := deviMonOpenAIDayShare(ctx, access, day, from, to)
 		if err != nil {
 			return err
 		}
@@ -383,23 +399,23 @@ func deviMonOpenAIDayBilled(costs map[time.Time]*deviMonOpenAIDayCost, day time.
 // [from, until). A day without usage tokens cannot be split at all, so it
 // reports splittable=false and the caller keeps that day's spend out of the
 // cycle instead of charging it to a cycle it may not belong to.
-func deviMonOpenAIDayShare(ctx context.Context, adminKey string, day, from, until time.Time) (float64, bool, error) {
-	whole, err := deviMonOpenAIHourlyTokens(ctx, adminKey, day, day.Add(deviMonOpenAIDay))
+func deviMonOpenAIDayShare(ctx context.Context, access deviMonOpenAIAccess, day, from, until time.Time) (float64, bool, error) {
+	whole, err := deviMonOpenAIHourlyTokens(ctx, access, day, day.Add(deviMonOpenAIDay))
 	if err != nil {
 		return 0, false, err
 	}
 	if whole <= 0 {
 		return 0, false, nil
 	}
-	inside, err := deviMonOpenAIHourlyTokens(ctx, adminKey, from, until)
+	inside, err := deviMonOpenAIHourlyTokens(ctx, access, from, until)
 	if err != nil {
 		return 0, false, err
 	}
 	return math.Min(math.Max(inside/whole, 0), 1), true, nil
 }
 
-func deviMonOpenAIHourlyTokens(ctx context.Context, adminKey string, from, until time.Time) (float64, error) {
-	buckets, err := deviMonOpenAIUsage(ctx, adminKey, from, until, "1h", "")
+func deviMonOpenAIHourlyTokens(ctx context.Context, access deviMonOpenAIAccess, from, until time.Time) (float64, error) {
+	buckets, err := deviMonOpenAIUsage(ctx, access, from, until, "1h", "")
 	if err != nil {
 		return 0, err
 	}
@@ -424,7 +440,7 @@ type deviMonOpenAICostBucket struct {
 	} `json:"results"`
 }
 
-func deviMonOpenAICosts(ctx context.Context, adminKey string, from, endTime time.Time) (map[time.Time]*deviMonOpenAIDayCost, error) {
+func deviMonOpenAICosts(ctx context.Context, access deviMonOpenAIAccess, from, endTime time.Time) (map[time.Time]*deviMonOpenAIDayCost, error) {
 	days := map[time.Time]*deviMonOpenAIDayCost{}
 	cursor := ""
 	for range deviMonOpenAIMaxPages {
@@ -443,7 +459,7 @@ func deviMonOpenAICosts(ctx context.Context, adminKey string, from, endTime time
 			HasMore  bool                      `json:"has_more"`
 			NextPage string                    `json:"next_page"`
 		}
-		if err := deviMonOpenAICall(ctx, adminKey, "/organization/costs", query, &page); err != nil {
+		if err := deviMonOpenAICall(ctx, access, "/organization/costs", query, &page); err != nil {
 			return nil, err
 		}
 		for _, bucket := range page.Data {
@@ -497,7 +513,7 @@ type deviMonOpenAIUsageBucket struct {
 	} `json:"results"`
 }
 
-func deviMonOpenAIUsage(ctx context.Context, adminKey string, from, until time.Time, bucketWidth, groupBy string) ([]deviMonOpenAIUsageBucket, error) {
+func deviMonOpenAIUsage(ctx context.Context, access deviMonOpenAIAccess, from, until time.Time, bucketWidth, groupBy string) ([]deviMonOpenAIUsageBucket, error) {
 	buckets := []deviMonOpenAIUsageBucket{}
 	cursor := ""
 	for range deviMonOpenAIMaxPages {
@@ -522,7 +538,7 @@ func deviMonOpenAIUsage(ctx context.Context, adminKey string, from, until time.T
 			HasMore  bool                       `json:"has_more"`
 			NextPage string                     `json:"next_page"`
 		}
-		if err := deviMonOpenAICall(ctx, adminKey, "/organization/usage/completions", query, &page); err != nil {
+		if err := deviMonOpenAICall(ctx, access, "/organization/usage/completions", query, &page); err != nil {
 			return nil, err
 		}
 		buckets = append(buckets, page.Data...)
@@ -539,8 +555,8 @@ func deviMonOpenAIUsage(ctx context.Context, adminKey string, from, until time.T
 
 // deviMonOpenAIModelUsage reads per-model token usage per whole day, so the
 // same boundary factors keep the breakdown consistent with the counted spend.
-func deviMonOpenAIModelUsage(ctx context.Context, adminKey string, from, endTime time.Time) (map[time.Time]map[string]DeviMonAPIModelUsage, error) {
-	buckets, err := deviMonOpenAIUsage(ctx, adminKey, from, endTime, "1d", "model")
+func deviMonOpenAIModelUsage(ctx context.Context, access deviMonOpenAIAccess, from, endTime time.Time) (map[time.Time]map[string]DeviMonAPIModelUsage, error) {
+	buckets, err := deviMonOpenAIUsage(ctx, access, from, endTime, "1d", "model")
 	if err != nil {
 		return nil, err
 	}
@@ -592,7 +608,7 @@ func deviMonOpenAIAggregateModels(days map[time.Time]map[string]DeviMonAPIModelU
 	return list
 }
 
-func deviMonOpenAICall(ctx context.Context, adminKey, path string, query url.Values, out any) error {
+func deviMonOpenAICall(ctx context.Context, access deviMonOpenAIAccess, path string, query url.Values, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, deviMonOpenAIRequestTimeout)
 	defer cancel()
 	target := deviMonOpenAIBase + path
@@ -603,9 +619,13 @@ func deviMonOpenAICall(ctx context.Context, adminKey, path string, query url.Val
 	if err != nil {
 		return errors.New("request failed")
 	}
-	request.Header.Set("Authorization", "Bearer "+adminKey)
+	request.Header.Set("Authorization", "Bearer "+access.adminKey)
 	request.Header.Set("Accept", "application/json")
-	response, err := (&http.Client{Transport: newRelayHTTPTransport()}).Do(request)
+	client, err := deviMonProxyClient(access.proxyURL)
+	if err != nil {
+		return err
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
 	}

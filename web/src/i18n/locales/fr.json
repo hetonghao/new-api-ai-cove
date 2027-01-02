@@ -8968,7 +8968,7 @@
     "Save proxy": "Save proxy",
     "Proxy address saved": "Proxy address saved",
     "Could not save the proxy address": "Could not save the proxy address",
-    "Egress proxy for reading this account through the ChatGPT session. Leave empty to connect directly.": "Egress proxy for reading this account through the ChatGPT session. Leave empty to connect directly.",
+    "Egress proxy for reading the ChatGPT session and OpenAI API balance of this account. Leave empty to connect directly.": "Proxy de sortie pour lire la session ChatGPT et le solde de l’API OpenAI de ce compte. Laisser vide pour se connecter directement.",
     "Save the ChatGPT session first, then the proxy address.": "Save the ChatGPT session first, then the proxy address.",
     "Enable after quota resets": "Réactiver après la réinitialisation",
     "When quota runs out": "Si le quota est épuisé",

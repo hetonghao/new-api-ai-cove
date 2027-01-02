@@ -90,10 +90,20 @@ func deviMonOpenAIStore(t *testing.T, email string, limitUSD float64) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	require.NoError(t, model.SaveDeviMonOpenAIAccount(t.Context(), &model.DeviMonOpenAIAccount{
 		Email: email, AdminKey: mustEncryptDeviMonKey(t, "sk-admin-test"), LimitUSD: limitUSD,
 	}))
+}
+
+// deviMonOpenAIBindProxy gives an email the ChatGPT row that carries an
+// account's egress proxy, without needing a signed-in session.
+func deviMonOpenAIBindProxy(t *testing.T, email, proxyURL string) {
+	t.Helper()
+	require.NoError(t, model.SaveDeviMonChatGPTAccount(t.Context(), &model.DeviMonChatGPTAccount{
+		Email: email, AccountID: "acct-" + email, Channel: model.DeviMonChannelChatGPT,
+	}))
+	require.NoError(t, SetDeviMonAccountProxy(t.Context(), email, proxyURL))
 }
 
 func deviMonOpenAIHour(t *testing.T, value string) int64 {
@@ -140,6 +150,34 @@ func TestDeviMonOpenAIBalanceCountsOnlyTheCurrentCycle(t *testing.T) {
 	assert.InDelta(t, spent, balance.Composition[0].AmountUSD, 1e-9)
 	require.NotEmpty(t, balance.Models)
 	assert.Equal(t, "gpt-6.1-sol", balance.Models[0].Model)
+}
+
+// The balance reads the organization API from the gateway, so it must exit
+// through the account's own proxy instead of the gateway's default route.
+func TestDeviMonOpenAIBalanceUsesTheAccountProxy(t *testing.T) {
+	previous := model.DB
+	model.DB = deviMonOpenAITestDB(t)
+	t.Cleanup(func() { model.DB = previous })
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
+	ctx := t.Context()
+	require.NoError(t, model.SaveDeviMonOpenAIAccount(ctx, &model.DeviMonOpenAIAccount{
+		Email: "owner@example.com", AdminKey: mustEncryptDeviMonKey(t, "sk-admin-test"), LimitUSD: 200,
+	}))
+	server := deviMonOpenAIServer(t, deviMonOpenAIFake{
+		costs:  map[string]float64{"2026-12-19": 5},
+		models: map[string]int64{"2026-12-19": 50},
+	})
+	defer server.Close()
+	deviMonOpenAIBindProxy(t, "owner@example.com", server.URL)
+	restore := deviMonReplaceOpenAIBase(t, "http://openai.invalid/v1")
+	defer restore()
+
+	balance, err := readDeviMonOpenAIBalance(ctx, "owner@example.com",
+		"2027-01-19T00:00:00Z", "2026-12-19T00:00:00Z", time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.NotNil(t, balance)
+	assert.InDelta(t, 5.0, balance.SpentUSD, 1e-9)
+	require.NotEmpty(t, balance.Models)
 }
 
 // A start claim older than the month before the renewal is a sign-in
@@ -208,7 +246,7 @@ func TestDeviMonOpenAIBalanceSkipsAccountsWithoutAKey(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 
 	balance, err := readDeviMonOpenAIBalance(t.Context(), "none@example.com",
 		"2027-01-18T13:49:00Z", "2026-12-18T13:49:00Z", time.Now())
@@ -253,7 +291,7 @@ func TestDeviMonSaveOpenAIAccountRejectsAKeyFromAnotherOrganization(t *testing.T
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	server := deviMonOpenAIOrgServer(t, "someone-else@example.com")
 	defer server.Close()
 	restore := deviMonReplaceOpenAIBase(t, server.URL+"/v1")
@@ -269,7 +307,7 @@ func TestDeviMonSaveOpenAIAccountRejectsAKeyWithoutUsageAccess(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		if request.URL.Path == "/v1/organization/costs" {
@@ -287,11 +325,30 @@ func TestDeviMonSaveOpenAIAccountRejectsAKeyWithoutUsageAccess(t *testing.T) {
 	require.ErrorIs(t, err, ErrDeviMonOpenAIKeyScope)
 }
 
+// Key verification calls OpenAI before storing the key, so it has to use the
+// account's proxy as well.
+func TestDeviMonSaveOpenAIAccountUsesTheAccountProxy(t *testing.T) {
+	previous := model.DB
+	model.DB = deviMonOpenAITestDB(t)
+	t.Cleanup(func() { model.DB = previous })
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
+	ctx := t.Context()
+	server := deviMonOpenAIOrgServer(t, "owner@example.com")
+	defer server.Close()
+	deviMonOpenAIBindProxy(t, "owner@example.com", server.URL)
+	restore := deviMonReplaceOpenAIBase(t, "http://openai.invalid/v1")
+	defer restore()
+
+	require.NoError(t, DeviMonSaveOpenAIAccount(ctx, "owner@example.com", "sk-admin-test", 200))
+	_, err := model.GetDeviMonOpenAIAccount(ctx, "owner@example.com")
+	require.NoError(t, err)
+}
+
 func TestDeviMonSaveOpenAIAccountStoresTheKeyEncrypted(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	server := deviMonOpenAIOrgServer(t, "Owner@Example.com")
 	defer server.Close()
 	restore := deviMonReplaceOpenAIBase(t, server.URL+"/v1")
@@ -316,7 +373,7 @@ func TestDeviMonChannelKeyFollowsReorderAndRejectsReplacement(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.Channel{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}, &model.Channel{}))
 	server := deviMonOpenAIOrgServer(t, "owner@example.com")
 	defer server.Close()
 	defer deviMonReplaceOpenAIBase(t, server.URL+"/v1")()
@@ -351,7 +408,7 @@ func TestDeviMonLegacyChannelLinkRequiresAnAdminKeyForCosts(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	ctx := t.Context()
 	ref := "1:legacy"
 	const email = "owner@example.com"
@@ -373,7 +430,7 @@ func TestDeviMonSaveOpenAIAccountRejectsANonPositiveLimit(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 
 	require.ErrorIs(t, DeviMonSaveOpenAIAccount(t.Context(), "owner@example.com", "sk-admin-test", 0), ErrDeviMonOpenAIInvalidLimit)
 	require.ErrorIs(t, DeviMonSaveOpenAIAccount(t.Context(), "owner@example.com", "sk-admin-test", -5), ErrDeviMonOpenAIInvalidLimit)
@@ -385,7 +442,7 @@ func TestDeviMonSaveOpenAIAccountUpdatesTheLimitWithoutAKey(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	require.NoError(t, model.SaveDeviMonOpenAIAccount(t.Context(), &model.DeviMonOpenAIAccount{
 		Email: "owner@example.com", AdminKey: mustEncryptDeviMonKey(t, "sk-admin-stored"), LimitUSD: 200,
 	}))
@@ -412,7 +469,7 @@ func TestDeviMonSaveOpenAIAccountRejectsAnEmptyKeyWithoutAStoredOne(t *testing.T
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 
 	require.ErrorIs(t, DeviMonSaveOpenAIAccount(t.Context(), "owner@example.com", "", 200), ErrDeviMonOpenAIKeyRejected)
 }
@@ -424,7 +481,7 @@ func TestDeviMonSaveOpenAIAccountAcceptsATruncatedMemberList(t *testing.T) {
 	previous := model.DB
 	model.DB = deviMonOpenAITestDB(t)
 	t.Cleanup(func() { model.DB = previous })
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	server := deviMonOpenAIOrgServer(t, "someone-else@example.com", true)
 	defer server.Close()
 	restore := deviMonReplaceOpenAIBase(t, server.URL+"/v1")
@@ -510,7 +567,7 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2)
 	start := day.Add(13*time.Hour + 49*time.Minute)
 	end := start.AddDate(0, 1, 0)
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	t.Cleanup(func() {
 		require.NoError(t, model.DeleteDeviMonOpenAIAccount(context.Background(), "owner@example.com"))
 	})
@@ -617,7 +674,7 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 
 // An account without a stored key keeps the row it had before this feature.
 func TestDeviMonCollectionLeavesUnconfiguredAccountsAlone(t *testing.T) {
-	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.DeviMonOpenAIAccount{}, &model.DeviMonChatGPTAccount{}))
 	t.Cleanup(func() {
 		require.NoError(t, model.DeleteDeviMonOpenAIAccount(context.Background(), "plain@example.com"))
 	})
