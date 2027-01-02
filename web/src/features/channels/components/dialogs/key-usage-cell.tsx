@@ -20,13 +20,14 @@ import { useTranslation } from 'react-i18next'
 import type { z } from 'zod'
 
 import { StatusBadge } from '@/components/status-badge'
+import { DeviMonPlanTierBadge } from '@/features/devin-monitor/components/devi-mon-plan-tier'
 import { formatUSD } from '@/features/devin-monitor/components/devi-mon-settlement-format'
 import type { deviMonChannelKeySchema } from '@/features/devin-monitor/types'
 import { QuotaWindow } from '@/features/upstream-subscriptions/components/quota-window'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import dayjs from '@/lib/dayjs'
 
-import { formatTimestamp } from '../../lib'
 import type { KeyStatus } from '../../types'
 
 export function KeyUsageCell(props: {
@@ -40,13 +41,23 @@ export function KeyUsageCell(props: {
   const account = props.account
   const limit = account?.limit_usd
   const spent = account?.spent_usd
-  const amount = (value: number) => formatUSD(value, locale ?? 'en', undefined)
+  const usd = (value: number) =>
+    formatUSD(value, locale ?? 'en', undefined, 0)
+  const whole = new Intl.NumberFormat(locale ?? 'en', {
+    maximumFractionDigits: 0,
+  })
+  const planType = account?.plan_type?.trim()
   if (limit != null && limit > 0 && spent != null) {
     return (
-      <div className='max-w-60 min-w-36 whitespace-normal tabular-nums'>
+      <div className='max-w-72 min-w-40 whitespace-normal tabular-nums'>
         <QuotaWindow
-          label={`${amount(spent)} / ${amount(limit)}`}
+          label={`${usd(spent)}/${whole.format(limit)}`}
+          labelAccessory={
+            planType ? <DeviMonPlanTierBadge planType={planType} /> : undefined
+          }
           subscriptionName={props.item.policy?.name || t('OpenAI API balance')}
+          hideResetMinutes
+          wholePercent
           window={{
             used_percent: Math.max(0, (spent * 100) / limit),
             status: 'ok',
@@ -58,7 +69,7 @@ export function KeyUsageCell(props: {
             account?.observed_at_ms ? (
               <span className='text-muted-foreground text-xs'>
                 {t('Updated')}{' '}
-                {formatTimestamp(Math.floor(account.observed_at_ms / 1000))}
+                {dayjs(account.observed_at_ms).format('MM-DD HH:mm')}
               </span>
             ) : undefined
           }
@@ -68,19 +79,22 @@ export function KeyUsageCell(props: {
   }
   const value =
     spent != null
-      ? amount(spent)
+      ? usd(spent)
       : formatQuotaWithCurrency(props.item.used_quota, {
           digitsSmall: 4,
           digitsLarge: 2,
           locale,
         })
   return (
-    <StatusBadge
-      variant='neutral'
-      size='sm'
-      label={value}
-      showDot={false}
-      copyable={false}
-    />
+    <div className='flex flex-wrap items-center gap-1'>
+      <StatusBadge
+        variant='neutral'
+        size='sm'
+        label={value}
+        showDot={false}
+        copyable={false}
+      />
+      {planType && <DeviMonPlanTierBadge planType={planType} />}
+    </div>
   )
 }

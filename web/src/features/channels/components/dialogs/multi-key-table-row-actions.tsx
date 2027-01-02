@@ -38,6 +38,7 @@ export function MultiKeyTableRowActions(props: {
   canTest: boolean
   canEdit: boolean
   merged: boolean
+  toggling?: boolean
   onEdit: () => void
   onTested: (milliseconds?: number) => void
   onAction: (action: MultiKeyConfirmAction) => void
@@ -93,6 +94,7 @@ export function MultiKeyTableRowActions(props: {
                   keyIndex: item.index,
                 })
         }
+        toggling={props.toggling}
         canDelete={props.canEdit}
         onDelete={
           props.merged || quarantined

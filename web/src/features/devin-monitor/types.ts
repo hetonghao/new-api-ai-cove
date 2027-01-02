@@ -92,6 +92,7 @@ export const deviMonChannelKeySchema = z.object({
   name: z.string(),
   disabled: z.boolean(),
   bound_email: z.string().optional(),
+  plan_type: z.string().optional(),
   renew_at: z.number().int().optional(),
   limit_usd: z.number().optional(),
   spent_usd: z.number().optional(),

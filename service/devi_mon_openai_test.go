@@ -640,6 +640,7 @@ func TestDeviMonCollectionReadsTheOpenAIBalance(t *testing.T) {
 	assert.Nil(t, keys[0].LimitUSD)
 	require.NotNil(t, keys[1].LimitUSD)
 	assert.Equal(t, 200.0, *keys[1].LimitUSD)
+	assert.Equal(t, "pro", keys[1].PlanType)
 	require.NotNil(t, keys[1].SpentUSD)
 	assert.InDelta(t, 11.666666667, *keys[1].SpentUSD, 1e-8)
 	assert.InDelta(t, 188.333333333, *keys[1].RemainingUSD, 1e-8)

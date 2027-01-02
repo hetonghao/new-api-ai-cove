@@ -69,6 +69,7 @@ type DeviMonChannelKey struct {
 	KeyRef       string   `json:"key_ref"`
 	Disabled     bool     `json:"disabled"`
 	BoundEmail   string   `json:"bound_email,omitempty"`
+	PlanType     string   `json:"plan_type,omitempty"`
 	RenewAt      int64    `json:"renew_at,omitempty"`
 	RemainingUSD *float64 `json:"remaining_usd,omitempty"`
 	LimitUSD     *float64 `json:"limit_usd,omitempty"`
@@ -154,6 +155,7 @@ func GetDeviMonChannelKeys(ctx context.Context, channelID int) ([]DeviMonChannel
 			if row, ok := bindings[item.KeyRef]; ok {
 				item.BoundEmail = row.Email
 				if account := accounts[row.Email]; account != nil {
+					item.PlanType = account.PlanType
 					if renewal, err := deviMonOpenAITime(account.RenewAt); err == nil {
 						item.RenewAt = renewal.Unix()
 					}

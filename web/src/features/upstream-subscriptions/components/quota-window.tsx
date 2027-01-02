@@ -35,6 +35,8 @@ type QuotaWindowProps = {
   readonly footer?: ReactNode
   readonly now?: number
   readonly resetAccount?: string
+  readonly hideResetMinutes?: boolean
+  readonly wholePercent?: boolean
   readonly inheritedFrom?: Pick<SubscriptionQuotaWindow, 'key' | 'resets_at'>
 } & (
   | { readonly window: SubscriptionQuotaWindow; readonly label?: undefined }
@@ -62,9 +64,20 @@ export function QuotaWindow(props: QuotaWindowProps) {
   const label =
     props.label !== undefined ? props.label : labels[props.window.key]
   const remaining = percentage === null ? null : Math.max(0, 100 - percentage)
+  const formatPercentValue = (value: number) =>
+    props.wholePercent
+      ? new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(
+          value
+        )
+      : formatNumber(value, locale)
   let percentText =
-    remaining === null ? t('Unknown') : `${formatNumber(remaining, locale)}%`
-  if (remaining !== null && remaining > 0 && remaining < 0.01) {
+    remaining === null ? t('Unknown') : `${formatPercentValue(remaining)}%`
+  if (
+    !props.wholePercent &&
+    remaining !== null &&
+    remaining > 0 &&
+    remaining < 0.01
+  ) {
     percentText = `<${formatNumber(0.01, locale)}%`
   }
   const exhausted = percentage !== null && percentage >= 100
@@ -108,6 +121,17 @@ export function QuotaWindow(props: QuotaWindowProps) {
             account,
           })
         : t('Resets in less than 1 minute')
+    } else if (props.hideResetMinutes && !account) {
+      if (days > 0) {
+        resetText = t('Resets in {{days}} days {{hours}} hours', {
+          days,
+          hours,
+        })
+      } else if (hours > 0) {
+        resetText = t('Resets in {{hours}} hours', { hours })
+      } else {
+        resetText = t('Resets in less than 1 hour')
+      }
     } else if (days > 0) {
       resetText = account
         ? t(

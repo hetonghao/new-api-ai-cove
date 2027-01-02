@@ -33,15 +33,21 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { StaticDataTable } from '@/components/data-table'
+import {
+  StaticDataTable,
+  type StaticDataTableColumn,
+} from '@/components/data-table'
 import { Dialog } from '@/components/dialog'
 import { PasswordInput } from '@/components/password-input'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -62,6 +68,11 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import {
   deviMonChannelKeysQuery,
   getDeviMonChannelKeys,
@@ -132,6 +143,30 @@ import { MultiKeyTableRowActions } from './multi-key-table-row-actions'
 type MultiKeyManageDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
+}
+
+const MULTI_KEY_COLUMN_VISIBILITY_STORAGE_KEY =
+  'channel-keys:column-visibility'
+
+type ColumnVisibility = Record<string, boolean>
+
+function readMultiKeyColumnVisibility(): ColumnVisibility {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(
+      MULTI_KEY_COLUMN_VISIBILITY_STORAGE_KEY
+    )
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {}
+    }
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry) => typeof entry[1] === 'boolean')
+    ) as ColumnVisibility
+  } catch {
+    return {}
+  }
 }
 
 export function MultiKeyManageDialog({
@@ -212,6 +247,12 @@ export function MultiKeyManageDialog({
 
   // UI state
   const [statusFilter, setStatusFilter] = useState<number | null>(null)
+  const [columnVisibility, setColumnVisibility] = useState<ColumnVisibility>(
+    readMultiKeyColumnVisibility
+  )
+  const [pendingToggleKeyRef, setPendingToggleKeyRef] = useState<string | null>(
+    null
+  )
   const [confirmAction, setConfirmAction] =
     useState<MultiKeyConfirmAction | null>(null)
   const [isPerformingAction, setIsPerformingAction] = useState(false)
@@ -225,6 +266,19 @@ export function MultiKeyManageDialog({
     const opener = document.activeElement
     confirmOpenerRef.current = opener instanceof HTMLElement ? opener : null
     setConfirmAction(action)
+  }
+
+  const setColumnVisible = (id: string, visible: boolean) => {
+    const next = { ...columnVisibility, [id]: visible }
+    setColumnVisibility(next)
+    try {
+      window.localStorage.setItem(
+        MULTI_KEY_COLUMN_VISIBILITY_STORAGE_KEY,
+        JSON.stringify(next)
+      )
+    } catch {
+      // Storage can be unavailable in private mode; table controls still work.
+    }
   }
 
   const getConfirmFinalFocus = () => {
@@ -352,41 +406,30 @@ export function MultiKeyManageDialog({
     loadKeyStatus(newPage, pageSize)
   }
 
-  const performAction = async () => {
-    if (!confirmAction || !currentRow) return
+  const executeAction = async (action: MultiKeyConfirmAction) => {
+    if (!currentRow) return
     if (
       !canEditSensitive &&
-      (confirmAction.type === 'delete' ||
-        confirmAction.type === 'delete-disabled')
+      (action.type === 'delete' || action.type === 'delete-disabled')
     ) {
-      setConfirmAction(null)
       return
     }
 
     setIsPerformingAction(true)
+    if (action.type === 'enable' || action.type === 'disable') {
+      setPendingToggleKeyRef(action.keyRef ?? null)
+    }
     try {
-      const { type, keyIndex } = confirmAction
+      const { type, keyIndex } = action
       let response
 
       // Execute the appropriate action
       if (type === 'enable' && keyIndex !== undefined) {
-        response = await enableMultiKey(
-          currentRow.id,
-          keyIndex,
-          confirmAction.keyRef
-        )
+        response = await enableMultiKey(currentRow.id, keyIndex, action.keyRef)
       } else if (type === 'disable' && keyIndex !== undefined) {
-        response = await disableMultiKey(
-          currentRow.id,
-          keyIndex,
-          confirmAction.keyRef
-        )
+        response = await disableMultiKey(currentRow.id, keyIndex, action.keyRef)
       } else if (type === 'delete' && keyIndex !== undefined) {
-        response = await deleteMultiKey(
-          currentRow.id,
-          keyIndex,
-          confirmAction.keyRef
-        )
+        response = await deleteMultiKey(currentRow.id, keyIndex, action.keyRef)
       } else if (type === 'split' && canEditSensitive && merged) {
         response = await manageMultiKeys({
           channel_id: currentRow.id,
@@ -435,8 +478,14 @@ export function MultiKeyManageDialog({
       handleServerError(error, t('Operation failed'))
     } finally {
       setIsPerformingAction(false)
-      setConfirmAction(null)
+      setPendingToggleKeyRef(null)
     }
+  }
+
+  const performAction = async () => {
+    if (!confirmAction) return
+    await executeAction(confirmAction)
+    setConfirmAction(null)
   }
 
   const renderStatusBadge = (status: number) => {
@@ -512,6 +561,18 @@ export function MultiKeyManageDialog({
     polling: t('Polling'),
     weighted: t('Priority and weight'),
   }
+  const hideableColumns = [
+    { id: 'index', label: t('Channel key') },
+    { id: 'status', label: t('Status') },
+    { id: 'priority', label: t('Priority') },
+    { id: 'weight', label: t('Weight') },
+    { id: 'used', label: t('Used') },
+    { id: 'response', label: t('Response') },
+    ...(showPlans
+      ? [{ id: 'codingPlan', label: t('Coding Plan') }]
+      : []),
+    ...(keyBalances ? [{ id: 'balance', label: t('Balance') }] : []),
+  ]
 
   return (
     <>
@@ -540,7 +601,7 @@ export function MultiKeyManageDialog({
         description={t(
           'Manage multi-key status and configuration for this channel'
         )}
-        contentClassName='flex max-h-[min(90dvh,var(--dialog-available-height))] flex-col sm:max-w-6xl'
+        contentClassName='flex max-h-[min(90dvh,var(--dialog-available-height))] flex-col sm:max-w-[calc(100vw-2rem)]'
         titleClassName='flex min-w-0 flex-wrap items-center gap-2 pr-6'
         contentHeight='min(80vh, 780px)'
         bodyClassName='space-y-4'
@@ -709,6 +770,39 @@ export function MultiKeyManageDialog({
                 <RefreshCw className='h-4 w-4' />
               </Button>
 
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant='outline'
+                      size='sm'
+                      aria-label={t('View')}
+                    />
+                  }
+                >
+                  {t('View')}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-[150px]'>
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>
+                      {t('Toggle columns')}
+                    </DropdownMenuLabel>
+                    {hideableColumns.map((column) => (
+                      <DropdownMenuCheckboxItem
+                        key={column.id}
+                        className='capitalize'
+                        checked={columnVisibility[column.id] !== false}
+                        onCheckedChange={(value) =>
+                          setColumnVisible(column.id, !!value)
+                        }
+                      >
+                        {column.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -792,7 +886,7 @@ export function MultiKeyManageDialog({
                 tableClassName='md:min-w-[820px] max-md:block max-md:[&_thead]:sr-only max-md:[&_tbody]:block max-md:[&_tr]:grid max-md:[&_tr]:h-auto! max-md:[&_tr]:grid-cols-2 max-md:[&_tr]:items-start max-md:[&_td]:whitespace-normal max-md:[&_td:nth-child(n+7)]:col-span-full max-md:[&_td:nth-child(even)]:text-right'
                 data={keys}
                 getRowKey={(key) => `${key.index}:${key.key_ref ?? ''}`}
-                columns={[
+                columns={([
                   {
                     id: 'index',
                     header: t('Channel key'),
@@ -817,28 +911,53 @@ export function MultiKeyManageDialog({
                     id: 'status',
                     header: t('Status'),
                     className: 'w-32',
-                    cell: (key) => (
-                      <div className='space-y-1'>
-                        {renderStatusBadge(key.status)}
-                        {key.policy && (
-                          <div className='text-muted-foreground text-xs'>
-                            {key.policy.skip_auto_disable
-                              ? t('Auto-disable disabled')
-                              : t('Auto-disable enabled')}
-                          </div>
-                        )}
-                        {key.reason && (
-                          <p className='max-w-52 text-xs break-words whitespace-normal'>
-                            {translateServerText(t, key.reason)}
-                          </p>
-                        )}
-                        {key.disabled_time && (
-                          <p className='text-muted-foreground text-xs'>
-                            {formatKeyTimestamp(key.disabled_time)}
-                          </p>
-                        )}
-                      </div>
-                    ),
+                    cell: (key) => {
+                      const reason = key.reason
+                        ? translateServerText(t, key.reason)
+                        : ''
+                      const content = (
+                        <div className='space-y-1'>
+                          {renderStatusBadge(key.status)}
+                          {key.policy && (
+                            <div className='text-muted-foreground text-xs'>
+                              {key.policy.skip_auto_disable
+                                ? t('Auto-disable disabled')
+                                : t('Auto-disable enabled')}
+                            </div>
+                          )}
+                        </div>
+                      )
+                      if (!reason && !key.disabled_time) return content
+                      return (
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <div
+                                tabIndex={0}
+                                className='focus-visible:ring-ring w-fit cursor-default rounded-sm outline-none focus-visible:ring-2'
+                              />
+                            }
+                          >
+                            {content}
+                          </TooltipTrigger>
+                          <TooltipContent
+                            role='tooltip'
+                            side='top'
+                            align='start'
+                            className='max-w-72 flex-col items-start gap-1 text-left'
+                          >
+                            {reason && (
+                              <span className='break-words'>{reason}</span>
+                            )}
+                            {key.disabled_time && (
+                              <span className='opacity-80'>
+                                {formatKeyTimestamp(key.disabled_time)}
+                              </span>
+                            )}
+                          </TooltipContent>
+                        </Tooltip>
+                      )
+                    },
                   },
                   {
                     id: 'priority',
@@ -975,6 +1094,7 @@ export function MultiKeyManageDialog({
                         }
                         canEdit={canEditSensitive}
                         merged={merged}
+                        toggling={pendingToggleKeyRef === key.key_ref}
                         onEdit={() => setEditing(key)}
                         onTested={(ms) => {
                           if (ms === undefined) {
@@ -998,13 +1118,23 @@ export function MultiKeyManageDialog({
                             )
                           )
                         }}
-                        onAction={(action) =>
-                          openConfirm({ ...action, keyRef: key.key_ref })
-                        }
+                        onAction={(action) => {
+                          const next = { ...action, keyRef: key.key_ref }
+                          if (
+                            action.type === 'enable' ||
+                            action.type === 'disable'
+                          ) {
+                            void executeAction(next)
+                          } else {
+                            openConfirm(next)
+                          }
+                        }}
                       />
                     ),
                   },
-                ]}
+                ] as StaticDataTableColumn<KeyStatus>[]).filter(
+                  (column) => columnVisibility[column.id] !== false
+                )}
               />
             )}
           </div>

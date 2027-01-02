@@ -37,6 +37,7 @@ import { MultiKeyManageDialog } from '../dialogs/multi-key-manage-dialog'
 afterEach(async () => {
   vi.restoreAllMocks()
   useAuthStore.getState().auth.reset()
+  window.localStorage.clear()
   await i18next.changeLanguage('en')
 })
 
@@ -329,8 +330,27 @@ test('translates the disabled reasons the server writes and shows upstream text 
     </QueryClientProvider>
   )
 
-  expect(await screen.findByText('插件凭证需要重新登录')).toBeInTheDocument()
-  expect(screen.getByText(upstream)).toBeInTheDocument()
+  await screen.findByRole('row', { name: /#2/ })
+  const rows = screen.getAllByRole('row')
+  const firstRow = rows.find((row) => row.textContent?.startsWith('#1'))
+  const secondRow = rows.find((row) => row.textContent?.startsWith('#2'))
+  if (!firstRow || !secondRow) throw new Error('expected both key rows')
+  const firstBadge = within(firstRow).getByText('Auto Disabled')
+  const secondBadge = within(secondRow).getByText('Auto Disabled')
+  expect(screen.queryByText('插件凭证需要重新登录')).not.toBeInTheDocument()
+  expect(screen.queryByText(upstream)).not.toBeInTheDocument()
+
+  const user = userEvent.setup()
+  await user.hover(firstBadge)
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(
+    '插件凭证需要重新登录'
+  )
+  await user.unhover(firstBadge)
+  await waitFor(() =>
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  )
+  await user.hover(secondBadge)
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(upstream)
 })
 
 /** Opens Manage Keys from inside another dialog, as the channel drawer does. */
@@ -472,6 +492,8 @@ test('each OpenAI key shows its own response and only a known allowance gets a r
   useAuthStore
     .getState()
     .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  const observedAt = new Date(2027, 0, 2, 22, 4, 44).getTime()
+  const renewAt = Math.floor(Date.now() / 1000) + 2 * 86400 + 3600 + 1800
   const account = {
     channel_id: 7,
     channel_name: 'OpenAI',
@@ -480,9 +502,12 @@ test('each OpenAI key shows its own response and only a known allowance gets a r
     name: 'Primary',
     disabled: false,
     bound_email: 'test@example.com',
+    plan_type: 'pro',
     limit_usd: 100,
-    remaining_usd: 70,
-    spent_usd: 30,
+    remaining_usd: 70.4,
+    spent_usd: 29.6,
+    renew_at: renewAt,
+    observed_at_ms: observedAt,
   }
   vi.spyOn(api, 'get').mockResolvedValue({
     data: { success: true, data: [account] },
@@ -525,15 +550,133 @@ test('each OpenAI key shows its own response and only a known allowance gets a r
   expect(within(row).getByText('Used')).toHaveClass('md:hidden')
   expect(within(row).getByText('Response')).toHaveClass('md:hidden')
   const progress = await within(row).findByRole('progressbar')
-  expect(progress).toHaveAttribute('aria-valuenow', '70')
+  expect(progress).toHaveAttribute('aria-valuenow', '70.4')
   expect(progress).toHaveAttribute('aria-valuetext', '70% remaining')
-  expect(within(row).getByText('$30.00 / $100.00')).toBeVisible()
+  expect(within(row).getByText('$30/100')).toBeVisible()
+  expect(within(row).getByText('Pro 200')).toBeVisible()
+  expect(
+    within(row).getByText('Resets in 2 days 1 hours')
+  ).toBeVisible()
+  expect(within(row).queryByText(/minutes/)).toBeNull()
+  expect(within(row).getByText(/Updated 01-02 22:04/)).toBeVisible()
   const second = screen.getByRole('row', { name: /^#2/ })
   expect(within(second).getByText('Not tested')).toBeVisible()
   expect(within(second).queryByRole('progressbar')).toBeNull()
   expect(second).not.toHaveTextContent(/remaining/i)
   expect(screen.getByRole('columnheader', { name: 'Used' })).toBeVisible()
 })
+
+test('view options hide columns and remember the choice across dialog renders', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  vi.spyOn(api, 'post').mockResolvedValue(
+    keyStatusResponse([
+      {
+        index: 0,
+        key_ref: 'view-column',
+        status: 1,
+        policy: {
+          name: 'Primary',
+          priority: 0,
+          weight: 1,
+          skip_auto_disable: false,
+        },
+      },
+    ])
+  )
+  const channel = channelSchema.parse(multiKeyChannel)
+  const renderDialog = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChannelsProvider>
+          <OpenDialog channel={channel} />
+        </ChannelsProvider>
+      </QueryClientProvider>
+    )
+  const view = renderDialog()
+  const dialog = await screen.findByRole('dialog', {
+    name: /Multi-Key Management/,
+  })
+  expect(dialog).toHaveClass('sm:max-w-[calc(100vw-2rem)]')
+  expect(await screen.findByRole('row', { name: /Primary/ })).toBeVisible()
+  expect(screen.getByRole('columnheader', { name: 'Used' })).toBeVisible()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'View' }))
+  await user.click(
+    await screen.findByRole('menuitemcheckbox', { name: 'Used' })
+  )
+  expect(
+    screen.queryByRole('columnheader', { name: 'Used' })
+  ).not.toBeInTheDocument()
+  expect(
+    JSON.parse(
+      window.localStorage.getItem('channel-keys:column-visibility') ?? '{}'
+    )
+  ).toMatchObject({ used: false })
+
+  view.unmount()
+  renderDialog()
+  expect(await screen.findByRole('row', { name: /Primary/ })).toBeVisible()
+  expect(
+    screen.queryByRole('columnheader', { name: 'Used' })
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'View' }))
+  await user.click(
+    await screen.findByRole('menuitemcheckbox', { name: 'Used' })
+  )
+  expect(screen.getByRole('columnheader', { name: 'Used' })).toBeVisible()
+})
+
+test.each([
+  [1, 'Disable', 'disable_key'],
+  [2, 'Enable', 'enable_key'],
+])(
+  'row toggle %s applies immediately without confirmation',
+  async (status, buttonName, action) => {
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+    const item = {
+      index: 0,
+      key_ref: 'toggle',
+      status,
+      policy: {
+        name: 'Primary',
+        priority: 0,
+        weight: 1,
+        skip_auto_disable: false,
+      },
+    }
+    const post = vi
+      .spyOn(api, 'post')
+      .mockResolvedValueOnce(keyStatusResponse([item]))
+      .mockResolvedValueOnce({ data: { success: true } })
+      .mockResolvedValue(
+        keyStatusResponse([{ ...item, status: status === 1 ? 2 : 1 }])
+      )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChannelsProvider>
+          <OpenDialog channel={channelSchema.parse(multiKeyChannel)} />
+        </ChannelsProvider>
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: buttonName }))
+    await waitFor(() =>
+      expect(post).toHaveBeenNthCalledWith(
+        2,
+        '/api/channel/multi_key/manage',
+        { action, channel_id: 7, key_ref: 'toggle', key_index: 0 },
+        expect.anything()
+      )
+    )
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  }
+)
 
 test('testing a single key sends its current reference and refreshes the response time on that row', async () => {
   useAuthStore
