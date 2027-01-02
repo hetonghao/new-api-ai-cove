@@ -13,8 +13,7 @@ export type DesktopDownloadTarget = {
   ariaLabelKey: string
 }
 
-const MACOS_DOWNLOAD_HREF =
-  '/downloads/design/ai-cove-design-desktop-macos.dmg'
+const MACOS_DOWNLOAD_HREF = '/downloads/design/ai-cove-design-desktop-macos.dmg'
 const WINDOWS_DOWNLOAD_HREF =
   '/downloads/design/ai-cove-design-desktop-windows.exe'
 const TURBO_MACOS_DOWNLOAD_HREF =
@@ -116,5 +115,44 @@ export function getTurboDesktopDownloadTarget(
     href: TURBO_MACOS_DOWNLOAD_HREF,
     labelKey: 'Download AI Cove Turbo macOS desktop app',
     ariaLabelKey: 'Download AI Cove Turbo for macOS',
+  }
+}
+
+// Keep the public link usable without JavaScript. Only a normal click tries COS.
+export async function downloadTurboInstaller(
+  target: DesktopDownloadTarget
+): Promise<void> {
+  const url = new URL(target.href)
+  url.hostname = 'ai-cove-1259232711.cos.ap-guangzhou.myqcloud.com'
+  const link = document.createElement('a')
+  link.download = url.pathname.slice(url.pathname.lastIndexOf('/') + 1)
+  link.href = target.href
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 30_000)
+  try {
+    const response = await fetch(url.href, {
+      credentials: 'omit',
+      redirect: 'error',
+      signal: controller.signal,
+    })
+    const size = Number(response.headers.get('Content-Length'))
+    if (
+      response.status === 200 &&
+      response.headers.get('Content-Type') === 'application/octet-stream' &&
+      size > 0 &&
+      size <= 128 * 1024 * 1024
+    ) {
+      const file = await response.blob()
+      if (file.size === size) link.href = URL.createObjectURL(file)
+    }
+  } catch {
+    // A failed CORS check, timeout or interrupted body leaves the official URL intact.
+  } finally {
+    clearTimeout(timeout)
+    controller.abort()
+  }
+  link.click()
+  if (link.protocol === 'blob:') {
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
   }
 }

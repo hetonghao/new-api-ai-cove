@@ -18,9 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Download } from 'lucide-react'
+import { useState, type MouseEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
+import { Spinner } from '@/components/ui/spinner'
+
 import {
+  downloadTurboInstaller,
   getDesktopDownloadTarget,
   getTurboDesktopDownloadTarget,
 } from '../../lib/desktop-download'
@@ -37,6 +41,30 @@ export function Hero(props: HeroProps) {
   const [oneApiSitePrefix, oneApiSiteSuffix] = t('One API site').split('API')
   const desktopDownload = getDesktopDownloadTarget()
   const turboDownload = getTurboDesktopDownloadTarget()
+  const [downloading, setDownloading] = useState(false)
+
+  async function handleTurboDownload(
+    event: MouseEvent<HTMLAnchorElement>
+  ): Promise<void> {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return
+    }
+    event.preventDefault()
+    if (downloading) return
+    setDownloading(true)
+    try {
+      await downloadTurboInstaller(turboDownload)
+    } finally {
+      setDownloading(false)
+    }
+  }
+
   const desktopPlatformLabel =
     desktopDownload.platform === 'windows' ? 'Windows' : 'macOS'
 
@@ -127,6 +155,8 @@ export function Hero(props: HeroProps) {
               data-testid='home-turbo-download'
               download
               href={turboDownload.href}
+              onClick={handleTurboDownload}
+              aria-busy={downloading}
               aria-label={t(turboDownload.ariaLabelKey)}
             >
               <span aria-hidden='true' className='home-extension-app-icon'>
@@ -144,7 +174,11 @@ export function Hero(props: HeroProps) {
                 </strong>
                 <span>{t('OpenAI model acceleration engine')}</span>
               </span>
-              <Download aria-hidden='true' className='home-btn-arrow' />
+              {downloading ? (
+                <Spinner aria-hidden='true' className='home-btn-arrow' />
+              ) : (
+                <Download aria-hidden='true' className='home-btn-arrow' />
+              )}
             </a>
           </div>
         </div>
